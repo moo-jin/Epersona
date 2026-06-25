@@ -1,0 +1,27 @@
+# Secrets
+.env
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# App runtime data
+cache/**/*.json
+outputs/*
+!outputs/.gitkeep
+!cache/prompt_bundles/.gitkeep
+!cache/simulations/.gitkeep
+
+# Build artifacts
+build/
+dist/
+*.spec
+
+# OS/editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

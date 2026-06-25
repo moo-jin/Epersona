@@ -1,0 +1,505 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from PySide6.QtCore import QObject, QThread, QTimer, Signal, Slot
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QFileDialog,
+    QGridLayout,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMainWindow,
+    QMessageBox,
+    QPlainTextEdit,
+    QProgressBar,
+    QPushButton,
+    QRadioButton,
+    QTabWidget,
+    QTextEdit,
+    QVBoxLayout,
+    QWidget,
+)
+
+from app.core.controller import AppController
+from app.core.schemas import SimulationRunResult
+from app.utils.file_utils import model_to_dict
+
+
+class SimulationWorker(QObject):
+    finished = Signal(object)
+    failed = Signal(str)
+    status = Signal(str)
+
+    def __init__(
+        self,
+        company_name: str,
+        event: str,
+        mode: str,
+        language: str,
+        bypass_cache: bool,
+    ) -> None:
+        super().__init__()
+        self.company_name = company_name
+        self.event = event
+        self.mode = mode
+        self.language = language
+        self.bypass_cache = bypass_cache
+
+    @Slot()
+    def run(self) -> None:
+        try:
+            controller = AppController()
+            result = controller.run_simulation(
+                company_name=self.company_name,
+                event=self.event,
+                mode=self.mode,
+                language=self.language,
+                bypass_cache=self.bypass_cache,
+                status_callback=self.status.emit,
+            )
+            self.finished.emit(result)
+        except Exception as exc:
+            self.failed.emit(str(exc))
+
+
+class MainWindow(QMainWindow):
+    def __init__(self) -> None:
+        super().__init__()
+        self.setWindowTitle("Corporate Persona Simulator v0.1")
+        self.resize(1080, 760)
+
+        self.current_result: SimulationRunResult | None = None
+        self.worker_thread: QThread | None = None
+        self.worker: SimulationWorker | None = None
+        self.elapsed_seconds = 0
+
+        self.company_input = QLineEdit()
+        self.company_input.setReadOnly(True)
+        self.company_input.setText("NVIDIA")
+        self.company_input.setPlaceholderText("Choose a company preset below.")
+        self.company_buttons: list[QPushButton] = []
+        for company in (
+            "NVIDIA",
+            "SK hynix",
+            "Samsung Electronics",
+            "TSMC",
+            "Google",
+            "Microsoft",
+            "Apple",
+        ):
+            button = QPushButton(company)
+            button.setObjectName("CompanyPresetButton")
+            button.setCheckable(True)
+            button.setChecked(company == "NVIDIA")
+            button.clicked.connect(lambda checked=False, value=company: self.select_company(value))
+            self.company_buttons.append(button)
+
+        self.event_input = QTextEdit()
+        self.event_input.setPlaceholderText(
+            "Example: HBM supply shortage gets worse while AI GPU demand remains strong."
+        )
+        self.event_input.setMinimumHeight(90)
+
+        self.fast_mode_radio = QRadioButton("Fast / Low-cost: cheaper, quicker")
+        self.fast_mode_radio.setChecked(True)
+        self.high_quality_radio = QRadioButton("High-quality: deeper simulation")
+
+        self.bypass_cache_checkbox = QCheckBox("Bypass cache and analyze again")
+        self.english_checkbox = QCheckBox("Force English output")
+
+        self.run_button = QPushButton("Run Analysis")
+        self.run_button.clicked.connect(self.start_simulation)
+
+        self.status_label = QLabel("Ready: enter a company and event, then click Run Analysis.")
+        self.status_label.setObjectName("StatusLabel")
+        self.progress_bar = QProgressBar()
+        self.progress_bar.setRange(0, 0)
+        self.progress_bar.setVisible(False)
+        self.progress_bar.setTextVisible(False)
+        self.elapsed_timer = QTimer(self)
+        self.elapsed_timer.setInterval(1000)
+        self.elapsed_timer.timeout.connect(self.update_elapsed_status)
+        self.last_status_message = "Ready"
+
+        self.tabs = QTabWidget()
+        self.markdown_view = QPlainTextEdit()
+        self.prompt_view = QPlainTextEdit()
+        self.json_view = QPlainTextEdit()
+        self.evidence_view = QPlainTextEdit()
+        for view in (self.markdown_view, self.prompt_view, self.json_view, self.evidence_view):
+            view.setReadOnly(True)
+            view.setLineWrapMode(QPlainTextEdit.WidgetWidth)
+
+        self.markdown_view.setPlaceholderText("The readable Markdown report will appear here after analysis.")
+        self.prompt_view.setPlaceholderText("The GPT prompt bundle used for the simulation will appear here after analysis.")
+        self.json_view.setPlaceholderText("The structured JSON result will appear here after analysis.")
+        self.evidence_view.setPlaceholderText("Search evidence and uncertainty notes will appear here after analysis.")
+
+        self.tabs.addTab(self.markdown_view, "Report")
+        self.tabs.addTab(self.prompt_view, "Prompt")
+        self.tabs.addTab(self.json_view, "JSON")
+        self.tabs.addTab(self.evidence_view, "Evidence")
+
+        self.save_markdown_button = QPushButton("Save Markdown")
+        self.save_markdown_button.clicked.connect(self.save_markdown)
+        self.save_prompt_button = QPushButton("Save Prompt")
+        self.save_prompt_button.clicked.connect(self.save_prompt)
+        self.save_json_button = QPushButton("Save JSON")
+        self.save_json_button.clicked.connect(self.save_json)
+        self._set_save_buttons_enabled(False)
+
+        self.setCentralWidget(self._build_layout())
+        self._apply_style()
+
+    def _build_layout(self) -> QWidget:
+        root = QWidget()
+        layout = QVBoxLayout(root)
+        layout.setContentsMargins(18, 18, 18, 18)
+        layout.setSpacing(12)
+
+        input_group = QGroupBox("1. Input: describe the company and event")
+        input_layout = QGridLayout(input_group)
+        input_layout.setColumnStretch(1, 1)
+        input_layout.addWidget(QLabel("Selected company"), 0, 0)
+        input_layout.addWidget(self.company_input, 0, 1)
+        input_layout.addWidget(self._hint("Click one of the preset company buttons below."), 0, 2)
+
+        company_row = QHBoxLayout()
+        for button in self.company_buttons:
+            company_row.addWidget(button)
+        company_row.addStretch()
+        input_layout.addWidget(QLabel("Company presets"), 1, 0)
+        input_layout.addLayout(company_row, 1, 1, 1, 2)
+
+        input_layout.addWidget(QLabel("Event or scenario"), 2, 0)
+        input_layout.addWidget(self.event_input, 2, 1)
+        input_layout.addWidget(
+            self._hint("Describe the market event, risk, regulation, supply issue, or leadership change."),
+            2,
+            2,
+        )
+
+        mode_row = QHBoxLayout()
+        mode_row.addWidget(self.fast_mode_radio)
+        mode_row.addWidget(self.high_quality_radio)
+        mode_row.addSpacing(24)
+        mode_row.addWidget(self.bypass_cache_checkbox)
+        mode_row.addWidget(self.english_checkbox)
+        mode_row.addStretch()
+        input_layout.addWidget(QLabel("Options"), 3, 0)
+        input_layout.addLayout(mode_row, 3, 1)
+
+        action_row = QHBoxLayout()
+        action_row.addWidget(self.run_button)
+        action_row.addWidget(self.status_label)
+        action_row.addWidget(self.progress_bar)
+        action_row.addStretch()
+
+        output_group = QGroupBox("2. Output: read or save the generated simulation")
+        output_layout = QVBoxLayout(output_group)
+        output_layout.addWidget(
+            self._hint(
+                "Report is the human-readable result. Prompt is the GPT prompt bundle. JSON is the full structured data. Evidence shows sources and unknowns."
+            )
+        )
+        output_layout.addWidget(self.tabs, stretch=1)
+
+        save_row = QHBoxLayout()
+        save_row.addStretch()
+        save_row.addWidget(self.save_markdown_button)
+        save_row.addWidget(self.save_prompt_button)
+        save_row.addWidget(self.save_json_button)
+
+        layout.addWidget(input_group)
+        layout.addLayout(action_row)
+        layout.addWidget(output_group, stretch=1)
+        layout.addLayout(save_row)
+        return root
+
+    @staticmethod
+    def _hint(text: str) -> QLabel:
+        label = QLabel(text)
+        label.setObjectName("HintLabel")
+        label.setWordWrap(True)
+        return label
+
+    def _apply_style(self) -> None:
+        self.setStyleSheet(
+            """
+            * {
+                color: #1f2933;
+                font-family: "Segoe UI", Arial, sans-serif;
+                font-size: 10.5pt;
+            }
+            QMainWindow {
+                background: #f3f5f8;
+            }
+            QWidget {
+                background: #f3f5f8;
+                color: #1f2933;
+            }
+            QGroupBox {
+                border: 1px solid #d5dae3;
+                border-radius: 6px;
+                margin-top: 12px;
+                padding: 14px;
+                font-weight: 600;
+                color: #17212b;
+                background: #f8fafc;
+            }
+            QGroupBox::title {
+                subcontrol-origin: margin;
+                left: 10px;
+                padding: 0 4px;
+                color: #17212b;
+                background: #f8fafc;
+            }
+            QLabel {
+                color: #25313d;
+                background: transparent;
+            }
+            QLabel#HintLabel {
+                color: #536273;
+                font-size: 9.2pt;
+                font-weight: 400;
+            }
+            QLabel#StatusLabel {
+                color: #30475e;
+                font-weight: 600;
+                padding-left: 8px;
+            }
+            QRadioButton, QCheckBox {
+                color: #25313d;
+                background: transparent;
+                spacing: 7px;
+            }
+            QLineEdit, QTextEdit, QPlainTextEdit {
+                background: #ffffff;
+                border: 1px solid #c9ced8;
+                border-radius: 4px;
+                padding: 7px;
+                font-family: Consolas, "Segoe UI", sans-serif;
+                font-size: 10.5pt;
+                color: #111827;
+                selection-background-color: #cfe8ff;
+                selection-color: #111827;
+            }
+            QPushButton {
+                background: #254e70;
+                color: #ffffff;
+                border: 0;
+                border-radius: 4px;
+                padding: 8px 14px;
+                font-weight: 600;
+            }
+            QPushButton:disabled {
+                background: #aeb6c2;
+                color: #ffffff;
+            }
+            QPushButton#CompanyPresetButton {
+                background: #ffffff;
+                color: #17405f;
+                border: 1px solid #b8c5d3;
+                padding: 7px 11px;
+            }
+            QPushButton#CompanyPresetButton:checked {
+                background: #dbeafe;
+                border: 1px solid #367bb7;
+                color: #0f2f4a;
+            }
+            QProgressBar {
+                min-width: 140px;
+                max-width: 220px;
+                height: 12px;
+                border: 1px solid #cbd3df;
+                border-radius: 4px;
+                background: #ffffff;
+            }
+            QProgressBar::chunk {
+                background: #2f7cb7;
+                border-radius: 4px;
+            }
+            QTabWidget::pane {
+                border: 1px solid #d5dae3;
+                background: #ffffff;
+            }
+            QTabBar::tab {
+                background: #e8edf3;
+                color: #25313d;
+                border: 1px solid #cbd3df;
+                border-bottom: 0;
+                border-top-left-radius: 4px;
+                border-top-right-radius: 4px;
+                padding: 8px 16px;
+                min-width: 92px;
+            }
+            QTabBar::tab:selected {
+                background: #ffffff;
+                color: #0f2f4a;
+                font-weight: 700;
+            }
+            QTabBar::tab:!selected {
+                margin-top: 2px;
+            }
+            """
+        )
+
+    @Slot()
+    def start_simulation(self) -> None:
+        company_name = self.company_input.text().strip()
+        event = self.event_input.toPlainText().strip()
+        if not company_name or not event:
+            QMessageBox.warning(self, "Missing input", "Enter both company name and event.")
+            return
+
+        mode = "high_quality" if self.high_quality_radio.isChecked() else "fast"
+        language = "english" if self.english_checkbox.isChecked() else "default"
+        self.current_result = None
+        self._set_running(True)
+        self._set_save_buttons_enabled(False)
+        self.markdown_view.setPlainText("")
+        self.prompt_view.setPlainText("")
+        self.json_view.setPlainText("")
+        self.evidence_view.setPlainText("")
+
+        self.worker_thread = QThread(self)
+        self.worker = SimulationWorker(
+            company_name=company_name,
+            event=event,
+            mode=mode,
+            language=language,
+            bypass_cache=self.bypass_cache_checkbox.isChecked(),
+        )
+        self.worker.moveToThread(self.worker_thread)
+        self.worker_thread.started.connect(self.worker.run)
+        self.worker.status.connect(self.set_status_message)
+        self.worker.finished.connect(self.on_simulation_finished)
+        self.worker.failed.connect(self.on_simulation_failed)
+        self.worker.finished.connect(self.worker_thread.quit)
+        self.worker.failed.connect(self.worker_thread.quit)
+        self.worker_thread.finished.connect(self.worker.deleteLater)
+        self.worker_thread.finished.connect(self.worker_thread.deleteLater)
+        self.worker_thread.start()
+
+    @Slot(object)
+    def on_simulation_finished(self, result: SimulationRunResult) -> None:
+        self.current_result = result
+        self.markdown_view.setPlainText(result.markdown_report)
+        self.prompt_view.setPlainText(
+            json.dumps(model_to_dict(result.prompt_bundle), ensure_ascii=False, indent=2)
+        )
+        self.json_view.setPlainText(
+            json.dumps(
+                {
+                    "prompt_bundle": model_to_dict(result.prompt_bundle),
+                    "simulation": model_to_dict(result.simulation),
+                    "cache_hit": result.cache_hit,
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+        self.evidence_view.setPlainText(self._format_evidence(result))
+        self.status_label.setText("Complete (cache hit)" if result.cache_hit else "Complete")
+        self._set_running(False)
+        self._set_save_buttons_enabled(True)
+
+    @Slot(str)
+    def on_simulation_failed(self, message: str) -> None:
+        self.last_status_message = "Failed"
+        self.status_label.setText("Failed")
+        self._set_running(False)
+        QMessageBox.critical(self, "Simulation failed", message)
+
+    @Slot()
+    def save_markdown(self) -> None:
+        if not self.current_result:
+            return
+        path, _ = QFileDialog.getSaveFileName(self, "Save Markdown", "", "Markdown Files (*.md)")
+        if path:
+            AppController().save_markdown(self.current_result, Path(path))
+            self.status_label.setText(f"Saved Markdown: {path}")
+
+    @Slot()
+    def save_prompt(self) -> None:
+        if not self.current_result:
+            return
+        path, _ = QFileDialog.getSaveFileName(self, "Save Prompt Bundle", "", "JSON Files (*.json)")
+        if path:
+            AppController().save_prompt_bundle(self.current_result, Path(path))
+            self.status_label.setText(f"Saved Prompt: {path}")
+
+    @Slot()
+    def save_json(self) -> None:
+        if not self.current_result:
+            return
+        path, _ = QFileDialog.getSaveFileName(self, "Save JSON", "", "JSON Files (*.json)")
+        if path:
+            AppController().save_json(self.current_result, Path(path))
+            self.status_label.setText(f"Saved JSON: {path}")
+
+    def _set_running(self, running: bool) -> None:
+        self.run_button.setDisabled(running)
+        self.company_input.setDisabled(running)
+        for button in self.company_buttons:
+            button.setDisabled(running)
+        self.event_input.setDisabled(running)
+        self.fast_mode_radio.setDisabled(running)
+        self.high_quality_radio.setDisabled(running)
+        self.bypass_cache_checkbox.setDisabled(running)
+        self.english_checkbox.setDisabled(running)
+        if running:
+            self.elapsed_seconds = 0
+            self.last_status_message = "Starting..."
+            self.status_label.setText("Starting... elapsed 0s")
+            self.progress_bar.setVisible(True)
+            self.elapsed_timer.start()
+        else:
+            self.elapsed_timer.stop()
+            self.progress_bar.setVisible(False)
+
+    def _set_save_buttons_enabled(self, enabled: bool) -> None:
+        self.save_markdown_button.setEnabled(enabled)
+        self.save_prompt_button.setEnabled(enabled)
+        self.save_json_button.setEnabled(enabled)
+
+    @Slot(str)
+    def set_status_message(self, message: str) -> None:
+        self.last_status_message = message
+        if self.elapsed_timer.isActive():
+            self.status_label.setText(f"{message} elapsed {self.elapsed_seconds}s")
+        else:
+            self.status_label.setText(message)
+
+    @Slot()
+    def update_elapsed_status(self) -> None:
+        self.elapsed_seconds += 1
+        self.status_label.setText(f"{self.last_status_message} elapsed {self.elapsed_seconds}s")
+
+    @Slot()
+    def select_company(self, company: str) -> None:
+        self.company_input.setText(company)
+        for button in self.company_buttons:
+            button.setChecked(button.text() == company)
+
+    @staticmethod
+    def _format_evidence(result: SimulationRunResult) -> str:
+        lines: list[str] = []
+        for item in result.prompt_bundle.evidence_summary:
+            lines.extend(
+                [
+                    f"Claim: {item.claim}",
+                    f"Source: {item.source_title}",
+                    f"URL: {item.source_url}",
+                    f"Relevance: {item.relevance}",
+                    "",
+                ]
+            )
+        if result.prompt_bundle.unknowns:
+            lines.append("Unknowns")
+            lines.extend(f"- {item}" for item in result.prompt_bundle.unknowns)
+        return "\n".join(lines).strip() or "No evidence summary was returned."

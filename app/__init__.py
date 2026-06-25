@@ -1,0 +1,1 @@
+"""Corporate persona simulator application."""
