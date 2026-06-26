@@ -1,0 +1,492 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Corporate Persona Simulator</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #f3f5f8;
+      --panel: #ffffff;
+      --line: #cbd5e1;
+      --text: #14202b;
+      --muted: #58677a;
+      --primary: #255f8f;
+      --primary-soft: #dbeafe;
+      --danger: #9f2f2f;
+      --mono: Consolas, "SFMono-Regular", Menlo, monospace;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Segoe UI", Arial, sans-serif;
+    }
+    main {
+      width: min(1480px, calc(100vw - 40px));
+      margin: 24px auto;
+    }
+    h1 {
+      font-size: 22px;
+      margin: 0 0 16px;
+    }
+    fieldset {
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: #f8fafc;
+      margin: 0 0 14px;
+      padding: 18px 22px 20px;
+    }
+    legend {
+      font-size: 18px;
+      font-weight: 700;
+      padding: 0 8px;
+    }
+    label {
+      display: block;
+      font-weight: 600;
+      margin: 10px 0 6px;
+    }
+    input, textarea, select {
+      width: 100%;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: #fff;
+      color: var(--text);
+      padding: 10px 12px;
+      font: 15px var(--mono);
+    }
+    textarea {
+      min-height: 96px;
+      resize: vertical;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: 170px minmax(0, 1fr);
+      gap: 12px 18px;
+      align-items: start;
+    }
+    .hint {
+      color: var(--muted);
+      font-size: 13px;
+      margin-top: 5px;
+    }
+    .presets, .checks, .actions, .tabs {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+    button {
+      border: 0;
+      border-radius: 6px;
+      background: var(--primary);
+      color: #fff;
+      padding: 10px 16px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    button:disabled {
+      cursor: not-allowed;
+      background: #aeb6c2;
+    }
+    button.secondary {
+      background: #fff;
+      border: 1px solid #b8c5d3;
+      color: #17405f;
+    }
+    button.secondary.active {
+      background: var(--primary-soft);
+      border-color: #367bb7;
+      color: #0f2f4a;
+    }
+    button.danger {
+      background: var(--danger);
+    }
+    .checks label {
+      display: inline-flex;
+      gap: 6px;
+      margin: 0 14px 0 0;
+      font-weight: 500;
+      align-items: center;
+      white-space: nowrap;
+    }
+    .checks input {
+      width: auto;
+    }
+    .api-row {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(140px, 1fr));
+      gap: 12px;
+    }
+    .status {
+      font-weight: 700;
+      color: #30475e;
+      min-height: 24px;
+    }
+    .progress {
+      display: none;
+      width: 220px;
+      height: 14px;
+      overflow: hidden;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      background: #fff;
+    }
+    .progress.running {
+      display: block;
+    }
+    .progress::before {
+      content: "";
+      display: block;
+      width: 45%;
+      height: 100%;
+      border-radius: 999px;
+      background: #2f7cb7;
+      animation: slide 1.1s infinite ease-in-out;
+    }
+    @keyframes slide {
+      0% { transform: translateX(-110%); }
+      100% { transform: translateX(240%); }
+    }
+    .tabs {
+      margin-top: 10px;
+      gap: 0;
+    }
+    .tab {
+      min-width: 120px;
+      border-radius: 6px 6px 0 0;
+      background: #e8edf3;
+      border: 1px solid var(--line);
+      border-bottom: 0;
+      color: #25313d;
+    }
+    .tab.active {
+      background: #fff;
+      color: #0f2f4a;
+    }
+    pre {
+      height: 340px;
+      overflow: auto;
+      margin: 0;
+      border: 1px solid var(--line);
+      background: var(--panel);
+      padding: 14px;
+      font: 14px/1.45 var(--mono);
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .output {
+      display: none;
+    }
+    .output.active {
+      display: block;
+    }
+    @media (max-width: 900px) {
+      .grid { grid-template-columns: 1fr; }
+      .api-row { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Corporate Persona Simulator v0.1</h1>
+
+    <fieldset>
+      <legend>1. Input</legend>
+      <div class="grid">
+        <div>
+          <label>Selected company</label>
+        </div>
+        <div>
+          <input id="company" value="NVIDIA" readonly>
+          <div class="hint">Choose a company preset below.</div>
+        </div>
+
+        <div><label>Company presets</label></div>
+        <div class="presets" id="presets"></div>
+
+        <div><label for="event">Event or scenario</label></div>
+        <div>
+          <textarea id="event">HBM supply shortage worsens while AI GPU demand from cloud providers remains strong.</textarea>
+          <div class="hint">Describe the market event, risk, regulation, supply issue, or leadership change.</div>
+        </div>
+
+        <div><label>Run options</label></div>
+        <div class="checks">
+          <label><input type="radio" name="mode" value="fast" checked> Fast / Low-cost</label>
+          <label><input type="radio" name="mode" value="high_quality"> High-quality</label>
+          <label><input id="bypassCache" type="checkbox"> Bypass cache</label>
+          <label><input id="english" type="checkbox"> Force English output</label>
+        </div>
+
+        <div><label>API options</label></div>
+        <div class="api-row">
+          <div>
+            <label for="fastModel">Fast model</label>
+            <select id="fastModel">
+              <option>gpt-5.4-mini</option>
+              <option>gpt-5.4</option>
+              <option>gpt-5.5</option>
+            </select>
+          </div>
+          <div>
+            <label for="hqModel">HQ model</label>
+            <select id="hqModel">
+              <option>gpt-5.5</option>
+              <option>gpt-5.4</option>
+              <option>gpt-5.4-mini</option>
+            </select>
+          </div>
+          <div>
+            <label for="timeout">Timeout seconds</label>
+            <input id="timeout" type="number" min="30" max="600" step="30" value="120">
+          </div>
+        </div>
+
+        <div><label>Monitor options</label></div>
+        <div class="checks">
+          <label><input id="webSearch" type="checkbox" checked> Use web search</label>
+          <label><input id="stream" type="checkbox" checked> Stream API output</label>
+        </div>
+      </div>
+    </fieldset>
+
+    <div class="actions">
+      <button id="runBtn">Run Analysis</button>
+      <button id="stopBtn" class="danger" disabled>Stop</button>
+      <span class="status" id="status">Ready</span>
+      <span class="progress" id="progress"></span>
+    </div>
+
+    <fieldset>
+      <legend>2. Output</legend>
+      <div class="hint">Monitor shows live pipeline/API events. Report, Prompt, JSON, and Evidence fill after completion.</div>
+      <div class="tabs">
+        <button class="tab active" data-tab="monitor">Monitor</button>
+        <button class="tab" data-tab="report">Report</button>
+        <button class="tab" data-tab="prompt">Prompt</button>
+        <button class="tab" data-tab="json">JSON</button>
+        <button class="tab" data-tab="evidence">Evidence</button>
+      </div>
+      <pre id="monitor" class="output active">Ready.</pre>
+      <pre id="report" class="output">The Markdown report will appear here.</pre>
+      <pre id="prompt" class="output">The prompt bundle will appear here.</pre>
+      <pre id="json" class="output">The full JSON result will appear here.</pre>
+      <pre id="evidence" class="output">Evidence summary will appear here.</pre>
+    </fieldset>
+  </main>
+
+  <script>
+    const companies = ["NVIDIA", "SK hynix", "Samsung Electronics", "TSMC", "Google", "Microsoft", "Apple"];
+    let selectedCompany = "NVIDIA";
+    let currentRunId = null;
+    let streamAbortController = null;
+    let elapsedTimer = null;
+    let elapsed = 0;
+    let lastStatus = "Ready";
+    const API_BASE = window.location.protocol === "file:" ? "http://127.0.0.1:8765" : "";
+
+    const $ = (id) => document.getElementById(id);
+
+    function append(id, text) {
+      const el = $(id);
+      el.textContent += text;
+      el.scrollTop = el.scrollHeight;
+    }
+
+    function setText(id, text) {
+      $(id).textContent = text;
+    }
+
+    function setStatus(text) {
+      lastStatus = text;
+      $("status").textContent = elapsedTimer ? `${text} elapsed ${elapsed}s` : text;
+    }
+
+    function setRunning(running) {
+      $("runBtn").disabled = running;
+      $("stopBtn").disabled = !running;
+      $("progress").classList.toggle("running", running);
+      for (const input of document.querySelectorAll("input, select, textarea")) {
+        if (input.id !== "company") input.disabled = running;
+      }
+      if (running) {
+        elapsed = 0;
+        elapsedTimer = setInterval(() => {
+          elapsed += 1;
+          $("status").textContent = `${lastStatus} elapsed ${elapsed}s`;
+        }, 1000);
+      } else if (elapsedTimer) {
+        clearInterval(elapsedTimer);
+        elapsedTimer = null;
+      }
+    }
+
+    function selectTab(name) {
+      document.querySelectorAll(".tab").forEach((tab) => tab.classList.toggle("active", tab.dataset.tab === name));
+      document.querySelectorAll(".output").forEach((out) => out.classList.toggle("active", out.id === name));
+    }
+
+    function renderPresets() {
+      const root = $("presets");
+      root.innerHTML = "";
+      for (const company of companies) {
+        const button = document.createElement("button");
+        button.textContent = company;
+        button.className = `secondary ${company === selectedCompany ? "active" : ""}`;
+        button.onclick = () => {
+          selectedCompany = company;
+          $("company").value = company;
+          renderPresets();
+        };
+        root.appendChild(button);
+      }
+    }
+
+    function payload() {
+      return {
+        company_name: $("company").value,
+        event: $("event").value,
+        mode: document.querySelector("input[name=mode]:checked").value,
+        language: $("english").checked ? "english" : "default",
+        bypass_cache: $("bypassCache").checked,
+        default_model: $("fastModel").value,
+        high_quality_model: $("hqModel").value,
+        web_search_tool: $("webSearch").checked ? "web_search_preview" : "",
+        timeout_seconds: Number($("timeout").value),
+        stream_api_output: $("stream").checked,
+      };
+    }
+
+    function handleServerEvent(eventName, data) {
+      if (eventName === "run_id") {
+        currentRunId = data;
+        append("monitor", `[monitor] Run id: ${currentRunId}\n`);
+        return;
+      }
+
+      if (eventName === "monitor") {
+        append("monitor", data);
+        return;
+      }
+
+      if (eventName === "status") {
+        setStatus(data);
+        return;
+      }
+
+      if (eventName === "result") {
+        setText("report", data.markdown_report || "");
+        setText("prompt", JSON.stringify(data.prompt_bundle, null, 2));
+        setText("json", JSON.stringify(data, null, 2));
+        const evidence = (data.prompt_bundle.evidence_summary || []).map((item) =>
+          `Claim: ${item.claim}\nSource: ${item.source_title}\nURL: ${item.source_url}\nRelevance: ${item.relevance}\n`
+        ).join("\n");
+        setText("evidence", evidence || "No evidence returned.");
+        return;
+      }
+
+      if (eventName === "done") {
+        append("monitor", `\n[monitor] ${data}\n`);
+        setRunning(false);
+        setStatus(data);
+      }
+    }
+
+    function dispatchSseBlock(block) {
+      const lines = block.split(/\r?\n/);
+      let eventName = "message";
+      const dataLines = [];
+      for (const line of lines) {
+        if (line.startsWith("event:")) {
+          eventName = line.slice(6).trim();
+        } else if (line.startsWith("data:")) {
+          dataLines.push(line.slice(5).trimStart());
+        }
+      }
+      if (!dataLines.length) return;
+
+      try {
+        handleServerEvent(eventName, JSON.parse(dataLines.join("\n")));
+      } catch (error) {
+        append("monitor", `\n[monitor] Could not parse server event ${eventName}: ${error}\n`);
+      }
+    }
+
+    async function readEventStream(response) {
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+
+      while (true) {
+        const {done, value} = await reader.read();
+        buffer += decoder.decode(value || new Uint8Array(), {stream: !done});
+        const parts = buffer.split(/\n\n/);
+        buffer = parts.pop() || "";
+        for (const part of parts) {
+          dispatchSseBlock(part);
+        }
+        if (done) break;
+      }
+
+      if (buffer.trim()) {
+        dispatchSseBlock(buffer);
+      }
+    }
+
+    async function run() {
+      setText("monitor", "[monitor] Run started.\\n");
+      setText("report", "The Markdown report will appear here.");
+      setText("prompt", "The prompt bundle will appear here.");
+      setText("json", "The full JSON result will appear here.");
+      setText("evidence", "Evidence summary will appear here.");
+      selectTab("monitor");
+      setRunning(true);
+      setStatus("Starting...");
+      currentRunId = null;
+      streamAbortController = new AbortController();
+
+      try {
+        const res = await fetch(`${API_BASE}/api/run-stream`, {
+          method: "POST",
+          headers: {"Content-Type": "application/json"},
+          body: JSON.stringify(payload()),
+          signal: streamAbortController.signal,
+        });
+
+        if (!res.ok) {
+          append("monitor", `\\n[error] Failed to start run: ${await res.text()}\\n`);
+          setRunning(false);
+          setStatus("Failed");
+          return;
+        }
+
+        append("monitor", "[monitor] Streaming connection opened.\\n");
+        await readEventStream(res);
+      } catch (error) {
+        append("monitor", `\\n[monitor] Streaming request failed: ${error}\\n`);
+        setRunning(false);
+        setStatus("Disconnected");
+      } finally {
+        streamAbortController = null;
+      }
+    }
+
+    async function stop() {
+      if (!currentRunId) return;
+      $("stopBtn").disabled = true;
+      append("monitor", "\\n[monitor] Stop clicked.\\n");
+      setStatus("Stop requested...");
+      await fetch(`${API_BASE}/api/stop/${currentRunId}`, {method: "POST"});
+    }
+
+    renderPresets();
+    document.querySelectorAll(".tab").forEach((tab) => tab.onclick = () => selectTab(tab.dataset.tab));
+    $("runBtn").onclick = run;
+    $("stopBtn").onclick = stop;
+  </script>
+</body>
+</html>

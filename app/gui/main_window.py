@@ -1,11 +1,15 @@
 from __future__ import annotations
 
 import json
+import os
+import threading
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QThread, QTimer, Signal, Slot
+from PySide6.QtCore import QObject, QTimer, Signal, Slot
+from PySide6.QtGui import QTextCursor
 from PySide6.QtWidgets import (
     QCheckBox,
+    QComboBox,
     QFileDialog,
     QGridLayout,
     QGroupBox,
@@ -18,21 +22,26 @@ from PySide6.QtWidgets import (
     QProgressBar,
     QPushButton,
     QRadioButton,
+    QSpinBox,
     QTabWidget,
     QTextEdit,
     QVBoxLayout,
     QWidget,
 )
+from dotenv import load_dotenv
 
 from app.core.controller import AppController
 from app.core.schemas import SimulationRunResult
+from app.utils.errors import SimulationCancelledError
 from app.utils.file_utils import model_to_dict
 
 
 class SimulationWorker(QObject):
     finished = Signal(object)
     failed = Signal(str)
+    canceled = Signal(str)
     status = Signal(str)
+    monitor = Signal(str)
 
     def __init__(
         self,
@@ -41,6 +50,11 @@ class SimulationWorker(QObject):
         mode: str,
         language: str,
         bypass_cache: bool,
+        default_model: str,
+        high_quality_model: str,
+        web_search_tool: str,
+        timeout_seconds: int,
+        stream_api_output: bool,
     ) -> None:
         super().__init__()
         self.company_name = company_name
@@ -48,11 +62,40 @@ class SimulationWorker(QObject):
         self.mode = mode
         self.language = language
         self.bypass_cache = bypass_cache
+        self.default_model = default_model
+        self.high_quality_model = high_quality_model
+        self.web_search_tool = web_search_tool
+        self.timeout_seconds = timeout_seconds
+        self.stream_api_output = stream_api_output
+        self.cancel_event = threading.Event()
+
+    def cancel(self) -> None:
+        self.cancel_event.set()
+        self.status.emit("Stop requested: waiting for current step to cancel...")
+        self.monitor.emit("\n[cancel] Stop requested by user.\n")
 
     @Slot()
     def run(self) -> None:
         try:
-            controller = AppController()
+            if self.cancel_event.is_set():
+                raise SimulationCancelledError("Simulation stopped before worker start.")
+            self.status.emit("Worker started: preparing controller...")
+            self.monitor.emit("[worker] Worker thread started.\n")
+            self.monitor.emit(
+                "[worker] Options: "
+                f"mode={self.mode}, language={self.language}, bypass_cache={self.bypass_cache}, "
+                f"fast_model={self.default_model}, hq_model={self.high_quality_model}, "
+                f"web_search={'on' if self.web_search_tool else 'off'}, "
+                f"timeout={self.timeout_seconds}s, stream={self.stream_api_output}\n"
+            )
+            controller = AppController(
+                default_model=self.default_model,
+                high_quality_model=self.high_quality_model,
+                web_search_tool=self.web_search_tool,
+                timeout_seconds=self.timeout_seconds,
+            )
+            self.status.emit("Controller ready: starting simulation pipeline...")
+            self.monitor.emit("[worker] Controller ready.\n")
             result = controller.run_simulation(
                 company_name=self.company_name,
                 event=self.event,
@@ -60,8 +103,15 @@ class SimulationWorker(QObject):
                 language=self.language,
                 bypass_cache=self.bypass_cache,
                 status_callback=self.status.emit,
+                monitor_callback=self.monitor.emit,
+                stream_api_output=self.stream_api_output,
+                cancel_event=self.cancel_event,
             )
+            if self.cancel_event.is_set():
+                raise SimulationCancelledError("Simulation stopped by user.")
             self.finished.emit(result)
+        except SimulationCancelledError as exc:
+            self.canceled.emit(str(exc))
         except Exception as exc:
             self.failed.emit(str(exc))
 
@@ -69,11 +119,12 @@ class SimulationWorker(QObject):
 class MainWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
+        load_dotenv()
         self.setWindowTitle("Corporate Persona Simulator v0.1")
         self.resize(1080, 760)
 
         self.current_result: SimulationRunResult | None = None
-        self.worker_thread: QThread | None = None
+        self.worker_thread: threading.Thread | None = None
         self.worker: SimulationWorker | None = None
         self.elapsed_seconds = 0
 
@@ -110,9 +161,36 @@ class MainWindow(QMainWindow):
 
         self.bypass_cache_checkbox = QCheckBox("Bypass cache and analyze again")
         self.english_checkbox = QCheckBox("Force English output")
+        self.web_search_checkbox = QCheckBox("Use web search")
+        self.web_search_checkbox.setChecked(True)
+        self.stream_monitor_checkbox = QCheckBox("Stream API output to Monitor")
+        self.stream_monitor_checkbox.setChecked(True)
+
+        self.fast_model_combo = QComboBox()
+        self.high_quality_model_combo = QComboBox()
+        model_options = [
+            "gpt-5.4-mini",
+            "gpt-5.4",
+            "gpt-5.5",
+        ]
+        for combo in (self.fast_model_combo, self.high_quality_model_combo):
+            combo.addItems(model_options)
+            combo.setEditable(True)
+        self.fast_model_combo.setCurrentText(os.getenv("DEFAULT_MODEL", "gpt-5.4-mini"))
+        self.high_quality_model_combo.setCurrentText(os.getenv("HIGH_QUALITY_MODEL", "gpt-5.5"))
+
+        self.timeout_spinbox = QSpinBox()
+        self.timeout_spinbox.setRange(30, 600)
+        self.timeout_spinbox.setSingleStep(30)
+        self.timeout_spinbox.setSuffix(" sec")
+        self.timeout_spinbox.setValue(int(float(os.getenv("OPENAI_TIMEOUT_SECONDS", "120"))))
 
         self.run_button = QPushButton("Run Analysis")
         self.run_button.clicked.connect(self.start_simulation)
+        self.stop_button = QPushButton("Stop")
+        self.stop_button.clicked.connect(self.stop_simulation)
+        self.stop_button.setObjectName("StopButton")
+        self.stop_button.setEnabled(False)
 
         self.status_label = QLabel("Ready: enter a company and event, then click Run Analysis.")
         self.status_label.setObjectName("StatusLabel")
@@ -130,7 +208,8 @@ class MainWindow(QMainWindow):
         self.prompt_view = QPlainTextEdit()
         self.json_view = QPlainTextEdit()
         self.evidence_view = QPlainTextEdit()
-        for view in (self.markdown_view, self.prompt_view, self.json_view, self.evidence_view):
+        self.monitor_view = QPlainTextEdit()
+        for view in (self.markdown_view, self.prompt_view, self.json_view, self.evidence_view, self.monitor_view):
             view.setReadOnly(True)
             view.setLineWrapMode(QPlainTextEdit.WidgetWidth)
 
@@ -138,11 +217,13 @@ class MainWindow(QMainWindow):
         self.prompt_view.setPlaceholderText("The GPT prompt bundle used for the simulation will appear here after analysis.")
         self.json_view.setPlaceholderText("The structured JSON result will appear here after analysis.")
         self.evidence_view.setPlaceholderText("Search evidence and uncertainty notes will appear here after analysis.")
+        self.monitor_view.setPlaceholderText("Live API request, stream, retry, cache, and timeout messages will appear here.")
 
         self.tabs.addTab(self.markdown_view, "Report")
         self.tabs.addTab(self.prompt_view, "Prompt")
         self.tabs.addTab(self.json_view, "JSON")
         self.tabs.addTab(self.evidence_view, "Evidence")
+        self.tabs.addTab(self.monitor_view, "Monitor")
 
         self.save_markdown_button = QPushButton("Save Markdown")
         self.save_markdown_button.clicked.connect(self.save_markdown)
@@ -190,11 +271,32 @@ class MainWindow(QMainWindow):
         mode_row.addWidget(self.bypass_cache_checkbox)
         mode_row.addWidget(self.english_checkbox)
         mode_row.addStretch()
-        input_layout.addWidget(QLabel("Options"), 3, 0)
+        input_layout.addWidget(QLabel("Run options"), 3, 0)
         input_layout.addLayout(mode_row, 3, 1)
+
+        api_options_row = QHBoxLayout()
+        api_options_row.addWidget(QLabel("Fast model"))
+        api_options_row.addWidget(self.fast_model_combo)
+        api_options_row.addSpacing(12)
+        api_options_row.addWidget(QLabel("HQ model"))
+        api_options_row.addWidget(self.high_quality_model_combo)
+        api_options_row.addSpacing(12)
+        api_options_row.addWidget(QLabel("Timeout"))
+        api_options_row.addWidget(self.timeout_spinbox)
+        api_options_row.addStretch()
+        input_layout.addWidget(QLabel("API options"), 4, 0)
+        input_layout.addLayout(api_options_row, 4, 1, 1, 2)
+
+        monitor_options_row = QHBoxLayout()
+        monitor_options_row.addWidget(self.web_search_checkbox)
+        monitor_options_row.addWidget(self.stream_monitor_checkbox)
+        monitor_options_row.addStretch()
+        input_layout.addWidget(QLabel("Monitor options"), 5, 0)
+        input_layout.addLayout(monitor_options_row, 5, 1, 1, 2)
 
         action_row = QHBoxLayout()
         action_row.addWidget(self.run_button)
+        action_row.addWidget(self.stop_button)
         action_row.addWidget(self.status_label)
         action_row.addWidget(self.progress_bar)
         action_row.addStretch()
@@ -204,6 +306,7 @@ class MainWindow(QMainWindow):
         output_layout.addWidget(
             self._hint(
                 "Report is the human-readable result. Prompt is the GPT prompt bundle. JSON is the full structured data. Evidence shows sources and unknowns."
+                " Monitor shows live API events and streamed model output."
             )
         )
         output_layout.addWidget(self.tabs, stretch=1)
@@ -277,7 +380,7 @@ class MainWindow(QMainWindow):
                 background: transparent;
                 spacing: 7px;
             }
-            QLineEdit, QTextEdit, QPlainTextEdit {
+            QLineEdit, QTextEdit, QPlainTextEdit, QComboBox, QSpinBox {
                 background: #ffffff;
                 border: 1px solid #c9ced8;
                 border-radius: 4px;
@@ -299,6 +402,12 @@ class MainWindow(QMainWindow):
             QPushButton:disabled {
                 background: #aeb6c2;
                 color: #ffffff;
+            }
+            QPushButton#StopButton {
+                background: #9f2f2f;
+            }
+            QPushButton#StopButton:disabled {
+                background: #c8a9a9;
             }
             QPushButton#CompanyPresetButton {
                 background: #ffffff;
@@ -365,25 +474,37 @@ class MainWindow(QMainWindow):
         self.prompt_view.setPlainText("")
         self.json_view.setPlainText("")
         self.evidence_view.setPlainText("")
+        self.monitor_view.setPlainText("")
+        self.append_monitor_text("[monitor] Run started.\n")
+        self.tabs.setCurrentWidget(self.monitor_view)
+        self.set_status_message("Queued worker thread...")
 
-        self.worker_thread = QThread(self)
         self.worker = SimulationWorker(
             company_name=company_name,
             event=event,
             mode=mode,
             language=language,
             bypass_cache=self.bypass_cache_checkbox.isChecked(),
+            default_model=self.fast_model_combo.currentText().strip(),
+            high_quality_model=self.high_quality_model_combo.currentText().strip(),
+            web_search_tool="web_search_preview" if self.web_search_checkbox.isChecked() else "",
+            timeout_seconds=self.timeout_spinbox.value(),
+            stream_api_output=self.stream_monitor_checkbox.isChecked(),
         )
-        self.worker.moveToThread(self.worker_thread)
-        self.worker_thread.started.connect(self.worker.run)
         self.worker.status.connect(self.set_status_message)
+        self.worker.monitor.connect(self.append_monitor_text)
         self.worker.finished.connect(self.on_simulation_finished)
         self.worker.failed.connect(self.on_simulation_failed)
-        self.worker.finished.connect(self.worker_thread.quit)
-        self.worker.failed.connect(self.worker_thread.quit)
-        self.worker_thread.finished.connect(self.worker.deleteLater)
-        self.worker_thread.finished.connect(self.worker_thread.deleteLater)
+        self.worker.canceled.connect(self.on_simulation_canceled)
+        self.append_monitor_text("[thread] Python background thread launching.\n")
+        self.set_status_message("Launching background worker...")
+        self.worker_thread = threading.Thread(
+            target=self.worker.run,
+            name="corporate-persona-simulation",
+            daemon=True,
+        )
         self.worker_thread.start()
+        self.append_monitor_text(f"[thread] Background thread alive={self.worker_thread.is_alive()}.\n")
 
     @Slot(object)
     def on_simulation_finished(self, result: SimulationRunResult) -> None:
@@ -404,6 +525,7 @@ class MainWindow(QMainWindow):
             )
         )
         self.evidence_view.setPlainText(self._format_evidence(result))
+        self.append_monitor_text("\n[monitor] Run complete.\n")
         self.status_label.setText("Complete (cache hit)" if result.cache_hit else "Complete")
         self._set_running(False)
         self._set_save_buttons_enabled(True)
@@ -412,8 +534,16 @@ class MainWindow(QMainWindow):
     def on_simulation_failed(self, message: str) -> None:
         self.last_status_message = "Failed"
         self.status_label.setText("Failed")
+        self.append_monitor_text(f"\n[monitor] Run failed: {message}\n")
         self._set_running(False)
         QMessageBox.critical(self, "Simulation failed", message)
+
+    @Slot(str)
+    def on_simulation_canceled(self, message: str) -> None:
+        self.last_status_message = "Stopped"
+        self.status_label.setText("Stopped")
+        self.append_monitor_text(f"\n[monitor] Run stopped: {message}\n")
+        self._set_running(False)
 
     @Slot()
     def save_markdown(self) -> None:
@@ -442,8 +572,18 @@ class MainWindow(QMainWindow):
             AppController().save_json(self.current_result, Path(path))
             self.status_label.setText(f"Saved JSON: {path}")
 
+    @Slot()
+    def stop_simulation(self) -> None:
+        if not self.worker:
+            return
+        self.stop_button.setDisabled(True)
+        self.set_status_message("Stop requested: waiting for current API step...")
+        self.append_monitor_text("\n[monitor] Stop button clicked.\n")
+        self.worker.cancel()
+
     def _set_running(self, running: bool) -> None:
         self.run_button.setDisabled(running)
+        self.stop_button.setEnabled(running)
         self.company_input.setDisabled(running)
         for button in self.company_buttons:
             button.setDisabled(running)
@@ -452,6 +592,11 @@ class MainWindow(QMainWindow):
         self.high_quality_radio.setDisabled(running)
         self.bypass_cache_checkbox.setDisabled(running)
         self.english_checkbox.setDisabled(running)
+        self.web_search_checkbox.setDisabled(running)
+        self.stream_monitor_checkbox.setDisabled(running)
+        self.fast_model_combo.setDisabled(running)
+        self.high_quality_model_combo.setDisabled(running)
+        self.timeout_spinbox.setDisabled(running)
         if running:
             self.elapsed_seconds = 0
             self.last_status_message = "Starting..."
@@ -485,6 +630,12 @@ class MainWindow(QMainWindow):
         self.company_input.setText(company)
         for button in self.company_buttons:
             button.setChecked(button.text() == company)
+
+    @Slot(str)
+    def append_monitor_text(self, text: str) -> None:
+        self.monitor_view.moveCursor(QTextCursor.End)
+        self.monitor_view.insertPlainText(text)
+        self.monitor_view.moveCursor(QTextCursor.End)
 
     @staticmethod
     def _format_evidence(result: SimulationRunResult) -> str:

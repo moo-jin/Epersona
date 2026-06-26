@@ -6,7 +6,7 @@ class FakePromptBuilder:
     def __init__(self) -> None:
         self.calls = 0
 
-    def build(self, company_name: str, event: str, language: str = "default"):
+    def build(self, company_name: str, event: str, language: str = "default", **kwargs):
         self.calls += 1
         return sample_prompt_bundle()
 
@@ -15,7 +15,7 @@ class FakeSimulator:
     def __init__(self) -> None:
         self.calls = 0
 
-    def simulate(self, company_name, event, prompt_bundle, mode="fast", language="default"):
+    def simulate(self, company_name, event, prompt_bundle, mode="fast", language="default", **kwargs):
         self.calls += 1
         return sample_simulation()
 

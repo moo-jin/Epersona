@@ -1,0 +1,255 @@
+from __future__ import annotations
+
+import json
+import queue
+import threading
+import time
+import uuid
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+
+from app.core.controller import AppController
+from app.utils.errors import SimulationCancelledError
+from app.utils.file_utils import model_to_dict
+
+
+HOST = "127.0.0.1"
+PORT = 8765
+WEB_ROOT = Path(__file__).resolve().parent / "web"
+
+
+class RunState:
+    def __init__(self, payload: dict[str, Any]) -> None:
+        self.id = uuid.uuid4().hex
+        self.payload = payload
+        self.events: queue.Queue[tuple[str, Any]] = queue.Queue()
+        self.cancel_event = threading.Event()
+        self.thread = threading.Thread(target=self._run, name=f"web-run-{self.id}", daemon=True)
+
+    def start(self) -> None:
+        self.emit("monitor", "[thread] Python background thread launching.\n")
+        self.thread.start()
+        self.emit("monitor", f"[thread] Background thread alive={self.thread.is_alive()}.\n")
+
+    def emit(self, event: str, data: Any) -> None:
+        self.events.put((event, data))
+
+    def stop(self) -> None:
+        self.cancel_event.set()
+        self.emit("monitor", "\n[cancel] Stop requested by user.\n")
+        self.emit("status", "Stop requested: waiting for current step...")
+
+    def _run(self) -> None:
+        try:
+            self.emit("status", "Worker started: preparing controller...")
+            self.emit("monitor", "[worker] Worker thread started.\n")
+            self.emit("monitor", f"[worker] Options: {json.dumps(self.payload, ensure_ascii=False)}\n")
+
+            controller = AppController(
+                default_model=self.payload.get("default_model"),
+                high_quality_model=self.payload.get("high_quality_model"),
+                web_search_tool=self.payload.get("web_search_tool", "web_search_preview"),
+                timeout_seconds=float(self.payload.get("timeout_seconds", 120)),
+            )
+            self.emit("monitor", "[worker] Controller ready.\n")
+            result = controller.run_simulation(
+                company_name=self.payload["company_name"],
+                event=self.payload["event"],
+                mode=self.payload.get("mode", "fast"),
+                language=self.payload.get("language", "default"),
+                bypass_cache=bool(self.payload.get("bypass_cache", False)),
+                status_callback=lambda message: self.emit("status", message),
+                monitor_callback=lambda message: self.emit("monitor", message),
+                stream_api_output=bool(self.payload.get("stream_api_output", True)),
+                cancel_event=self.cancel_event,
+            )
+            if self.cancel_event.is_set():
+                raise SimulationCancelledError("Simulation stopped by user.")
+
+            self.emit(
+                "result",
+                {
+                    "prompt_bundle": model_to_dict(result.prompt_bundle),
+                    "simulation": model_to_dict(result.simulation),
+                    "markdown_report": result.markdown_report,
+                    "cache_hit": result.cache_hit,
+                },
+            )
+            self.emit("done", "Complete")
+        except SimulationCancelledError as exc:
+            self.emit("monitor", f"\n[monitor] Run stopped: {exc}\n")
+            self.emit("done", "Stopped")
+        except Exception as exc:
+            self.emit("monitor", f"\n[monitor] Run failed: {exc}\n")
+            self.emit("done", f"Failed: {exc}")
+
+
+runs: dict[str, RunState] = {}
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "CorporatePersonaSimulatorWeb/0.1"
+
+    def log_message(self, format: str, *args: Any) -> None:
+        return
+
+    def do_OPTIONS(self) -> None:
+        self.send_response(HTTPStatus.NO_CONTENT)
+        self._send_cors_headers()
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.end_headers()
+
+    def do_GET(self) -> None:
+        if self.path in {"/", "/index.html"}:
+            self._send_file(WEB_ROOT / "index.html", "text/html; charset=utf-8")
+            return
+
+        if self.path.startswith("/api/events/"):
+            run_id = self.path.rsplit("/", 1)[-1]
+            self._events(run_id)
+            return
+
+        self.send_error(HTTPStatus.NOT_FOUND)
+
+    def do_POST(self) -> None:
+        if self.path == "/api/run-stream":
+            self._run_stream()
+            return
+
+        if self.path == "/api/run":
+            self._run_start()
+            return
+
+        if self.path.startswith("/api/stop/"):
+            run_id = self.path.rsplit("/", 1)[-1]
+            state = runs.get(run_id)
+            if state:
+                state.stop()
+            self._json({"ok": True})
+            return
+
+        self.send_error(HTTPStatus.NOT_FOUND)
+
+    def _run_start(self) -> None:
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            payload = json.loads(self.rfile.read(length).decode("utf-8"))
+            if not payload.get("company_name") or not payload.get("event"):
+                self.send_error(HTTPStatus.BAD_REQUEST, "company_name and event are required")
+                return
+
+            state = RunState(payload)
+            runs[state.id] = state
+            state.start()
+            self._json({"run_id": state.id})
+        except Exception as exc:
+            self.send_error(HTTPStatus.INTERNAL_SERVER_ERROR, str(exc))
+
+    def _events(self, run_id: str) -> None:
+        state = runs.get(run_id)
+        if not state:
+            self.send_error(HTTPStatus.NOT_FOUND)
+            return
+
+        self._send_sse_headers()
+        self._stream_state_events(state, cleanup=True)
+
+    def _run_stream(self) -> None:
+        headers_sent = False
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            payload = json.loads(self.rfile.read(length).decode("utf-8"))
+            if not payload.get("company_name") or not payload.get("event"):
+                self.send_error(HTTPStatus.BAD_REQUEST, "company_name and event are required")
+                return
+
+            state = RunState(payload)
+            runs[state.id] = state
+            self._send_sse_headers()
+            headers_sent = True
+            if not self._write_sse("run_id", state.id):
+                runs.pop(state.id, None)
+                return
+
+            state.start()
+            self._stream_state_events(state, cleanup=True)
+        except Exception as exc:
+            if not headers_sent:
+                self.send_error(HTTPStatus.INTERNAL_SERVER_ERROR, str(exc))
+                return
+            try:
+                self._write_sse("monitor", f"\n[monitor] Run failed before worker start: {exc}\n")
+                self._write_sse("done", f"Failed: {exc}")
+            except Exception:
+                pass
+
+    def _send_sse_headers(self) -> None:
+        self.send_response(HTTPStatus.OK)
+        self._send_cors_headers()
+        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Connection", "keep-alive")
+        self.end_headers()
+
+    def _stream_state_events(self, state: RunState, cleanup: bool) -> None:
+        while True:
+            try:
+                event, data = state.events.get(timeout=20)
+            except queue.Empty:
+                if not self._write_sse("monitor", "[heartbeat]\n"):
+                    break
+                continue
+
+            if not self._write_sse(event, data):
+                break
+            if event == "done":
+                time.sleep(0.1)
+                if cleanup:
+                    runs.pop(state.id, None)
+                break
+
+    def _write_sse(self, event: str, data: Any) -> bool:
+        payload = f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+        try:
+            self.wfile.write(payload.encode("utf-8"))
+            self.wfile.flush()
+            return True
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            return False
+
+    def _send_file(self, path: Path, content_type: str) -> None:
+        data = path.read_bytes()
+        self.send_response(HTTPStatus.OK)
+        self._send_cors_headers()
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _json(self, data: dict[str, Any]) -> None:
+        body = json.dumps(data, ensure_ascii=False).encode("utf-8")
+        self.send_response(HTTPStatus.OK)
+        self._send_cors_headers()
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _send_cors_headers(self) -> None:
+        self.send_header("Access-Control-Allow-Origin", "*")
+
+
+def main() -> None:
+    server = ThreadingHTTPServer((HOST, PORT), Handler)
+    try:
+        print(f"Corporate Persona Simulator web UI: http://{HOST}:{PORT}")
+    except (AttributeError, OSError):
+        pass
+    server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

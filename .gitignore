@@ -19,6 +19,8 @@ outputs/*
 build/
 dist/
 *.spec
+*.zip
+*.log
 
 # OS/editor
 .DS_Store

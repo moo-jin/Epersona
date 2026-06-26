@@ -3,14 +3,15 @@ from __future__ import annotations
 import json
 import os
 import re
+import threading
 import time
-from typing import Any
+from typing import Any, Callable
 
 from dotenv import load_dotenv
 from pydantic import BaseModel, ValidationError
 
 from app.core.schemas import PromptBundle, SimulationResponse
-from app.utils.errors import MissingApiKeyError, OpenAIServiceError
+from app.utils.errors import MissingApiKeyError, OpenAIServiceError, SimulationCancelledError
 
 
 PROMPT_BUILDER_SYSTEM_INSTRUCTION = """
@@ -67,7 +68,7 @@ class OpenAIClient:
         self.api_key = os.getenv("OPENAI_API_KEY", "").strip()
         self.default_model = default_model or os.getenv("DEFAULT_MODEL", "gpt-5.4-mini")
         self.high_quality_model = high_quality_model or os.getenv("HIGH_QUALITY_MODEL", "gpt-5.5")
-        self.web_search_tool = web_search_tool or os.getenv("OPENAI_WEB_SEARCH_TOOL", "web_search_preview")
+        self.web_search_tool = os.getenv("OPENAI_WEB_SEARCH_TOOL", "web_search_preview") if web_search_tool is None else web_search_tool
         self.timeout_seconds = timeout_seconds or float(os.getenv("OPENAI_TIMEOUT_SECONDS", "120"))
         self._client = None
 
@@ -89,7 +90,12 @@ class OpenAIClient:
         company_name: str,
         event: str,
         language: str = "default",
+        monitor_callback: Callable[[str], None] | None = None,
+        stream_api_output: bool = True,
+        cancel_event: threading.Event | None = None,
     ) -> PromptBundle:
+        self._check_cancel(cancel_event, monitor_callback, "prompt builder start")
+        self._emit(monitor_callback, "[prompt-builder 1/6] Normalizing company/event input.\n")
         user_payload = {
             "company_name": company_name,
             "event": event,
@@ -106,6 +112,17 @@ class OpenAIClient:
                 "uncertainties that are not verified",
             ],
         }
+        self._emit(monitor_callback, "[prompt-builder 2/6] Building research checklist.\n")
+        for item in user_payload["research_items"]:
+            self._emit(monitor_callback, f"  - {item}\n")
+        tools = [{"type": self.web_search_tool}] if self.web_search_tool else None
+        self._emit(
+            monitor_callback,
+            f"[prompt-builder 3/6] Web search {'enabled' if tools else 'disabled'}.\n",
+        )
+        self._emit(monitor_callback, "[prompt-builder 4/6] Preparing PromptBundle JSON schema.\n")
+        self._emit(monitor_callback, "[prompt-builder 5/6] Sending request to OpenAI.\n")
+        self._check_cancel(cancel_event, monitor_callback, "before prompt builder API request")
         return self._structured_response(
             model=self.default_model,
             schema_model=PromptBundle,
@@ -114,7 +131,11 @@ class OpenAIClient:
                 {"role": "system", "content": PROMPT_BUILDER_SYSTEM_INSTRUCTION},
                 {"role": "user", "content": json.dumps(user_payload, ensure_ascii=False)},
             ],
-            tools=[{"type": self.web_search_tool}],
+            tools=tools,
+            monitor_callback=monitor_callback,
+            stream_api_output=stream_api_output,
+            completion_label="[prompt-builder 6/6] Prompt bundle validated and ready.\n",
+            cancel_event=cancel_event,
         )
 
     def generate_simulation_response(
@@ -124,14 +145,23 @@ class OpenAIClient:
         prompt_bundle: PromptBundle,
         mode: str = "fast",
         language: str = "default",
+        monitor_callback: Callable[[str], None] | None = None,
+        stream_api_output: bool = True,
+        cancel_event: threading.Event | None = None,
     ) -> SimulationResponse:
         model = self.high_quality_model if mode == "high_quality" else self.default_model
+        self._check_cancel(cancel_event, monitor_callback, "simulation start")
+        self._emit(monitor_callback, "\n[simulator 1/5] Preparing simulation request.\n")
         user_payload = {
             "company_name": company_name,
             "event": event,
             "output_language": self._language_instruction(language),
             "system_prompt_bundle": prompt_bundle.model_dump(mode="json"),
         }
+        self._emit(monitor_callback, "[simulator 2/5] Injecting prompt bundle into simulator input.\n")
+        self._emit(monitor_callback, f"[simulator 3/5] Selected model: {model}.\n")
+        self._emit(monitor_callback, "[simulator 4/5] Sending structured simulation request.\n")
+        self._check_cancel(cancel_event, monitor_callback, "before simulation API request")
         return self._structured_response(
             model=model,
             schema_model=SimulationResponse,
@@ -141,6 +171,10 @@ class OpenAIClient:
                 {"role": "user", "content": json.dumps(user_payload, ensure_ascii=False)},
             ],
             tools=None,
+            monitor_callback=monitor_callback,
+            stream_api_output=stream_api_output,
+            completion_label="[simulator 5/5] Simulation JSON validated and ready.\n",
+            cancel_event=cancel_event,
         )
 
     def _structured_response(
@@ -150,15 +184,23 @@ class OpenAIClient:
         schema_name: str,
         messages: list[dict[str, str]],
         tools: list[dict[str, str]] | None,
+        monitor_callback: Callable[[str], None] | None = None,
+        stream_api_output: bool = True,
+        completion_label: str | None = None,
+        cancel_event: threading.Event | None = None,
     ) -> Any:
         last_error: Exception | None = None
         for attempt in range(2):
             try:
-                response = self.client.responses.create(
-                    model=model,
-                    input=messages,
-                    tools=tools or None,
-                    text={
+                self._check_cancel(cancel_event, monitor_callback, f"before {schema_name} request")
+                self._emit(
+                    monitor_callback,
+                    f"\n[API] {schema_name} request started. model={model}, timeout={self.timeout_seconds:.0f}s, stream={stream_api_output}\n",
+                )
+                request_payload = {
+                    "model": model,
+                    "input": messages,
+                    "text": {
                         "format": {
                             "type": "json_schema",
                             "name": schema_name,
@@ -166,16 +208,36 @@ class OpenAIClient:
                             "strict": False,
                         }
                     },
-                )
+                }
+                if tools:
+                    request_payload["tools"] = tools
+                if stream_api_output:
+                    response = self._stream_response(request_payload, monitor_callback, cancel_event)
+                else:
+                    response = self.client.responses.create(**request_payload)
+                self._check_cancel(cancel_event, monitor_callback, f"after {schema_name} response")
                 raw_text = self._extract_text(response)
+                self._emit(monitor_callback, f"\n[API] {schema_name} raw output received ({len(raw_text)} chars).\n")
+                if not stream_api_output:
+                    self._emit(monitor_callback, "[API raw output]\n")
+                    self._emit(monitor_callback, raw_text)
+                    self._emit(monitor_callback, "\n[/API raw output]\n")
                 payload = self._parse_json(raw_text)
-                return schema_model.model_validate(payload)
+                validated = schema_model.model_validate(payload)
+                self._emit(monitor_callback, f"[API] {schema_name} schema validation passed.\n")
+                if completion_label:
+                    self._emit(monitor_callback, completion_label)
+                return validated
             except (ValidationError, json.JSONDecodeError, OpenAIServiceError) as exc:
                 last_error = exc
+                self._emit(monitor_callback, f"\n[API] {schema_name} validation/parsing failed: {exc}\n")
                 if attempt == 0:
+                    self._emit(monitor_callback, f"[API] Retrying {schema_name} once...\n")
                     time.sleep(0.5)
                     continue
                 break
+            except SimulationCancelledError:
+                raise
             except Exception as exc:
                 last_error = exc
                 if "timed out" in str(exc).lower() or "timeout" in str(exc).lower():
@@ -183,12 +245,55 @@ class OpenAIClient:
                         f"OpenAI request timed out after {self.timeout_seconds:.0f} seconds. "
                         "Try Fast mode, a shorter event description, or run again later."
                     ) from exc
+                self._emit(monitor_callback, f"\n[API] {schema_name} request failed: {exc}\n")
                 if attempt == 0:
+                    self._emit(monitor_callback, f"[API] Retrying {schema_name} once...\n")
                     time.sleep(0.5)
                     continue
                 break
 
         raise OpenAIServiceError(f"OpenAI response failed validation: {last_error}") from last_error
+
+    def _stream_response(
+        self,
+        request_payload: dict[str, Any],
+        monitor_callback: Callable[[str], None] | None,
+        cancel_event: threading.Event | None,
+    ) -> Any:
+        try:
+            with self.client.responses.stream(**request_payload) as stream:
+                for event in stream:
+                    self._check_cancel(cancel_event, monitor_callback, "streaming response")
+                    event_type = getattr(event, "type", "")
+                    if event_type == "response.output_text.delta":
+                        delta = getattr(event, "delta", "")
+                        if delta:
+                            self._emit(monitor_callback, delta)
+                    elif event_type == "response.output_text.done":
+                        self._emit(monitor_callback, "\n[stream] response.output_text.done\n")
+                    elif event_type in {
+                        "response.created",
+                        "response.in_progress",
+                        "response.web_search_call.in_progress",
+                        "response.web_search_call.searching",
+                        "response.web_search_call.completed",
+                        "response.completed",
+                    }:
+                        self._emit(monitor_callback, f"\n[stream] {event_type}\n")
+                    elif event_type:
+                        self._emit(monitor_callback, f"\n[stream] {event_type}\n")
+                    elif "error" in event_type:
+                        self._emit(monitor_callback, f"\n[stream] {event_type}: {event}\n")
+                return stream.get_final_response()
+        except Exception as exc:
+            if isinstance(exc, SimulationCancelledError):
+                raise
+            self._emit(
+                monitor_callback,
+                f"\n[API] Streaming failed, falling back to non-stream request: {exc}\n",
+            )
+            self._check_cancel(cancel_event, monitor_callback, "before non-stream fallback")
+            return self.client.responses.create(**request_payload)
 
     @staticmethod
     def _extract_text(response: Any) -> str:
@@ -214,6 +319,21 @@ class OpenAIClient:
         if fence_match:
             text = fence_match.group(1).strip()
         return json.loads(text)
+
+    @staticmethod
+    def _emit(callback: Callable[[str], None] | None, message: str) -> None:
+        if callback:
+            callback(message)
+
+    @staticmethod
+    def _check_cancel(
+        cancel_event: threading.Event | None,
+        monitor_callback: Callable[[str], None] | None,
+        stage: str,
+    ) -> None:
+        if cancel_event and cancel_event.is_set():
+            OpenAIClient._emit(monitor_callback, f"\n[cancel] Stop requested during {stage}.\n")
+            raise SimulationCancelledError("Simulation stopped by user.")
 
     @staticmethod
     def _language_instruction(language: str) -> str:

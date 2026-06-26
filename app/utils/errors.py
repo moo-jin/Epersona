@@ -16,3 +16,7 @@ class OpenAIServiceError(SimulatorError):
 
 class CacheError(SimulatorError):
     """Raised when cache IO fails in a way that should be surfaced."""
+
+
+class SimulationCancelledError(SimulatorError):
+    """Raised when the user requests cancellation."""

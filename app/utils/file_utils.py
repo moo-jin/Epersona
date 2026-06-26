@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, TypeVar
@@ -9,7 +10,13 @@ from typing import Any, TypeVar
 from pydantic import BaseModel
 
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+def _project_root() -> Path:
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent
+    return Path(__file__).resolve().parents[2]
+
+
+PROJECT_ROOT = _project_root()
 CACHE_ROOT = PROJECT_ROOT / "cache"
 PROMPT_CACHE_DIR = CACHE_ROOT / "prompt_bundles"
 SIMULATION_CACHE_DIR = CACHE_ROOT / "simulations"
