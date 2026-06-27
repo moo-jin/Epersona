@@ -21,6 +21,16 @@ PORT = 8765
 WEB_ROOT = Path(__file__).resolve().parent / "web"
 
 
+def payload_company_names(payload: dict[str, Any]) -> list[str]:
+    raw_names = payload.get("company_names")
+    if isinstance(raw_names, list):
+        names = [str(item).strip() for item in raw_names if str(item).strip()]
+        if names:
+            return names
+    company_name = str(payload.get("company_name", "")).strip()
+    return [company_name] if company_name else []
+
+
 class RunState:
     def __init__(self, payload: dict[str, Any]) -> None:
         self.id = uuid.uuid4().hex
@@ -55,8 +65,46 @@ class RunState:
                 timeout_seconds=float(self.payload.get("timeout_seconds", 120)),
             )
             self.emit("monitor", "[worker] Controller ready.\n")
+            company_names = payload_company_names(self.payload)
+            if len(company_names) > 1:
+                result = controller.run_multi_company_comparison(
+                    company_names=company_names,
+                    event=self.payload["event"],
+                    mode=self.payload.get("mode", "fast"),
+                    language=self.payload.get("language", "default"),
+                    bypass_cache=bool(self.payload.get("bypass_cache", False)),
+                    status_callback=lambda message: self.emit("status", message),
+                    monitor_callback=lambda message: self.emit("monitor", message),
+                    stream_api_output=bool(self.payload.get("stream_api_output", True)),
+                    cancel_event=self.cancel_event,
+                )
+                if self.cancel_event.is_set():
+                    raise SimulationCancelledError("Simulation stopped by user.")
+
+                self.emit(
+                    "result",
+                    {
+                        "result_type": "multi_company_comparison",
+                        "comparison": model_to_dict(result.comparison),
+                        "comparison_markdown": result.comparison_markdown,
+                        "company_results": [
+                            {
+                                "context_bundle": model_to_dict(company_result.context_bundle),
+                                "prompt_bundle": model_to_dict(company_result.prompt_bundle),
+                                "simulation": model_to_dict(company_result.simulation),
+                                "markdown_report": company_result.markdown_report,
+                                "cache_hit": company_result.cache_hit,
+                            }
+                            for company_result in result.company_results
+                        ],
+                        "cache_hit": result.cache_hit,
+                    },
+                )
+                self.emit("done", "Complete")
+                return
+
             result = controller.run_simulation(
-                company_name=self.payload["company_name"],
+                company_name=company_names[0],
                 event=self.payload["event"],
                 mode=self.payload.get("mode", "fast"),
                 language=self.payload.get("language", "default"),
@@ -72,6 +120,7 @@ class RunState:
             self.emit(
                 "result",
                 {
+                    "result_type": "single_company",
                     "context_bundle": model_to_dict(result.context_bundle),
                     "prompt_bundle": model_to_dict(result.prompt_bundle),
                     "simulation": model_to_dict(result.simulation),
@@ -177,8 +226,9 @@ class Handler(BaseHTTPRequestHandler):
         try:
             length = int(self.headers.get("Content-Length", "0"))
             payload = json.loads(self.rfile.read(length).decode("utf-8"))
-            if not payload.get("company_name") or not payload.get("event"):
-                self.send_error(HTTPStatus.BAD_REQUEST, "company_name and event are required")
+            company_names = payload_company_names(payload)
+            if not any(company_names) or not payload.get("event"):
+                self.send_error(HTTPStatus.BAD_REQUEST, "company_names and event are required")
                 return
 
             state = RunState(payload)
@@ -202,8 +252,9 @@ class Handler(BaseHTTPRequestHandler):
         try:
             length = int(self.headers.get("Content-Length", "0"))
             payload = json.loads(self.rfile.read(length).decode("utf-8"))
-            if not payload.get("company_name") or not payload.get("event"):
-                self.send_error(HTTPStatus.BAD_REQUEST, "company_name and event are required")
+            company_names = payload_company_names(payload)
+            if not any(company_names) or not payload.get("event"):
+                self.send_error(HTTPStatus.BAD_REQUEST, "company_names and event are required")
                 return
 
             state = RunState(payload)

@@ -16,6 +16,7 @@ from app.core.schemas import (
     ContextBundle,
     EventContext,
     MacroContext,
+    MultiCompanyComparison,
     PromptBundle,
     SimulationResponse,
 )
@@ -84,6 +85,22 @@ Rules:
 6. Include unknowns and confidence.
 7. Keep macro conditions, general behavior logic, company profile, and event context distinct.
 8. Output valid structured JSON only.
+""".strip()
+
+
+COMPARISON_SYSTEM_INSTRUCTION = """
+You are a multi-company strategy comparison engine.
+
+Your task is to compare how multiple companies are positioned under the same event.
+Use the provided context bundles and individual company simulations.
+
+Rules:
+1. Do not invent new evidence beyond the provided inputs.
+2. Compare relative incentives, vulnerabilities, dependencies, likely first moves, and bargaining power.
+3. Identify shared pressure points, divergent incentives, likely tensions, potential coalitions, and key bottlenecks.
+4. Do not claim certainty.
+5. Include unknowns and confidence.
+6. Output valid structured JSON only.
 """.strip()
 
 
@@ -370,6 +387,42 @@ class OpenAIClient:
             monitor_callback=monitor_callback,
             stream_api_output=stream_api_output,
             completion_label="[simulator 5/5] Simulation JSON validated and ready.\n",
+            cancel_event=cancel_event,
+        )
+
+    def generate_multi_company_comparison(
+        self,
+        event: str,
+        company_payloads: list[dict[str, Any]],
+        mode: str = "fast",
+        language: str = "default",
+        monitor_callback: Callable[[str], None] | None = None,
+        stream_api_output: bool = True,
+        cancel_event: threading.Event | None = None,
+    ) -> MultiCompanyComparison:
+        model = self.high_quality_model if mode == "high_quality" else self.default_model
+        self._check_cancel(cancel_event, monitor_callback, "comparison start")
+        self._emit(monitor_callback, "\n[comparison 1/4] Preparing multi-company comparison request.\n")
+        user_payload = {
+            "event": event,
+            "output_language": self._language_instruction(language),
+            "companies": company_payloads,
+        }
+        self._emit(monitor_callback, f"[comparison 2/4] Comparing {len(company_payloads)} companies.\n")
+        self._emit(monitor_callback, f"[comparison 3/4] Selected model: {model}.\n")
+        self._check_cancel(cancel_event, monitor_callback, "before comparison API request")
+        return self._structured_response(
+            model=model,
+            schema_model=MultiCompanyComparison,
+            schema_name="multi_company_comparison",
+            messages=[
+                {"role": "system", "content": COMPARISON_SYSTEM_INSTRUCTION},
+                {"role": "user", "content": json.dumps(user_payload, ensure_ascii=False)},
+            ],
+            tools=None,
+            monitor_callback=monitor_callback,
+            stream_api_output=stream_api_output,
+            completion_label="[comparison 4/4] Multi-company comparison validated and ready.\n",
             cancel_event=cancel_event,
         )
 

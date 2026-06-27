@@ -1,6 +1,13 @@
 from __future__ import annotations
 
-from app.core.schemas import ContextBundle, EvidenceItem, PressurePoint, SimulationResponse, StrategicAction
+from app.core.schemas import (
+    ContextBundle,
+    EvidenceItem,
+    MultiCompanyComparison,
+    PressurePoint,
+    SimulationResponse,
+    StrategicAction,
+)
 
 
 def _bullet_list(items: list[str]) -> str:
@@ -82,5 +89,42 @@ class Formatter:
                         f"### Context Unknowns\n{_bullet_list(context_bundle.unknowns)}",
                     ]
                 ),
+            ]
+        )
+
+    def comparison_to_markdown(self, comparison: MultiCompanyComparison) -> str:
+        rows = [
+            "| Company | Position | Advantage | Vulnerability | First Move | Bargaining Power | Confidence |",
+            "| --- | --- | --- | --- | --- | --- | --- |",
+        ]
+        for item in comparison.companies:
+            rows.append(
+                "| "
+                + " | ".join(
+                    [
+                        item.company,
+                        item.strategic_position,
+                        item.main_advantage,
+                        item.main_vulnerability,
+                        item.likely_first_move,
+                        item.bargaining_power,
+                        f"{item.confidence:.2f}",
+                    ]
+                )
+                + " |"
+            )
+
+        return "\n\n".join(
+            [
+                "# Multi-Company Scenario Comparison",
+                f"## Event Summary\n{comparison.event_summary}",
+                "## Company Positions\n" + "\n".join(rows),
+                "## Shared Pressure Points\n" + _bullet_list(comparison.shared_pressure_points),
+                "## Divergent Incentives\n" + _bullet_list(comparison.divergent_incentives),
+                "## Likely Tensions\n" + _bullet_list(comparison.likely_tensions),
+                "## Potential Coalitions\n" + _bullet_list(comparison.potential_coalitions),
+                "## Key Bottlenecks\n" + _bullet_list(comparison.key_bottlenecks),
+                "## Unknowns\n" + _bullet_list(comparison.unknowns),
+                f"## Overall Confidence\n{comparison.overall_confidence:.2f}",
             ]
         )

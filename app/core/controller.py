@@ -7,6 +7,7 @@ from typing import Callable
 
 from dotenv import load_dotenv
 
+from app.core.comparator import ComparisonSynthesizer
 from app.core.formatter import Formatter
 from app.core.prompt_builder import PromptBuilder
 from app.core.schemas import (
@@ -15,6 +16,8 @@ from app.core.schemas import (
     ContextBundle,
     EventContext,
     MacroContext,
+    MultiCompanyComparison,
+    MultiCompanyRunResult,
     PromptBundle,
     SimulationResponse,
     SimulationRunResult,
@@ -25,6 +28,7 @@ from app.utils.errors import InputValidationError, SimulationCancelledError
 from app.utils.file_utils import (
     BEHAVIOR_FRAMEWORK_CACHE_DIR,
     COMPANY_PROFILE_CACHE_DIR,
+    COMPARISON_CACHE_DIR,
     EVENT_CONTEXT_CACHE_DIR,
     MACRO_CONTEXT_CACHE_DIR,
     PROMPT_CACHE_DIR,
@@ -45,6 +49,7 @@ class AppController:
         self,
         prompt_builder: PromptBuilder | None = None,
         simulator: Simulator | None = None,
+        comparator: ComparisonSynthesizer | None = None,
         formatter: Formatter | None = None,
         default_model: str | None = None,
         high_quality_model: str | None = None,
@@ -61,6 +66,7 @@ class AppController:
         )
         self.prompt_builder = prompt_builder or PromptBuilder(openai_client=openai_client)
         self.simulator = simulator or Simulator(openai_client=openai_client)
+        self.comparator = comparator or ComparisonSynthesizer(openai_client=openai_client)
         self.formatter = formatter or Formatter()
         self.cache_ttl_hours = int(os.getenv("CACHE_TTL_HOURS", "24"))
         self.macro_context_ttl_hours = int(os.getenv("MACRO_CONTEXT_TTL_HOURS", "24"))
@@ -248,6 +254,125 @@ class AppController:
             markdown_report=markdown_report,
             cache_hit=cache_hit,
         )
+
+    def run_multi_company_comparison(
+        self,
+        company_names: list[str],
+        event: str,
+        mode: str = "fast",
+        language: str = "default",
+        bypass_cache: bool = False,
+        status_callback: Callable[[str], None] | None = None,
+        monitor_callback: Callable[[str], None] | None = None,
+        stream_api_output: bool = True,
+        cancel_event: threading.Event | None = None,
+    ) -> MultiCompanyRunResult:
+        def check_cancel(stage: str) -> None:
+            if cancel_event and cancel_event.is_set():
+                if monitor_callback:
+                    monitor_callback(f"\n[cancel] Stop requested at {stage}.\n")
+                raise SimulationCancelledError("Simulation stopped by user.")
+
+        def status(message: str) -> None:
+            check_cancel("status update")
+            if status_callback:
+                status_callback(message)
+            if monitor_callback:
+                monitor_callback(f"\n[status] {message}\n")
+
+        companies = self._normalize_company_names(company_names)
+        event = event.strip()
+        if len(companies) < 2:
+            raise InputValidationError("Select at least two companies for comparison.")
+        if not event:
+            raise InputValidationError("Enter an event.")
+
+        status(f"Multi-company comparison: analyzing {len(companies)} companies...")
+        company_results: list[SimulationRunResult] = []
+        for index, company_name in enumerate(companies, start=1):
+            check_cancel(f"before company {company_name}")
+            status(f"Company {index}/{len(companies)}: {company_name}")
+            company_results.append(
+                self.run_simulation(
+                    company_name=company_name,
+                    event=event,
+                    mode=mode,
+                    language=language,
+                    bypass_cache=bypass_cache,
+                    status_callback=status_callback,
+                    monitor_callback=monitor_callback,
+                    stream_api_output=stream_api_output,
+                    cancel_event=cancel_event,
+                )
+            )
+
+        check_cancel("before comparison cache")
+        combined_payload = [
+            {
+                "company": result.simulation.company,
+                "context_bundle": model_to_dict(result.context_bundle),
+                "simulation": model_to_dict(result.simulation),
+            }
+            for result in company_results
+        ]
+        comparison_hash = payload_hash(combined_payload)
+        comparison_cache_path = COMPARISON_CACHE_DIR / (
+            f"{cache_key('|'.join(sorted(companies)), event, mode, language, comparison_hash)}.json"
+        )
+        if monitor_callback:
+            monitor_callback(f"[cache] comparison_hash={comparison_hash}\n")
+            monitor_callback(f"[cache] comparison={comparison_cache_path}\n")
+
+        comparison = None
+        cache_hit = False
+        if not bypass_cache:
+            comparison = read_cache(comparison_cache_path, MultiCompanyComparison, self.cache_ttl_hours)
+            cache_hit = comparison is not None
+            if monitor_callback:
+                monitor_callback(f"[cache] comparison hit={cache_hit}\n")
+
+        if comparison is None:
+            status("Synthesizing multi-company comparison...")
+            company_payloads = [
+                {
+                    "company": result.simulation.company,
+                    "context_bundle": model_to_dict(result.context_bundle),
+                    "simulation": model_to_dict(result.simulation),
+                }
+                for result in company_results
+            ]
+            comparison = self.comparator.compare(
+                event=event,
+                company_payloads=company_payloads,
+                mode=mode,
+                language=language,
+                monitor_callback=monitor_callback,
+                stream_api_output=stream_api_output,
+                cancel_event=cancel_event,
+            )
+            write_cache(comparison_cache_path, comparison)
+        else:
+            status("Loaded multi-company comparison from cache.")
+
+        status("Formatting multi-company comparison...")
+        return MultiCompanyRunResult(
+            company_results=company_results,
+            comparison=comparison,
+            comparison_markdown=self.formatter.comparison_to_markdown(comparison),
+            cache_hit=cache_hit,
+        )
+
+    @staticmethod
+    def _normalize_company_names(company_names: list[str]) -> list[str]:
+        companies: list[str] = []
+        seen: set[str] = set()
+        for company in company_names:
+            normalized = company.strip()
+            key = normalized.casefold()
+            if normalized and key not in seen:
+                seen.add(key)
+                companies.append(normalized)
+        return companies
 
     @staticmethod
     def _scenario_type(event: str) -> str:

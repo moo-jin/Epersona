@@ -8,6 +8,7 @@ def test_cache_inspector_lists_details_and_deletes(tmp_path, monkeypatch) -> Non
     event_dir = tmp_path / "event_contexts"
     prompt_dir = tmp_path / "prompt_bundles"
     simulation_dir = tmp_path / "simulations"
+    comparison_dir = tmp_path / "comparisons"
     output_dir = tmp_path / "outputs"
 
     monkeypatch.setattr(file_utils, "MACRO_CONTEXT_CACHE_DIR", macro_dir)
@@ -16,6 +17,7 @@ def test_cache_inspector_lists_details_and_deletes(tmp_path, monkeypatch) -> Non
     monkeypatch.setattr(file_utils, "EVENT_CONTEXT_CACHE_DIR", event_dir)
     monkeypatch.setattr(file_utils, "PROMPT_CACHE_DIR", prompt_dir)
     monkeypatch.setattr(file_utils, "SIMULATION_CACHE_DIR", simulation_dir)
+    monkeypatch.setattr(file_utils, "COMPARISON_CACHE_DIR", comparison_dir)
     monkeypatch.setattr(file_utils, "OUTPUT_DIR", output_dir)
 
     path = macro_dir / "abc.json"

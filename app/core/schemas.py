@@ -199,6 +199,47 @@ class SimulationResponse(BaseModel):
         return value
 
 
+class CompanyComparisonItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    company: str = Field(..., min_length=1)
+    strategic_position: str = Field(..., min_length=1)
+    main_advantage: str = Field(..., min_length=1)
+    main_vulnerability: str = Field(..., min_length=1)
+    likely_first_move: str = Field(..., min_length=1)
+    dependency_on_others: list[str] = Field(default_factory=list)
+    bargaining_power: Literal["low", "medium", "high"]
+    confidence: float = Field(..., ge=0.0, le=1.0)
+
+
+class MultiCompanyComparison(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    event_summary: str = Field(..., min_length=1)
+    companies: list[CompanyComparisonItem] = Field(default_factory=list)
+    shared_pressure_points: list[str] = Field(default_factory=list)
+    divergent_incentives: list[str] = Field(default_factory=list)
+    likely_tensions: list[str] = Field(default_factory=list)
+    potential_coalitions: list[str] = Field(default_factory=list)
+    key_bottlenecks: list[str] = Field(default_factory=list)
+    unknowns: list[str] = Field(default_factory=list)
+    overall_confidence: float = Field(..., ge=0.0, le=1.0)
+
+    @field_validator(
+        "companies",
+        "shared_pressure_points",
+        "divergent_incentives",
+        "likely_tensions",
+        "key_bottlenecks",
+        "unknowns",
+    )
+    @classmethod
+    def require_non_empty_comparison_lists(cls, value: list) -> list:
+        if not value:
+            raise ValueError("comparison output lists must not be empty")
+        return value
+
+
 class SimulationRunResult(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -206,4 +247,13 @@ class SimulationRunResult(BaseModel):
     prompt_bundle: PromptBundle
     simulation: SimulationResponse
     markdown_report: str
+    cache_hit: bool = False
+
+
+class MultiCompanyRunResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    company_results: list[SimulationRunResult]
+    comparison: MultiCompanyComparison
+    comparison_markdown: str
     cache_hit: bool = False

@@ -254,11 +254,11 @@
       <legend>1. Input</legend>
       <div class="grid">
         <div>
-          <label>Selected company</label>
+          <label>Selected companies</label>
         </div>
         <div>
           <input id="company" value="NVIDIA" readonly>
-          <div class="hint">Choose a company preset below.</div>
+          <div class="hint">Choose one or more company presets below.</div>
         </div>
 
         <div><label>Company presets</label></div>
@@ -319,10 +319,11 @@
 
     <fieldset>
       <legend>2. Output</legend>
-      <div class="hint">Monitor shows live pipeline/API events. Report, Context, JSON, and Evidence fill after completion.</div>
+      <div class="hint">Monitor shows live pipeline/API events. Report, Comparison, Context, JSON, and Evidence fill after completion.</div>
       <div class="tabs">
         <button class="tab active" data-tab="monitor">Monitor</button>
         <button class="tab" data-tab="report">Report</button>
+        <button class="tab" data-tab="comparison">Comparison</button>
         <button class="tab" data-tab="prompt">Context</button>
         <button class="tab" data-tab="json">JSON</button>
         <button class="tab" data-tab="evidence">Evidence</button>
@@ -330,6 +331,7 @@
       </div>
       <pre id="monitor" class="output active">Ready.</pre>
       <pre id="report" class="output">The Markdown report will appear here.</pre>
+      <pre id="comparison" class="output">The multi-company comparison will appear here.</pre>
       <pre id="prompt" class="output">The context bundle will appear here.</pre>
       <pre id="json" class="output">The full JSON result will appear here.</pre>
       <pre id="evidence" class="output">Evidence summary will appear here.</pre>
@@ -344,6 +346,7 @@
             <option value="event_context">Event context</option>
             <option value="prompt_bundle">Legacy prompt bundle</option>
             <option value="final_simulation">Final simulation</option>
+            <option value="multi_company_comparison">Multi-company comparison</option>
           </select>
           <span class="hint" id="cacheStatus">Cache entries have not been loaded.</span>
         </div>
@@ -355,7 +358,7 @@
 
   <script>
     const companies = ["NVIDIA", "SK hynix", "Samsung Electronics", "TSMC", "Google", "Microsoft", "Apple"];
-    let selectedCompany = "NVIDIA";
+    let selectedCompanies = ["NVIDIA"];
     let currentRunId = null;
     let streamAbortController = null;
     let elapsedTimer = null;
@@ -410,13 +413,19 @@
     function renderPresets() {
       const root = $("presets");
       root.innerHTML = "";
+      $("company").value = selectedCompanies.join(", ");
       for (const company of companies) {
         const button = document.createElement("button");
         button.textContent = company;
-        button.className = `secondary ${company === selectedCompany ? "active" : ""}`;
+        button.className = `secondary ${selectedCompanies.includes(company) ? "active" : ""}`;
         button.onclick = () => {
-          selectedCompany = company;
-          $("company").value = company;
+          if (selectedCompanies.includes(company)) {
+            if (selectedCompanies.length > 1) {
+              selectedCompanies = selectedCompanies.filter((item) => item !== company);
+            }
+          } else {
+            selectedCompanies = [...selectedCompanies, company];
+          }
           renderPresets();
         };
         root.appendChild(button);
@@ -425,7 +434,8 @@
 
     function payload() {
       return {
-        company_name: $("company").value,
+        company_name: selectedCompanies[0],
+        company_names: selectedCompanies,
         event: $("event").value,
         mode: document.querySelector("input[name=mode]:checked").value,
         language: $("english").checked ? "english" : "default",
@@ -456,7 +466,28 @@
       }
 
       if (eventName === "result") {
+        if (data.result_type === "multi_company_comparison") {
+          setText("report", data.comparison_markdown || "");
+          setText("comparison", JSON.stringify(data.comparison, null, 2));
+          setText("prompt", JSON.stringify((data.company_results || []).map((item) => item.context_bundle), null, 2));
+          setText("json", JSON.stringify(data, null, 2));
+          const evidenceItems = [];
+          for (const item of data.company_results || []) {
+            if (item.context_bundle) {
+              evidenceItems.push(...((item.context_bundle.company_profile || {}).evidence_summary || []));
+              evidenceItems.push(...((item.context_bundle.event_context || {}).evidence_summary || []));
+            }
+          }
+          const evidence = evidenceItems.map((item) =>
+            `Claim: ${item.claim}\nSource: ${item.source_title}\nURL: ${item.source_url}\nRelevance: ${item.relevance}\n`
+          ).join("\n");
+          setText("evidence", evidence || "No evidence returned.");
+          selectTab("comparison");
+          return;
+        }
+
         setText("report", data.markdown_report || "");
+        setText("comparison", "Select two or more companies to generate a multi-company comparison.");
         setText("prompt", JSON.stringify(data.context_bundle || data.prompt_bundle, null, 2));
         setText("json", JSON.stringify(data, null, 2));
         const evidenceItems = data.context_bundle
@@ -523,6 +554,7 @@
     async function run() {
       setText("monitor", "[monitor] Run started.\n");
       setText("report", "The Markdown report will appear here.");
+      setText("comparison", "The multi-company comparison will appear here.");
       setText("prompt", "The context bundle will appear here.");
       setText("json", "The full JSON result will appear here.");
       setText("evidence", "Evidence summary will appear here.");

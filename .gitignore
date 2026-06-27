@@ -18,6 +18,7 @@ outputs/*
 !cache/company_profiles/.gitkeep
 !cache/event_contexts/.gitkeep
 !cache/simulations/.gitkeep
+!cache/comparisons/.gitkeep
 
 # Build artifacts
 build/

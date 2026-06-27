@@ -15,12 +15,14 @@
   - Microsoft
   - Apple
 - 이벤트/시나리오 입력
+- Web UI에서 여러 기업을 선택하면 multi-company scenario comparison 생성
 - Fast / High-quality 실행 모드
 - 모델, timeout, web search, streaming 옵션 선택
 - 실행 중 Monitor 탭에서 단계별 로그와 API 스트림 확인
 - Stop 버튼으로 실행 중단 요청
 - 결과 탭
   - Report
+  - Comparison
   - Context
   - JSON
   - Evidence
@@ -96,6 +98,7 @@ MACRO_CONTEXT_TTL_HOURS=24
 BEHAVIOR_FRAMEWORK_TTL_HOURS=720
 COMPANY_PROFILE_TTL_HOURS=168
 EVENT_CONTEXT_TTL_HOURS=24
+COMPARISON_TTL_HOURS=24
 OPENAI_WEB_SEARCH_TOOL=web_search_preview
 OPENAI_TIMEOUT_SECONDS=120
 ```
@@ -138,7 +141,9 @@ python -m app.web_server
 http://127.0.0.1:8765
 ```
 
-Web UI도 데스크톱 GUI와 같은 `AppController` 파이프라인을 사용합니다. 실행하면 Monitor에 `thread`, `worker`, `macro`, `behavior`, `company`, `event`, `API`, `simulator` 단계가 실시간으로 표시됩니다.
+Web UI도 데스크톱 GUI와 같은 `AppController` 파이프라인을 사용합니다. 실행하면 Monitor에 `thread`, `worker`, `macro`, `behavior`, `company`, `event`, `API`, `simulator`, `comparison` 단계가 실시간으로 표시됩니다.
+
+Web UI에서는 기업 프리셋을 여러 개 선택할 수 있습니다. 두 개 이상 선택한 상태로 실행하면 각 기업의 단독 대응을 먼저 생성한 뒤 `Comparison` 탭에 기업 간 상대적 포지션, 장점, 취약점, 예상 첫 행동, 협상력, 공통 병목을 비교합니다.
 
 ## 6. exe 빌드
 
@@ -187,6 +192,7 @@ cache\behavior_frameworks
 cache\company_profiles
 cache\event_contexts
 cache\simulations
+cache\comparisons
 ```
 
 저장 결과 위치:
@@ -207,9 +213,10 @@ behavior_framework   기본 720시간
 company_profile      기본 168시간
 event_context        기본 24시간
 final_simulation     기본 24시간
+multi_company_comparison 기본 24시간
 ```
 
-최종 시뮬레이션 캐시는 context bundle hash를 포함하므로, 중간 컨텍스트가 바뀌면 이전 최종 판단을 재사용하지 않습니다.
+최종 시뮬레이션 캐시는 context bundle hash를 포함하므로, 중간 컨텍스트가 바뀌면 이전 최종 판단을 재사용하지 않습니다. Multi-company comparison 캐시는 기업별 context와 simulation hash를 포함하므로, 개별 기업 분석 결과가 바뀌면 비교 결과도 새로 생성됩니다.
 
 ## 9. Git 작업 규칙
 

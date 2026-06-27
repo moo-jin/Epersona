@@ -25,6 +25,7 @@ BEHAVIOR_FRAMEWORK_CACHE_DIR = CACHE_ROOT / "behavior_frameworks"
 COMPANY_PROFILE_CACHE_DIR = CACHE_ROOT / "company_profiles"
 EVENT_CONTEXT_CACHE_DIR = CACHE_ROOT / "event_contexts"
 SIMULATION_CACHE_DIR = CACHE_ROOT / "simulations"
+COMPARISON_CACHE_DIR = CACHE_ROOT / "comparisons"
 OUTPUT_DIR = PROJECT_ROOT / "outputs"
 
 T = TypeVar("T", bound=BaseModel)
@@ -38,6 +39,7 @@ def ensure_app_dirs() -> None:
         COMPANY_PROFILE_CACHE_DIR,
         EVENT_CONTEXT_CACHE_DIR,
         SIMULATION_CACHE_DIR,
+        COMPARISON_CACHE_DIR,
         OUTPUT_DIR,
     ):
         path.mkdir(parents=True, exist_ok=True)
@@ -111,6 +113,7 @@ def _cache_sections() -> dict[str, tuple[Path, str, int]]:
         "event_context": (EVENT_CONTEXT_CACHE_DIR, "EVENT_CONTEXT_TTL_HOURS", 24),
         "prompt_bundle": (PROMPT_CACHE_DIR, "CACHE_TTL_HOURS", 24),
         "final_simulation": (SIMULATION_CACHE_DIR, "CACHE_TTL_HOURS", 24),
+        "multi_company_comparison": (COMPARISON_CACHE_DIR, "COMPARISON_TTL_HOURS", 24),
     }
 
 
@@ -153,6 +156,10 @@ def _cache_payload_label(cache_type: str, payload: dict[str, Any]) -> tuple[str,
         return payload.get("company_name", "prompt bundle"), payload.get("global_market_situation_prompt", "")
     if cache_type == "final_simulation":
         return payload.get("company", "final simulation"), payload.get("event_summary", "")
+    if cache_type == "multi_company_comparison":
+        companies = payload.get("companies", [])
+        names = ", ".join(item.get("company", "") for item in companies if isinstance(item, dict))
+        return names or "multi-company comparison", payload.get("event_summary", "")
     return cache_type, ""
 
 

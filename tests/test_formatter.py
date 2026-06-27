@@ -7,6 +7,8 @@ from app.core.schemas import (
     EventContext,
     Indicator,
     MacroContext,
+    CompanyComparisonItem,
+    MultiCompanyComparison,
     PressurePoint,
     PromptBundle,
     SimulationResponse,
@@ -106,6 +108,41 @@ def sample_simulation() -> SimulationResponse:
     )
 
 
+def sample_comparison() -> MultiCompanyComparison:
+    return MultiCompanyComparison(
+        event_summary="HBM shortage affects AI accelerator supply chains.",
+        companies=[
+            CompanyComparisonItem(
+                company="NVIDIA",
+                strategic_position="Demand owner constrained by supply.",
+                main_advantage="Strong customer demand.",
+                main_vulnerability="HBM and packaging bottlenecks.",
+                likely_first_move="Prioritize strategic customer allocation.",
+                dependency_on_others=["SK hynix", "TSMC"],
+                bargaining_power="medium",
+                confidence=0.72,
+            ),
+            CompanyComparisonItem(
+                company="SK hynix",
+                strategic_position="Critical memory supplier with improved leverage.",
+                main_advantage="HBM supply relevance.",
+                main_vulnerability="Capacity expansion execution.",
+                likely_first_move="Negotiate long-term supply commitments.",
+                dependency_on_others=["NVIDIA demand", "equipment suppliers"],
+                bargaining_power="high",
+                confidence=0.70,
+            ),
+        ],
+        shared_pressure_points=["Advanced memory capacity."],
+        divergent_incentives=["NVIDIA wants supply certainty while suppliers seek pricing power."],
+        likely_tensions=["Allocation terms and pricing."],
+        potential_coalitions=["Long-term supply agreements."],
+        key_bottlenecks=["HBM capacity", "advanced packaging"],
+        unknowns=["Exact allocation terms."],
+        overall_confidence=0.71,
+    )
+
+
 def test_formatter_includes_core_sections_and_evidence() -> None:
     markdown = Formatter().to_markdown(sample_simulation(), sample_context_bundle())
 
@@ -114,3 +151,12 @@ def test_formatter_includes_core_sections_and_evidence() -> None:
     assert "HBM supply can constrain AI accelerator shipments." in markdown
     assert "Context Bundle Notes" in markdown
     assert "Overall Confidence" in markdown
+
+
+def test_formatter_renders_multi_company_comparison() -> None:
+    markdown = Formatter().comparison_to_markdown(sample_comparison())
+
+    assert "# Multi-Company Scenario Comparison" in markdown
+    assert "NVIDIA" in markdown
+    assert "SK hynix" in markdown
+    assert "Key Bottlenecks" in markdown
