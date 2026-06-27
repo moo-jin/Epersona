@@ -259,6 +259,7 @@
         <div>
           <input id="company" value="NVIDIA" readonly>
           <div class="hint">Choose one or more company presets below.</div>
+          <div class="hint" id="runEstimate">Selected 1 company. Estimated uncached AI calls: 5.</div>
         </div>
 
         <div><label>Company presets</label></div>
@@ -324,6 +325,9 @@
         <button class="tab active" data-tab="monitor">Monitor</button>
         <button class="tab" data-tab="report">Report</button>
         <button class="tab" data-tab="comparison">Comparison</button>
+        <button class="tab" data-tab="interactions">Interactions</button>
+        <button class="tab" data-tab="rounds">Rounds</button>
+        <button class="tab" data-tab="scenarios">Scenarios</button>
         <button class="tab" data-tab="prompt">Context</button>
         <button class="tab" data-tab="json">JSON</button>
         <button class="tab" data-tab="evidence">Evidence</button>
@@ -332,6 +336,9 @@
       <pre id="monitor" class="output active">Ready.</pre>
       <pre id="report" class="output">The Markdown report will appear here.</pre>
       <pre id="comparison" class="output">The multi-company comparison will appear here.</pre>
+      <pre id="interactions" class="output">The interaction graph will appear here.</pre>
+      <pre id="rounds" class="output">The round-based market simulation will appear here.</pre>
+      <pre id="scenarios" class="output">Scenario branches will appear here.</pre>
       <pre id="prompt" class="output">The context bundle will appear here.</pre>
       <pre id="json" class="output">The full JSON result will appear here.</pre>
       <pre id="evidence" class="output">Evidence summary will appear here.</pre>
@@ -347,6 +354,9 @@
             <option value="prompt_bundle">Legacy prompt bundle</option>
             <option value="final_simulation">Final simulation</option>
             <option value="multi_company_comparison">Multi-company comparison</option>
+            <option value="interaction_graph">Interaction graph</option>
+            <option value="round_simulation">Round simulation</option>
+            <option value="scenario_branches">Scenario branches</option>
           </select>
           <span class="hint" id="cacheStatus">Cache entries have not been loaded.</span>
         </div>
@@ -414,6 +424,7 @@
       const root = $("presets");
       root.innerHTML = "";
       $("company").value = selectedCompanies.join(", ");
+      updateRunEstimate();
       for (const company of companies) {
         const button = document.createElement("button");
         button.textContent = company;
@@ -448,6 +459,18 @@
       };
     }
 
+    function estimatedUncachedCalls() {
+      if (selectedCompanies.length <= 1) return 5;
+      return selectedCompanies.length * 3 + 5;
+    }
+
+    function updateRunEstimate() {
+      const count = selectedCompanies.length;
+      const calls = estimatedUncachedCalls();
+      const mode = count > 1 ? "Comparison mode" : "Single-company mode";
+      $("runEstimate").textContent = `${mode}. Selected ${count} ${count === 1 ? "company" : "companies"}. Estimated uncached AI calls: ${calls}. Cache hits can reduce this.`;
+    }
+
     function handleServerEvent(eventName, data) {
       if (eventName === "run_id") {
         currentRunId = data;
@@ -469,6 +492,9 @@
         if (data.result_type === "multi_company_comparison") {
           setText("report", data.comparison_markdown || "");
           setText("comparison", JSON.stringify(data.comparison, null, 2));
+          setText("interactions", data.interaction_graph_markdown || JSON.stringify(data.interaction_graph, null, 2));
+          setText("rounds", data.round_simulation_markdown || JSON.stringify(data.round_simulation, null, 2));
+          setText("scenarios", data.scenario_branches_markdown || JSON.stringify(data.scenario_branches, null, 2));
           setText("prompt", JSON.stringify((data.company_results || []).map((item) => item.context_bundle), null, 2));
           setText("json", JSON.stringify(data, null, 2));
           const evidenceItems = [];
@@ -488,6 +514,9 @@
 
         setText("report", data.markdown_report || "");
         setText("comparison", "Select two or more companies to generate a multi-company comparison.");
+        setText("interactions", "Select two or more companies to generate an interaction graph.");
+        setText("rounds", "Select two or more companies to generate a round-based market simulation.");
+        setText("scenarios", "Select two or more companies to generate scenario branches.");
         setText("prompt", JSON.stringify(data.context_bundle || data.prompt_bundle, null, 2));
         setText("json", JSON.stringify(data, null, 2));
         const evidenceItems = data.context_bundle
@@ -555,6 +584,9 @@
       setText("monitor", "[monitor] Run started.\n");
       setText("report", "The Markdown report will appear here.");
       setText("comparison", "The multi-company comparison will appear here.");
+      setText("interactions", "The interaction graph will appear here.");
+      setText("rounds", "The round-based market simulation will appear here.");
+      setText("scenarios", "Scenario branches will appear here.");
       setText("prompt", "The context bundle will appear here.");
       setText("json", "The full JSON result will appear here.");
       setText("evidence", "Evidence summary will appear here.");
@@ -563,6 +595,25 @@
       setStatus("Starting...");
       currentRunId = null;
       streamAbortController = new AbortController();
+      const calls = estimatedUncachedCalls();
+      if (selectedCompanies.length > 2 && !$("bypassCache").checked) {
+        const ok = confirm(`This comparison may require up to ${calls} uncached AI calls before cache reuse.\n\nContinue?`);
+        if (!ok) {
+          streamAbortController = null;
+          setRunning(false);
+          setStatus("Ready");
+          return;
+        }
+      }
+      if (selectedCompanies.length > 1 && $("bypassCache").checked) {
+        const ok = confirm(`Bypass cache is enabled. This will force a fresh multi-company run and may require up to ${calls} AI calls.\n\nContinue?`);
+        if (!ok) {
+          streamAbortController = null;
+          setRunning(false);
+          setStatus("Ready");
+          return;
+        }
+      }
 
       try {
         const res = await fetch(`${API_BASE}/api/run-stream`, {

@@ -15,10 +15,13 @@ from app.core.schemas import (
     CompanyProfile,
     ContextBundle,
     EventContext,
+    InteractionGraph,
     MacroContext,
     MultiCompanyComparison,
     MultiCompanyRunResult,
     PromptBundle,
+    RoundSimulation,
+    ScenarioBranches,
     SimulationResponse,
     SimulationRunResult,
 )
@@ -30,8 +33,11 @@ from app.utils.file_utils import (
     COMPANY_PROFILE_CACHE_DIR,
     COMPARISON_CACHE_DIR,
     EVENT_CONTEXT_CACHE_DIR,
+    INTERACTION_GRAPH_CACHE_DIR,
     MACRO_CONTEXT_CACHE_DIR,
     PROMPT_CACHE_DIR,
+    ROUND_SIMULATION_CACHE_DIR,
+    SCENARIO_BRANCH_CACHE_DIR,
     SIMULATION_CACHE_DIR,
     cache_key,
     default_output_path,
@@ -354,11 +360,105 @@ class AppController:
         else:
             status("Loaded multi-company comparison from cache.")
 
+        interaction_hash = payload_hash(
+            {
+                "company_payloads": combined_payload,
+                "comparison": model_to_dict(comparison),
+            }
+        )
+        interaction_cache_path = INTERACTION_GRAPH_CACHE_DIR / (
+            f"{cache_key('|'.join(sorted(companies)), event, mode, language, interaction_hash)}.json"
+        )
+        interaction_graph = None
+        if not bypass_cache:
+            interaction_graph = read_cache(interaction_cache_path, InteractionGraph, self.cache_ttl_hours)
+            if monitor_callback:
+                monitor_callback(f"[cache] interaction graph hit={interaction_graph is not None}\n")
+        if interaction_graph is None:
+            status("Building interaction graph...")
+            interaction_graph = self.comparator.build_interaction_graph(
+                event=event,
+                company_payloads=combined_payload,
+                comparison=comparison,
+                mode=mode,
+                language=language,
+                monitor_callback=monitor_callback,
+                stream_api_output=stream_api_output,
+                cancel_event=cancel_event,
+            )
+            write_cache(interaction_cache_path, interaction_graph)
+
+        round_hash = payload_hash(
+            {
+                "company_payloads": combined_payload,
+                "comparison": model_to_dict(comparison),
+                "interaction_graph": model_to_dict(interaction_graph),
+            }
+        )
+        round_cache_path = ROUND_SIMULATION_CACHE_DIR / (
+            f"{cache_key('|'.join(sorted(companies)), event, mode, language, round_hash)}.json"
+        )
+        round_simulation = None
+        if not bypass_cache:
+            round_simulation = read_cache(round_cache_path, RoundSimulation, self.cache_ttl_hours)
+            if monitor_callback:
+                monitor_callback(f"[cache] round simulation hit={round_simulation is not None}\n")
+        if round_simulation is None:
+            status("Running round-based market simulation...")
+            round_simulation = self.comparator.simulate_rounds(
+                event=event,
+                company_payloads=combined_payload,
+                comparison=comparison,
+                interaction_graph=interaction_graph,
+                mode=mode,
+                language=language,
+                monitor_callback=monitor_callback,
+                stream_api_output=stream_api_output,
+                cancel_event=cancel_event,
+            )
+            write_cache(round_cache_path, round_simulation)
+
+        scenario_hash = payload_hash(
+            {
+                "comparison": model_to_dict(comparison),
+                "interaction_graph": model_to_dict(interaction_graph),
+                "round_simulation": model_to_dict(round_simulation),
+            }
+        )
+        scenario_cache_path = SCENARIO_BRANCH_CACHE_DIR / (
+            f"{cache_key('|'.join(sorted(companies)), event, mode, language, scenario_hash)}.json"
+        )
+        scenario_branches = None
+        if not bypass_cache:
+            scenario_branches = read_cache(scenario_cache_path, ScenarioBranches, self.cache_ttl_hours)
+            if monitor_callback:
+                monitor_callback(f"[cache] scenario branches hit={scenario_branches is not None}\n")
+        if scenario_branches is None:
+            status("Branching scenarios...")
+            scenario_branches = self.comparator.branch_scenarios(
+                event=event,
+                comparison=comparison,
+                interaction_graph=interaction_graph,
+                round_simulation=round_simulation,
+                mode=mode,
+                language=language,
+                monitor_callback=monitor_callback,
+                stream_api_output=stream_api_output,
+                cancel_event=cancel_event,
+            )
+            write_cache(scenario_cache_path, scenario_branches)
+
         status("Formatting multi-company comparison...")
         return MultiCompanyRunResult(
             company_results=company_results,
             comparison=comparison,
             comparison_markdown=self.formatter.comparison_to_markdown(comparison),
+            interaction_graph=interaction_graph,
+            interaction_graph_markdown=self.formatter.interaction_graph_to_markdown(interaction_graph),
+            round_simulation=round_simulation,
+            round_simulation_markdown=self.formatter.round_simulation_to_markdown(round_simulation),
+            scenario_branches=scenario_branches,
+            scenario_branches_markdown=self.formatter.scenario_branches_to_markdown(scenario_branches),
             cache_hit=cache_hit,
         )
 

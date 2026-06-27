@@ -240,6 +240,127 @@ class MultiCompanyComparison(BaseModel):
         return value
 
 
+class InteractionNode(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(..., min_length=1)
+    label: str = Field(..., min_length=1)
+    node_type: Literal["company", "customer", "supplier", "regulator", "market_segment", "resource", "other"]
+    summary: str = Field(..., min_length=1)
+
+
+class InteractionEdge(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    source: str = Field(..., min_length=1)
+    target: str = Field(..., min_length=1)
+    relationship: Literal[
+        "depends_on",
+        "supplies_to",
+        "competes_with",
+        "pressures",
+        "partners_with",
+        "substitutes_for",
+        "regulates",
+        "constrains",
+        "enables",
+        "other",
+    ]
+    direction: Literal["one_way", "two_way"] = "one_way"
+    strength: Literal["low", "medium", "high"]
+    rationale: str = Field(..., min_length=1)
+
+
+class InteractionGraph(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    event_summary: str = Field(..., min_length=1)
+    nodes: list[InteractionNode] = Field(default_factory=list)
+    edges: list[InteractionEdge] = Field(default_factory=list)
+    bottleneck_nodes: list[str] = Field(default_factory=list)
+    leverage_shifts: list[str] = Field(default_factory=list)
+    unknowns: list[str] = Field(default_factory=list)
+    confidence: float = Field(..., ge=0.0, le=1.0)
+
+    @field_validator("nodes", "edges", "bottleneck_nodes", "leverage_shifts", "unknowns")
+    @classmethod
+    def require_non_empty_graph_lists(cls, value: list) -> list:
+        if not value:
+            raise ValueError("interaction graph lists must not be empty")
+        return value
+
+
+class RoundAction(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    actor: str = Field(..., min_length=1)
+    action: str = Field(..., min_length=1)
+    rationale: str = Field(..., min_length=1)
+    affects: list[str] = Field(default_factory=list)
+
+
+class RoundEffect(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    description: str = Field(..., min_length=1)
+    affected_parties: list[str] = Field(default_factory=list)
+    confidence: float = Field(..., ge=0.0, le=1.0)
+
+
+class SimulationRound(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    round_number: int = Field(..., ge=0)
+    title: str = Field(..., min_length=1)
+    actions: list[RoundAction] = Field(default_factory=list)
+    market_effects: list[RoundEffect] = Field(default_factory=list)
+    updated_bottlenecks: list[str] = Field(default_factory=list)
+
+
+class RoundSimulation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    event_summary: str = Field(..., min_length=1)
+    rounds: list[SimulationRound] = Field(default_factory=list)
+    final_market_state: str = Field(..., min_length=1)
+    winners: list[str] = Field(default_factory=list)
+    losers_or_pressured_parties: list[str] = Field(default_factory=list)
+    watch_items: list[str] = Field(default_factory=list)
+    unknowns: list[str] = Field(default_factory=list)
+    confidence: float = Field(..., ge=0.0, le=1.0)
+
+    @field_validator("rounds", "watch_items", "unknowns")
+    @classmethod
+    def require_non_empty_round_lists(cls, value: list) -> list:
+        if not value:
+            raise ValueError("round simulation lists must not be empty")
+        return value
+
+
+class ScenarioBranch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(..., min_length=1)
+    probability: Literal["low", "medium", "high"]
+    core_assumption: str = Field(..., min_length=1)
+    trigger_conditions: list[str] = Field(default_factory=list)
+    company_impacts: list[str] = Field(default_factory=list)
+    market_implications: list[str] = Field(default_factory=list)
+    early_indicators: list[str] = Field(default_factory=list)
+
+
+class ScenarioBranches(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    base_case: ScenarioBranch
+    upside_case: ScenarioBranch
+    downside_case: ScenarioBranch
+    policy_or_supply_shock_case: ScenarioBranch
+    key_signposts: list[str] = Field(default_factory=list)
+    unknowns: list[str] = Field(default_factory=list)
+    confidence: float = Field(..., ge=0.0, le=1.0)
+
+
 class SimulationRunResult(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -256,4 +377,10 @@ class MultiCompanyRunResult(BaseModel):
     company_results: list[SimulationRunResult]
     comparison: MultiCompanyComparison
     comparison_markdown: str
+    interaction_graph: InteractionGraph | None = None
+    interaction_graph_markdown: str = ""
+    round_simulation: RoundSimulation | None = None
+    round_simulation_markdown: str = ""
+    scenario_branches: ScenarioBranches | None = None
+    scenario_branches_markdown: str = ""
     cache_hit: bool = False

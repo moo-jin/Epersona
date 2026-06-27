@@ -5,12 +5,21 @@ from app.core.schemas import (
     ContextBundle,
     EvidenceItem,
     EventContext,
+    InteractionEdge,
+    InteractionGraph,
+    InteractionNode,
     Indicator,
     MacroContext,
     CompanyComparisonItem,
     MultiCompanyComparison,
     PressurePoint,
     PromptBundle,
+    RoundAction,
+    RoundEffect,
+    RoundSimulation,
+    ScenarioBranch,
+    ScenarioBranches,
+    SimulationRound,
     SimulationResponse,
     StrategicAction,
 )
@@ -143,6 +152,84 @@ def sample_comparison() -> MultiCompanyComparison:
     )
 
 
+def sample_interaction_graph() -> InteractionGraph:
+    return InteractionGraph(
+        event_summary="HBM shortage affects AI accelerator supply chains.",
+        nodes=[
+            InteractionNode(id="nvidia", label="NVIDIA", node_type="company", summary="AI accelerator vendor."),
+            InteractionNode(id="sk_hynix", label="SK hynix", node_type="company", summary="HBM supplier."),
+        ],
+        edges=[
+            InteractionEdge(
+                source="nvidia",
+                target="sk_hynix",
+                relationship="depends_on",
+                strength="high",
+                rationale="NVIDIA depends on HBM supply.",
+            )
+        ],
+        bottleneck_nodes=["sk_hynix"],
+        leverage_shifts=["HBM suppliers gain bargaining power."],
+        unknowns=["Exact allocation terms."],
+        confidence=0.70,
+    )
+
+
+def sample_round_simulation() -> RoundSimulation:
+    return RoundSimulation(
+        event_summary="HBM shortage affects AI accelerator supply chains.",
+        rounds=[
+            SimulationRound(
+                round_number=0,
+                title="Initial shortage",
+                actions=[
+                    RoundAction(
+                        actor="NVIDIA",
+                        action="Prioritize strategic customers",
+                        rationale="Supply is constrained.",
+                        affects=["Cloud providers"],
+                    )
+                ],
+                market_effects=[
+                    RoundEffect(
+                        description="HBM suppliers gain pricing leverage.",
+                        affected_parties=["SK hynix"],
+                        confidence=0.72,
+                    )
+                ],
+                updated_bottlenecks=["HBM capacity"],
+            )
+        ],
+        final_market_state="Supply remains the binding constraint.",
+        winners=["HBM suppliers"],
+        losers_or_pressured_parties=["Smaller accelerator buyers"],
+        watch_items=["HBM capacity additions"],
+        unknowns=["Qualification timelines."],
+        confidence=0.69,
+    )
+
+
+def sample_scenario_branches() -> ScenarioBranches:
+    branch = ScenarioBranch(
+        name="Base",
+        probability="medium",
+        core_assumption="Supply remains tight but manageable.",
+        trigger_conditions=["No major new capacity shock."],
+        company_impacts=["NVIDIA prioritizes allocation."],
+        market_implications=["Pricing remains firm."],
+        early_indicators=["Supplier capex updates."],
+    )
+    return ScenarioBranches(
+        base_case=branch,
+        upside_case=branch.model_copy(update={"name": "Upside", "probability": "low"}),
+        downside_case=branch.model_copy(update={"name": "Downside", "probability": "low"}),
+        policy_or_supply_shock_case=branch.model_copy(update={"name": "Shock", "probability": "low"}),
+        key_signposts=["HBM capacity"],
+        unknowns=["Exact customer allocation."],
+        confidence=0.68,
+    )
+
+
 def test_formatter_includes_core_sections_and_evidence() -> None:
     markdown = Formatter().to_markdown(sample_simulation(), sample_context_bundle())
 
@@ -160,3 +247,18 @@ def test_formatter_renders_multi_company_comparison() -> None:
     assert "NVIDIA" in markdown
     assert "SK hynix" in markdown
     assert "Key Bottlenecks" in markdown
+
+
+def test_formatter_renders_interaction_rounds_and_scenarios() -> None:
+    formatter = Formatter()
+
+    graph_markdown = formatter.interaction_graph_to_markdown(sample_interaction_graph())
+    round_markdown = formatter.round_simulation_to_markdown(sample_round_simulation())
+    scenario_markdown = formatter.scenario_branches_to_markdown(sample_scenario_branches())
+
+    assert "# Interaction Graph" in graph_markdown
+    assert "depends_on" in graph_markdown
+    assert "# Round-Based Market Simulation" in round_markdown
+    assert "Initial shortage" in round_markdown
+    assert "# Scenario Branches" in scenario_markdown
+    assert "Base Case" in scenario_markdown

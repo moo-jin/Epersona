@@ -3,7 +3,7 @@ from __future__ import annotations
 import threading
 from typing import Callable
 
-from app.core.schemas import MultiCompanyComparison
+from app.core.schemas import InteractionGraph, MultiCompanyComparison, RoundSimulation, ScenarioBranches
 from app.services.openai_client import OpenAIClient
 
 
@@ -24,6 +24,76 @@ class ComparisonSynthesizer:
         return self.openai_client.generate_multi_company_comparison(
             event=event,
             company_payloads=company_payloads,
+            mode=mode,
+            language=language,
+            monitor_callback=monitor_callback,
+            stream_api_output=stream_api_output,
+            cancel_event=cancel_event,
+        )
+
+    def build_interaction_graph(
+        self,
+        event: str,
+        company_payloads: list[dict],
+        comparison: MultiCompanyComparison,
+        mode: str = "fast",
+        language: str = "default",
+        monitor_callback: Callable[[str], None] | None = None,
+        stream_api_output: bool = True,
+        cancel_event: threading.Event | None = None,
+    ) -> InteractionGraph:
+        return self.openai_client.generate_interaction_graph(
+            event=event,
+            company_payloads=company_payloads,
+            comparison=comparison,
+            mode=mode,
+            language=language,
+            monitor_callback=monitor_callback,
+            stream_api_output=stream_api_output,
+            cancel_event=cancel_event,
+        )
+
+    def simulate_rounds(
+        self,
+        event: str,
+        company_payloads: list[dict],
+        comparison: MultiCompanyComparison,
+        interaction_graph: InteractionGraph,
+        mode: str = "fast",
+        language: str = "default",
+        monitor_callback: Callable[[str], None] | None = None,
+        stream_api_output: bool = True,
+        cancel_event: threading.Event | None = None,
+    ) -> RoundSimulation:
+        return self.openai_client.generate_round_simulation(
+            event=event,
+            company_payloads=company_payloads,
+            comparison=comparison,
+            interaction_graph=interaction_graph,
+            mode=mode,
+            language=language,
+            monitor_callback=monitor_callback,
+            stream_api_output=stream_api_output,
+            cancel_event=cancel_event,
+        )
+
+    def branch_scenarios(
+        self,
+        event: str,
+        comparison: MultiCompanyComparison,
+        interaction_graph: InteractionGraph,
+        round_simulation: RoundSimulation,
+        mode: str = "fast",
+        language: str = "default",
+        monitor_callback: Callable[[str], None] | None = None,
+        stream_api_output: bool = True,
+        cancel_event: threading.Event | None = None,
+    ) -> ScenarioBranches:
+        return self.openai_client.generate_scenario_branches(
+            event=event,
+            comparison=comparison,
+            interaction_graph=interaction_graph,
+            round_simulation=round_simulation,
             mode=mode,
             language=language,
             monitor_callback=monitor_callback,

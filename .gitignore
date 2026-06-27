@@ -19,6 +19,9 @@ outputs/*
 !cache/event_contexts/.gitkeep
 !cache/simulations/.gitkeep
 !cache/comparisons/.gitkeep
+!cache/interaction_graphs/.gitkeep
+!cache/round_simulations/.gitkeep
+!cache/scenario_branches/.gitkeep
 
 # Build artifacts
 build/

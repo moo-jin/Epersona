@@ -15,9 +15,12 @@ from app.core.schemas import (
     CompanyProfile,
     ContextBundle,
     EventContext,
+    InteractionGraph,
     MacroContext,
     MultiCompanyComparison,
     PromptBundle,
+    RoundSimulation,
+    ScenarioBranches,
     SimulationResponse,
 )
 from app.utils.errors import MissingApiKeyError, OpenAIServiceError, SimulationCancelledError
@@ -101,6 +104,50 @@ Rules:
 4. Do not claim certainty.
 5. Include unknowns and confidence.
 6. Output valid structured JSON only.
+""".strip()
+
+
+INTERACTION_GRAPH_SYSTEM_INSTRUCTION = """
+You are an interaction graph builder for corporate strategy simulation.
+
+Build a directed relationship graph from the provided company contexts, individual simulations,
+and multi-company comparison.
+
+Rules:
+1. Represent companies, key suppliers, customers, regulators, resources, and market segments as nodes.
+2. Represent dependencies, competitive pressure, supply relationships, constraints, and leverage shifts as edges.
+3. Keep relationships grounded in the provided inputs.
+4. Include bottleneck nodes, leverage shifts, unknowns, and confidence.
+5. Output valid structured JSON only.
+""".strip()
+
+
+ROUND_SIMULATION_SYSTEM_INSTRUCTION = """
+You are a round-based market interaction simulator.
+
+Simulate plausible strategic interaction rounds among the companies and market actors.
+Use the provided comparison and interaction graph.
+
+Rules:
+1. Round 0 should summarize the initial shock.
+2. Later rounds should show company actions, reactions, second-order effects, and changing bottlenecks.
+3. Do not claim certainty or invent new evidence.
+4. Keep actions tied to incentives, constraints, and dependencies.
+5. Output valid structured JSON only.
+""".strip()
+
+
+SCENARIO_BRANCH_SYSTEM_INSTRUCTION = """
+You are a scenario branching analyst.
+
+Create base, upside, downside, and policy/supply shock branches from the provided comparison,
+interaction graph, and round simulation.
+
+Rules:
+1. Each branch must identify assumptions, triggers, company impacts, market implications, and early indicators.
+2. Keep branches distinct and decision-useful.
+3. Do not claim certainty.
+4. Output valid structured JSON only.
 """.strip()
 
 
@@ -423,6 +470,118 @@ class OpenAIClient:
             monitor_callback=monitor_callback,
             stream_api_output=stream_api_output,
             completion_label="[comparison 4/4] Multi-company comparison validated and ready.\n",
+            cancel_event=cancel_event,
+        )
+
+    def generate_interaction_graph(
+        self,
+        event: str,
+        company_payloads: list[dict[str, Any]],
+        comparison: MultiCompanyComparison,
+        mode: str = "fast",
+        language: str = "default",
+        monitor_callback: Callable[[str], None] | None = None,
+        stream_api_output: bool = True,
+        cancel_event: threading.Event | None = None,
+    ) -> InteractionGraph:
+        model = self.high_quality_model if mode == "high_quality" else self.default_model
+        self._emit(monitor_callback, "\n[interaction-graph 1/3] Preparing graph request.\n")
+        user_payload = {
+            "event": event,
+            "output_language": self._language_instruction(language),
+            "companies": company_payloads,
+            "comparison": comparison.model_dump(mode="json"),
+        }
+        self._emit(monitor_callback, f"[interaction-graph 2/3] Selected model: {model}.\n")
+        self._check_cancel(cancel_event, monitor_callback, "before interaction graph API request")
+        return self._structured_response(
+            model=model,
+            schema_model=InteractionGraph,
+            schema_name="interaction_graph",
+            messages=[
+                {"role": "system", "content": INTERACTION_GRAPH_SYSTEM_INSTRUCTION},
+                {"role": "user", "content": json.dumps(user_payload, ensure_ascii=False)},
+            ],
+            tools=None,
+            monitor_callback=monitor_callback,
+            stream_api_output=stream_api_output,
+            completion_label="[interaction-graph 3/3] Interaction graph validated and ready.\n",
+            cancel_event=cancel_event,
+        )
+
+    def generate_round_simulation(
+        self,
+        event: str,
+        company_payloads: list[dict[str, Any]],
+        comparison: MultiCompanyComparison,
+        interaction_graph: InteractionGraph,
+        mode: str = "fast",
+        language: str = "default",
+        monitor_callback: Callable[[str], None] | None = None,
+        stream_api_output: bool = True,
+        cancel_event: threading.Event | None = None,
+    ) -> RoundSimulation:
+        model = self.high_quality_model if mode == "high_quality" else self.default_model
+        self._emit(monitor_callback, "\n[round-simulation 1/3] Preparing round simulation request.\n")
+        user_payload = {
+            "event": event,
+            "output_language": self._language_instruction(language),
+            "companies": company_payloads,
+            "comparison": comparison.model_dump(mode="json"),
+            "interaction_graph": interaction_graph.model_dump(mode="json"),
+        }
+        self._emit(monitor_callback, f"[round-simulation 2/3] Selected model: {model}.\n")
+        self._check_cancel(cancel_event, monitor_callback, "before round simulation API request")
+        return self._structured_response(
+            model=model,
+            schema_model=RoundSimulation,
+            schema_name="round_simulation",
+            messages=[
+                {"role": "system", "content": ROUND_SIMULATION_SYSTEM_INSTRUCTION},
+                {"role": "user", "content": json.dumps(user_payload, ensure_ascii=False)},
+            ],
+            tools=None,
+            monitor_callback=monitor_callback,
+            stream_api_output=stream_api_output,
+            completion_label="[round-simulation 3/3] Round simulation validated and ready.\n",
+            cancel_event=cancel_event,
+        )
+
+    def generate_scenario_branches(
+        self,
+        event: str,
+        comparison: MultiCompanyComparison,
+        interaction_graph: InteractionGraph,
+        round_simulation: RoundSimulation,
+        mode: str = "fast",
+        language: str = "default",
+        monitor_callback: Callable[[str], None] | None = None,
+        stream_api_output: bool = True,
+        cancel_event: threading.Event | None = None,
+    ) -> ScenarioBranches:
+        model = self.high_quality_model if mode == "high_quality" else self.default_model
+        self._emit(monitor_callback, "\n[scenario-branches 1/3] Preparing scenario branch request.\n")
+        user_payload = {
+            "event": event,
+            "output_language": self._language_instruction(language),
+            "comparison": comparison.model_dump(mode="json"),
+            "interaction_graph": interaction_graph.model_dump(mode="json"),
+            "round_simulation": round_simulation.model_dump(mode="json"),
+        }
+        self._emit(monitor_callback, f"[scenario-branches 2/3] Selected model: {model}.\n")
+        self._check_cancel(cancel_event, monitor_callback, "before scenario branches API request")
+        return self._structured_response(
+            model=model,
+            schema_model=ScenarioBranches,
+            schema_name="scenario_branches",
+            messages=[
+                {"role": "system", "content": SCENARIO_BRANCH_SYSTEM_INSTRUCTION},
+                {"role": "user", "content": json.dumps(user_payload, ensure_ascii=False)},
+            ],
+            tools=None,
+            monitor_callback=monitor_callback,
+            stream_api_output=stream_api_output,
+            completion_label="[scenario-branches 3/3] Scenario branches validated and ready.\n",
             cancel_event=cancel_event,
         )
 

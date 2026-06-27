@@ -3,8 +3,11 @@ from __future__ import annotations
 from app.core.schemas import (
     ContextBundle,
     EvidenceItem,
+    InteractionGraph,
     MultiCompanyComparison,
     PressurePoint,
+    RoundSimulation,
+    ScenarioBranches,
     SimulationResponse,
     StrategicAction,
 )
@@ -126,5 +129,93 @@ class Formatter:
                 "## Key Bottlenecks\n" + _bullet_list(comparison.key_bottlenecks),
                 "## Unknowns\n" + _bullet_list(comparison.unknowns),
                 f"## Overall Confidence\n{comparison.overall_confidence:.2f}",
+            ]
+        )
+
+    def interaction_graph_to_markdown(self, graph: InteractionGraph) -> str:
+        node_rows = ["| ID | Label | Type | Summary |", "| --- | --- | --- | --- |"]
+        node_rows.extend(f"| {node.id} | {node.label} | {node.node_type} | {node.summary} |" for node in graph.nodes)
+        edge_rows = ["| Source | Relationship | Target | Strength | Rationale |", "| --- | --- | --- | --- | --- |"]
+        edge_rows.extend(
+            f"| {edge.source} | {edge.relationship} | {edge.target} | {edge.strength} | {edge.rationale} |"
+            for edge in graph.edges
+        )
+        return "\n\n".join(
+            [
+                "# Interaction Graph",
+                f"## Event Summary\n{graph.event_summary}",
+                "## Nodes\n" + "\n".join(node_rows),
+                "## Edges\n" + "\n".join(edge_rows),
+                "## Bottleneck Nodes\n" + _bullet_list(graph.bottleneck_nodes),
+                "## Leverage Shifts\n" + _bullet_list(graph.leverage_shifts),
+                "## Unknowns\n" + _bullet_list(graph.unknowns),
+                f"## Confidence\n{graph.confidence:.2f}",
+            ]
+        )
+
+    def round_simulation_to_markdown(self, simulation: RoundSimulation) -> str:
+        sections = ["# Round-Based Market Simulation", f"## Event Summary\n{simulation.event_summary}"]
+        for round_item in simulation.rounds:
+            action_lines = [
+                f"- {action.actor}: {action.action} | {action.rationale}"
+                for action in round_item.actions
+            ]
+            effect_lines = [
+                f"- {effect.description} (confidence {effect.confidence:.2f})"
+                for effect in round_item.market_effects
+            ]
+            sections.append(
+                "\n".join(
+                    [
+                        f"## Round {round_item.round_number}: {round_item.title}",
+                        "### Actions",
+                        _bullet_list(action_lines),
+                        "### Market Effects",
+                        _bullet_list(effect_lines),
+                        "### Updated Bottlenecks",
+                        _bullet_list(round_item.updated_bottlenecks),
+                    ]
+                )
+            )
+        sections.extend(
+            [
+                f"## Final Market State\n{simulation.final_market_state}",
+                "## Winners\n" + _bullet_list(simulation.winners),
+                "## Pressured Parties\n" + _bullet_list(simulation.losers_or_pressured_parties),
+                "## Watch Items\n" + _bullet_list(simulation.watch_items),
+                "## Unknowns\n" + _bullet_list(simulation.unknowns),
+                f"## Confidence\n{simulation.confidence:.2f}",
+            ]
+        )
+        return "\n\n".join(sections)
+
+    def scenario_branches_to_markdown(self, branches: ScenarioBranches) -> str:
+        def branch_section(title: str, branch) -> str:
+            return "\n".join(
+                [
+                    f"## {title}: {branch.name}",
+                    f"- Probability: {branch.probability}",
+                    f"- Core assumption: {branch.core_assumption}",
+                    "### Trigger Conditions",
+                    _bullet_list(branch.trigger_conditions),
+                    "### Company Impacts",
+                    _bullet_list(branch.company_impacts),
+                    "### Market Implications",
+                    _bullet_list(branch.market_implications),
+                    "### Early Indicators",
+                    _bullet_list(branch.early_indicators),
+                ]
+            )
+
+        return "\n\n".join(
+            [
+                "# Scenario Branches",
+                branch_section("Base Case", branches.base_case),
+                branch_section("Upside Case", branches.upside_case),
+                branch_section("Downside Case", branches.downside_case),
+                branch_section("Policy Or Supply Shock Case", branches.policy_or_supply_shock_case),
+                "## Key Signposts\n" + _bullet_list(branches.key_signposts),
+                "## Unknowns\n" + _bullet_list(branches.unknowns),
+                f"## Confidence\n{branches.confidence:.2f}",
             ]
         )

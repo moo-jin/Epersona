@@ -26,6 +26,9 @@ COMPANY_PROFILE_CACHE_DIR = CACHE_ROOT / "company_profiles"
 EVENT_CONTEXT_CACHE_DIR = CACHE_ROOT / "event_contexts"
 SIMULATION_CACHE_DIR = CACHE_ROOT / "simulations"
 COMPARISON_CACHE_DIR = CACHE_ROOT / "comparisons"
+INTERACTION_GRAPH_CACHE_DIR = CACHE_ROOT / "interaction_graphs"
+ROUND_SIMULATION_CACHE_DIR = CACHE_ROOT / "round_simulations"
+SCENARIO_BRANCH_CACHE_DIR = CACHE_ROOT / "scenario_branches"
 OUTPUT_DIR = PROJECT_ROOT / "outputs"
 
 T = TypeVar("T", bound=BaseModel)
@@ -40,6 +43,9 @@ def ensure_app_dirs() -> None:
         EVENT_CONTEXT_CACHE_DIR,
         SIMULATION_CACHE_DIR,
         COMPARISON_CACHE_DIR,
+        INTERACTION_GRAPH_CACHE_DIR,
+        ROUND_SIMULATION_CACHE_DIR,
+        SCENARIO_BRANCH_CACHE_DIR,
         OUTPUT_DIR,
     ):
         path.mkdir(parents=True, exist_ok=True)
@@ -114,6 +120,9 @@ def _cache_sections() -> dict[str, tuple[Path, str, int]]:
         "prompt_bundle": (PROMPT_CACHE_DIR, "CACHE_TTL_HOURS", 24),
         "final_simulation": (SIMULATION_CACHE_DIR, "CACHE_TTL_HOURS", 24),
         "multi_company_comparison": (COMPARISON_CACHE_DIR, "COMPARISON_TTL_HOURS", 24),
+        "interaction_graph": (INTERACTION_GRAPH_CACHE_DIR, "INTERACTION_GRAPH_TTL_HOURS", 24),
+        "round_simulation": (ROUND_SIMULATION_CACHE_DIR, "ROUND_SIMULATION_TTL_HOURS", 24),
+        "scenario_branches": (SCENARIO_BRANCH_CACHE_DIR, "SCENARIO_BRANCH_TTL_HOURS", 24),
     }
 
 
@@ -160,6 +169,13 @@ def _cache_payload_label(cache_type: str, payload: dict[str, Any]) -> tuple[str,
         companies = payload.get("companies", [])
         names = ", ".join(item.get("company", "") for item in companies if isinstance(item, dict))
         return names or "multi-company comparison", payload.get("event_summary", "")
+    if cache_type == "interaction_graph":
+        return "interaction graph", payload.get("event_summary", "")
+    if cache_type == "round_simulation":
+        return "round simulation", payload.get("final_market_state", "")
+    if cache_type == "scenario_branches":
+        base_case = payload.get("base_case", {})
+        return "scenario branches", base_case.get("core_assumption", "") if isinstance(base_case, dict) else ""
     return cache_type, ""
 
 

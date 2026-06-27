@@ -87,6 +87,12 @@ class RunState:
                         "result_type": "multi_company_comparison",
                         "comparison": model_to_dict(result.comparison),
                         "comparison_markdown": result.comparison_markdown,
+                        "interaction_graph": model_to_dict(result.interaction_graph) if result.interaction_graph else None,
+                        "interaction_graph_markdown": result.interaction_graph_markdown,
+                        "round_simulation": model_to_dict(result.round_simulation) if result.round_simulation else None,
+                        "round_simulation_markdown": result.round_simulation_markdown,
+                        "scenario_branches": model_to_dict(result.scenario_branches) if result.scenario_branches else None,
+                        "scenario_branches_markdown": result.scenario_branches_markdown,
                         "company_results": [
                             {
                                 "context_bundle": model_to_dict(company_result.context_bundle),

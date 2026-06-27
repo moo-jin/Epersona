@@ -1,5 +1,12 @@
 from app.core.controller import AppController
-from tests.test_formatter import sample_comparison, sample_context_bundle, sample_simulation
+from tests.test_formatter import (
+    sample_comparison,
+    sample_context_bundle,
+    sample_interaction_graph,
+    sample_round_simulation,
+    sample_scenario_branches,
+    sample_simulation,
+)
 
 
 class FakePromptBuilder:
@@ -35,11 +42,44 @@ class FakeSimulator:
 class FakeComparator:
     def __init__(self) -> None:
         self.calls = 0
+        self.graph_calls = 0
+        self.round_calls = 0
+        self.scenario_calls = 0
 
     def compare(self, event, company_payloads, mode="fast", language="default", **kwargs):
         self.calls += 1
         assert len(company_payloads) == 2
         return sample_comparison()
+
+    def build_interaction_graph(self, event, company_payloads, comparison, mode="fast", language="default", **kwargs):
+        self.graph_calls += 1
+        return sample_interaction_graph()
+
+    def simulate_rounds(
+        self,
+        event,
+        company_payloads,
+        comparison,
+        interaction_graph,
+        mode="fast",
+        language="default",
+        **kwargs,
+    ):
+        self.round_calls += 1
+        return sample_round_simulation()
+
+    def branch_scenarios(
+        self,
+        event,
+        comparison,
+        interaction_graph,
+        round_simulation,
+        mode="fast",
+        language="default",
+        **kwargs,
+    ):
+        self.scenario_calls += 1
+        return sample_scenario_branches()
 
 
 def patch_cache_dirs(tmp_path, monkeypatch) -> None:
@@ -52,6 +92,9 @@ def patch_cache_dirs(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(controller_module, "PROMPT_CACHE_DIR", tmp_path / "prompt_bundles")
     monkeypatch.setattr(controller_module, "SIMULATION_CACHE_DIR", tmp_path / "simulations")
     monkeypatch.setattr(controller_module, "COMPARISON_CACHE_DIR", tmp_path / "comparisons")
+    monkeypatch.setattr(controller_module, "INTERACTION_GRAPH_CACHE_DIR", tmp_path / "interaction_graphs")
+    monkeypatch.setattr(controller_module, "ROUND_SIMULATION_CACHE_DIR", tmp_path / "round_simulations")
+    monkeypatch.setattr(controller_module, "SCENARIO_BRANCH_CACHE_DIR", tmp_path / "scenario_branches")
 
 
 def test_controller_runs_with_fakes(tmp_path, monkeypatch) -> None:
@@ -93,4 +136,7 @@ def test_controller_runs_multi_company_comparison_with_fakes(tmp_path, monkeypat
     assert "Multi-Company Scenario Comparison" in result.comparison_markdown
     assert len(result.company_results) == 2
     assert comparator.calls == 1
+    assert comparator.graph_calls == 1
+    assert comparator.round_calls == 1
+    assert comparator.scenario_calls == 1
     assert simulator.calls == 2
