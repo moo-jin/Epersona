@@ -214,20 +214,20 @@ class MainWindow(QMainWindow):
             view.setLineWrapMode(QPlainTextEdit.WidgetWidth)
 
         self.markdown_view.setPlaceholderText("The readable Markdown report will appear here after analysis.")
-        self.prompt_view.setPlaceholderText("The GPT prompt bundle used for the simulation will appear here after analysis.")
+        self.prompt_view.setPlaceholderText("The context bundle used for the simulation will appear here after analysis.")
         self.json_view.setPlaceholderText("The structured JSON result will appear here after analysis.")
         self.evidence_view.setPlaceholderText("Search evidence and uncertainty notes will appear here after analysis.")
         self.monitor_view.setPlaceholderText("Live API request, stream, retry, cache, and timeout messages will appear here.")
 
         self.tabs.addTab(self.markdown_view, "Report")
-        self.tabs.addTab(self.prompt_view, "Prompt")
+        self.tabs.addTab(self.prompt_view, "Context")
         self.tabs.addTab(self.json_view, "JSON")
         self.tabs.addTab(self.evidence_view, "Evidence")
         self.tabs.addTab(self.monitor_view, "Monitor")
 
         self.save_markdown_button = QPushButton("Save Markdown")
         self.save_markdown_button.clicked.connect(self.save_markdown)
-        self.save_prompt_button = QPushButton("Save Prompt")
+        self.save_prompt_button = QPushButton("Save Context")
         self.save_prompt_button.clicked.connect(self.save_prompt)
         self.save_json_button = QPushButton("Save JSON")
         self.save_json_button.clicked.connect(self.save_json)
@@ -305,7 +305,7 @@ class MainWindow(QMainWindow):
         output_layout = QVBoxLayout(output_group)
         output_layout.addWidget(
             self._hint(
-                "Report is the human-readable result. Prompt is the GPT prompt bundle. JSON is the full structured data. Evidence shows sources and unknowns."
+                "Report is the human-readable result. Context is the layered input bundle. JSON is the full structured data. Evidence shows sources and unknowns."
                 " Monitor shows live API events and streamed model output."
             )
         )
@@ -511,11 +511,12 @@ class MainWindow(QMainWindow):
         self.current_result = result
         self.markdown_view.setPlainText(result.markdown_report)
         self.prompt_view.setPlainText(
-            json.dumps(model_to_dict(result.prompt_bundle), ensure_ascii=False, indent=2)
+            json.dumps(model_to_dict(result.context_bundle), ensure_ascii=False, indent=2)
         )
         self.json_view.setPlainText(
             json.dumps(
                 {
+                    "context_bundle": model_to_dict(result.context_bundle),
                     "prompt_bundle": model_to_dict(result.prompt_bundle),
                     "simulation": model_to_dict(result.simulation),
                     "cache_hit": result.cache_hit,
@@ -558,10 +559,10 @@ class MainWindow(QMainWindow):
     def save_prompt(self) -> None:
         if not self.current_result:
             return
-        path, _ = QFileDialog.getSaveFileName(self, "Save Prompt Bundle", "", "JSON Files (*.json)")
+        path, _ = QFileDialog.getSaveFileName(self, "Save Context Bundle", "", "JSON Files (*.json)")
         if path:
             AppController().save_prompt_bundle(self.current_result, Path(path))
-            self.status_label.setText(f"Saved Prompt: {path}")
+            self.status_label.setText(f"Saved Context: {path}")
 
     @Slot()
     def save_json(self) -> None:
@@ -640,7 +641,7 @@ class MainWindow(QMainWindow):
     @staticmethod
     def _format_evidence(result: SimulationRunResult) -> str:
         lines: list[str] = []
-        for item in result.prompt_bundle.evidence_summary:
+        for item in result.context_bundle.evidence_summary:
             lines.extend(
                 [
                     f"Claim: {item.claim}",
@@ -650,7 +651,7 @@ class MainWindow(QMainWindow):
                     "",
                 ]
             )
-        if result.prompt_bundle.unknowns:
+        if result.context_bundle.unknowns:
             lines.append("Unknowns")
-            lines.extend(f"- {item}" for item in result.prompt_bundle.unknowns)
+            lines.extend(f"- {item}" for item in result.context_bundle.unknowns)
         return "\n".join(lines).strip() or "No evidence summary was returned."

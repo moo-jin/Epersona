@@ -13,6 +13,10 @@ cache/**/*.json
 outputs/*
 !outputs/.gitkeep
 !cache/prompt_bundles/.gitkeep
+!cache/macro_contexts/.gitkeep
+!cache/behavior_frameworks/.gitkeep
+!cache/company_profiles/.gitkeep
+!cache/event_contexts/.gitkeep
 !cache/simulations/.gitkeep
 
 # Build artifacts

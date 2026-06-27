@@ -9,17 +9,31 @@ from dotenv import load_dotenv
 
 from app.core.formatter import Formatter
 from app.core.prompt_builder import PromptBuilder
-from app.core.schemas import PromptBundle, SimulationResponse, SimulationRunResult
+from app.core.schemas import (
+    BehaviorFramework,
+    CompanyProfile,
+    ContextBundle,
+    EventContext,
+    MacroContext,
+    PromptBundle,
+    SimulationResponse,
+    SimulationRunResult,
+)
 from app.core.simulator import Simulator
 from app.services.openai_client import OpenAIClient
 from app.utils.errors import InputValidationError, SimulationCancelledError
 from app.utils.file_utils import (
+    BEHAVIOR_FRAMEWORK_CACHE_DIR,
+    COMPANY_PROFILE_CACHE_DIR,
+    EVENT_CONTEXT_CACHE_DIR,
+    MACRO_CONTEXT_CACHE_DIR,
     PROMPT_CACHE_DIR,
     SIMULATION_CACHE_DIR,
     cache_key,
     default_output_path,
     ensure_app_dirs,
     model_to_dict,
+    payload_hash,
     read_cache,
     write_cache,
     write_json,
@@ -49,6 +63,10 @@ class AppController:
         self.simulator = simulator or Simulator(openai_client=openai_client)
         self.formatter = formatter or Formatter()
         self.cache_ttl_hours = int(os.getenv("CACHE_TTL_HOURS", "24"))
+        self.macro_context_ttl_hours = int(os.getenv("MACRO_CONTEXT_TTL_HOURS", "24"))
+        self.behavior_framework_ttl_hours = int(os.getenv("BEHAVIOR_FRAMEWORK_TTL_HOURS", "720"))
+        self.company_profile_ttl_hours = int(os.getenv("COMPANY_PROFILE_TTL_HOURS", "168"))
+        self.event_context_ttl_hours = int(os.getenv("EVENT_CONTEXT_TTL_HOURS", "24"))
         self.uses_web_search = bool(openai_client.web_search_tool)
 
     def run_simulation(
@@ -82,55 +100,131 @@ class AppController:
             raise InputValidationError("Enter both company name and event.")
 
         check_cancel("input validation")
-        status("Step 0/2: checking local cache...")
-        key = cache_key(company_name, event, mode, language)
-        prompt_cache_path = PROMPT_CACHE_DIR / f"{key}.json"
-        simulation_cache_path = SIMULATION_CACHE_DIR / f"{key}.json"
-        if monitor_callback:
-            monitor_callback(f"[cache] key={key}\n")
-            monitor_callback(f"[cache] prompt_bundle={prompt_cache_path}\n")
-            monitor_callback(f"[cache] simulation={simulation_cache_path}\n")
+        status("Step 0/3: checking layered context cache...")
+        scenario_type = self._scenario_type(event)
+        macro_cache_path = MACRO_CONTEXT_CACHE_DIR / f"{cache_key('global_corporate_markets', language)}.json"
+        behavior_cache_path = BEHAVIOR_FRAMEWORK_CACHE_DIR / f"{cache_key(scenario_type, language)}.json"
+        company_cache_path = COMPANY_PROFILE_CACHE_DIR / f"{cache_key(company_name, language)}.json"
+        event_cache_path = EVENT_CONTEXT_CACHE_DIR / f"{cache_key(company_name, event, language)}.json"
 
-        prompt_bundle = None
-        simulation = None
-        cache_hit = False
+        if monitor_callback:
+            monitor_callback(f"[cache] macro_context={macro_cache_path}\n")
+            monitor_callback(f"[cache] behavior_framework={behavior_cache_path}\n")
+            monitor_callback(f"[cache] company_profile={company_cache_path}\n")
+            monitor_callback(f"[cache] event_context={event_cache_path}\n")
+
+        macro_context = None
+        behavior_framework = None
+        company_profile = None
+        event_context = None
 
         if not bypass_cache:
-            prompt_bundle = read_cache(prompt_cache_path, PromptBundle, self.cache_ttl_hours)
-            simulation = read_cache(simulation_cache_path, SimulationResponse, self.cache_ttl_hours)
-            cache_hit = simulation is not None
+            macro_context = read_cache(macro_cache_path, MacroContext, self.macro_context_ttl_hours)
+            behavior_framework = read_cache(
+                behavior_cache_path,
+                BehaviorFramework,
+                self.behavior_framework_ttl_hours,
+            )
+            company_profile = read_cache(company_cache_path, CompanyProfile, self.company_profile_ttl_hours)
+            event_context = read_cache(event_cache_path, EventContext, self.event_context_ttl_hours)
             if monitor_callback:
-                monitor_callback(f"[cache] prompt bundle hit={prompt_bundle is not None}\n")
-                monitor_callback(f"[cache] simulation hit={simulation is not None}\n")
+                monitor_callback(f"[cache] macro context hit={macro_context is not None}\n")
+                monitor_callback(f"[cache] behavior framework hit={behavior_framework is not None}\n")
+                monitor_callback(f"[cache] company profile hit={company_profile is not None}\n")
+                monitor_callback(f"[cache] event context hit={event_context is not None}\n")
         elif monitor_callback:
-            monitor_callback("[cache] bypass enabled; cache will not be read.\n")
+            monitor_callback("[cache] bypass enabled; layered context cache will not be read.\n")
 
-        check_cancel("after cache check")
-        if prompt_bundle is None:
-            research_mode = "with OpenAI web search" if self.uses_web_search else "without web search"
-            status(f"Step 1/2: researching company and event {research_mode}...")
-            prompt_bundle = self.prompt_builder.build(
-                company_name,
-                event,
+        check_cancel("after layered cache check")
+        research_mode = "with OpenAI web search" if self.uses_web_search else "without web search"
+        if macro_context is None:
+            status(f"Step 1/3: refreshing macro context {research_mode}...")
+            macro_context = self.prompt_builder.build_macro_context(
                 language=language,
                 monitor_callback=monitor_callback,
                 stream_api_output=stream_api_output,
                 cancel_event=cancel_event,
             )
-            check_cancel("after prompt builder")
-            if monitor_callback:
-                monitor_callback("[cache] writing prompt bundle cache.\n")
-            write_cache(prompt_cache_path, prompt_bundle)
+            write_cache(macro_cache_path, macro_context)
         else:
-            status("Step 1/2: loaded prompt bundle from cache.")
+            status("Step 1/3: loaded macro context from cache.")
+
+        check_cancel("after macro context")
+        if behavior_framework is None:
+            status(f"Step 1/3: refreshing behavior framework for {scenario_type}...")
+            behavior_framework = self.prompt_builder.build_behavior_framework(
+                scenario_type=scenario_type,
+                language=language,
+                monitor_callback=monitor_callback,
+                stream_api_output=stream_api_output,
+                cancel_event=cancel_event,
+            )
+            write_cache(behavior_cache_path, behavior_framework)
+        else:
+            status("Step 1/3: loaded behavior framework from cache.")
+
+        check_cancel("after behavior framework")
+        if company_profile is None:
+            status(f"Step 1/3: refreshing company profile {research_mode}...")
+            company_profile = self.prompt_builder.build_company_profile(
+                company_name=company_name,
+                language=language,
+                monitor_callback=monitor_callback,
+                stream_api_output=stream_api_output,
+                cancel_event=cancel_event,
+            )
+            write_cache(company_cache_path, company_profile)
+        else:
+            status("Step 1/3: loaded company profile from cache.")
+
+        check_cancel("after company profile")
+        if event_context is None:
+            status(f"Step 1/3: refreshing event context {research_mode}...")
+            event_context = self.prompt_builder.build_event_context(
+                company_name=company_name,
+                event=event,
+                language=language,
+                monitor_callback=monitor_callback,
+                stream_api_output=stream_api_output,
+                cancel_event=cancel_event,
+            )
+            write_cache(event_cache_path, event_context)
+        else:
+            status("Step 1/3: loaded event context from cache.")
+
+        context_bundle = ContextBundle(
+            company_name=company_name,
+            event=event,
+            macro_context=macro_context,
+            behavior_framework=behavior_framework,
+            company_profile=company_profile,
+            event_context=event_context,
+        )
+        prompt_bundle = PromptBundle.from_context_bundle(context_bundle)
+        legacy_prompt_cache_path = PROMPT_CACHE_DIR / f"{cache_key(company_name, event, language)}.json"
+        write_cache(legacy_prompt_cache_path, prompt_bundle)
+
+        context_hash = payload_hash(model_to_dict(context_bundle))
+        simulation_cache_path = SIMULATION_CACHE_DIR / f"{cache_key(company_name, event, mode, language, context_hash)}.json"
+        if monitor_callback:
+            monitor_callback(f"[cache] context_hash={context_hash}\n")
+            monitor_callback(f"[cache] simulation={simulation_cache_path}\n")
+
+        simulation = None
+        cache_hit = False
+        if not bypass_cache:
+            simulation = read_cache(simulation_cache_path, SimulationResponse, self.cache_ttl_hours)
+            cache_hit = simulation is not None
+            if monitor_callback:
+                monitor_callback(f"[cache] simulation hit={simulation is not None}\n")
 
         check_cancel("before simulation")
         if simulation is None:
-            status("Step 2/2: generating structured corporate response...")
+            status("Step 2/3: generating structured corporate response...")
             simulation = self.simulator.simulate(
                 company_name=company_name,
                 event=event,
-                prompt_bundle=prompt_bundle,
+                context_bundle=context_bundle,
                 mode=mode,
                 language=language,
                 monitor_callback=monitor_callback,
@@ -142,17 +236,33 @@ class AppController:
                 monitor_callback("[cache] writing simulation cache.\n")
             write_cache(simulation_cache_path, simulation)
         else:
-            status("Step 2/2: loaded simulation from cache.")
+            status("Step 2/3: loaded simulation from cache.")
 
         check_cancel("before formatting")
-        status("Formatting report...")
-        markdown_report = self.formatter.to_markdown(simulation, prompt_bundle)
+        status("Step 3/3: formatting report...")
+        markdown_report = self.formatter.to_markdown(simulation, context_bundle)
         return SimulationRunResult(
+            context_bundle=context_bundle,
             prompt_bundle=prompt_bundle,
             simulation=simulation,
             markdown_report=markdown_report,
             cache_hit=cache_hit,
         )
+
+    @staticmethod
+    def _scenario_type(event: str) -> str:
+        lowered = event.casefold()
+        if any(term in lowered for term in ("supply", "shortage", "capacity", "logistics", "inventory")):
+            return "supply constraint"
+        if any(term in lowered for term in ("regulation", "export control", "ban", "tariff", "policy", "antitrust")):
+            return "regulatory shock"
+        if any(term in lowered for term in ("demand", "slowdown", "boom", "surge", "capex")):
+            return "demand shock"
+        if any(term in lowered for term in ("competitor", "price war", "new product", "market share")):
+            return "competitive pressure"
+        if any(term in lowered for term in ("earnings", "margin", "cash flow", "debt", "profit")):
+            return "financial pressure"
+        return "general corporate event response"
 
     def save_markdown(self, result: SimulationRunResult, path: Path | None = None) -> Path:
         target = path or default_output_path(result.simulation.company, "md")
@@ -165,6 +275,7 @@ class AppController:
         write_json(
             target,
             {
+                "context_bundle": model_to_dict(result.context_bundle),
                 "prompt_bundle": model_to_dict(result.prompt_bundle),
                 "simulation": model_to_dict(result.simulation),
                 "cache_hit": result.cache_hit,
@@ -173,6 +284,6 @@ class AppController:
         return target
 
     def save_prompt_bundle(self, result: SimulationRunResult, path: Path | None = None) -> Path:
-        target = path or default_output_path(f"{result.prompt_bundle.company_name}_prompt_bundle", "json")
-        write_json(target, model_to_dict(result.prompt_bundle))
+        target = path or default_output_path(f"{result.context_bundle.company_name}_context_bundle", "json")
+        write_json(target, model_to_dict(result.context_bundle))
         return target

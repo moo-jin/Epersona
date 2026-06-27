@@ -21,11 +21,12 @@
 - Stop 버튼으로 실행 중단 요청
 - 결과 탭
   - Report
-  - Prompt
+  - Context
   - JSON
   - Evidence
   - Monitor
-- Markdown, Prompt, JSON 저장
+  - Cache
+- Markdown, Context, JSON 저장
 - 로컬 캐시 사용 및 캐시 우회 실행
 - Windows GUI 앱과 브라우저용 Web UI 지원
 
@@ -91,6 +92,10 @@ OPENAI_API_KEY=your_api_key_here
 DEFAULT_MODEL=gpt-5.4-mini
 HIGH_QUALITY_MODEL=gpt-5.5
 CACHE_TTL_HOURS=24
+MACRO_CONTEXT_TTL_HOURS=24
+BEHAVIOR_FRAMEWORK_TTL_HOURS=720
+COMPANY_PROFILE_TTL_HOURS=168
+EVENT_CONTEXT_TTL_HOURS=24
 OPENAI_WEB_SEARCH_TOOL=web_search_preview
 OPENAI_TIMEOUT_SECONDS=120
 ```
@@ -133,7 +138,7 @@ python -m app.web_server
 http://127.0.0.1:8765
 ```
 
-Web UI도 데스크톱 GUI와 같은 `AppController` 파이프라인을 사용합니다. 실행하면 Monitor에 `thread`, `worker`, `prompt-builder`, `API`, `simulator` 단계가 실시간으로 표시됩니다.
+Web UI도 데스크톱 GUI와 같은 `AppController` 파이프라인을 사용합니다. 실행하면 Monitor에 `thread`, `worker`, `macro`, `behavior`, `company`, `event`, `API`, `simulator` 단계가 실시간으로 표시됩니다.
 
 ## 6. exe 빌드
 
@@ -177,6 +182,10 @@ python -m compileall app tests
 
 ```text
 cache\prompt_bundles
+cache\macro_contexts
+cache\behavior_frameworks
+cache\company_profiles
+cache\event_contexts
 cache\simulations
 ```
 
@@ -187,6 +196,20 @@ outputs
 ```
 
 캐시 JSON, 저장 결과, 빌드 파일은 GitHub에 올리지 않습니다. 같은 입력을 다시 분석할 때 캐시가 사용될 수 있으며, 새 API 호출을 강제로 하고 싶으면 GUI에서 `Bypass cache and analyze again`을 선택합니다.
+
+Web UI의 `Cache` 탭에서는 현재 저장된 캐시 목록, 생성 시각, 만료 시각, TTL, fresh/expired 상태를 확인할 수 있습니다. `View`로 캐시 JSON을 확인하고, `Delete`로 특정 캐시 파일만 삭제할 수 있습니다.
+
+컨텍스트 캐시는 자료 성격별로 TTL을 다르게 둡니다.
+
+```text
+macro_context        기본 24시간
+behavior_framework   기본 720시간
+company_profile      기본 168시간
+event_context        기본 24시간
+final_simulation     기본 24시간
+```
+
+최종 시뮬레이션 캐시는 context bundle hash를 포함하므로, 중간 컨텍스트가 바뀌면 이전 최종 판단을 재사용하지 않습니다.
 
 ## 9. Git 작업 규칙
 
@@ -242,7 +265,8 @@ Stop은 cooperative cancel 방식입니다. 단계 사이에서는 바로 멈추
 ## 11. 팀 개발 메모
 
 - 핵심 실행 흐름은 `app/core/controller.py`의 `AppController.run_simulation()`입니다.
-- 프롬프트 번들 생성은 `app/core/prompt_builder.py`에서 관리합니다.
+- 컨텍스트 생성은 `app/core/prompt_builder.py`에서 관리합니다.
+- 중간 자료는 macro context, behavior framework, company profile, event context로 분리됩니다.
 - 최종 시뮬레이션은 `app/core/simulator.py`에서 관리합니다.
 - OpenAI Responses API 호출과 streaming 처리는 `app/services/openai_client.py`에 있습니다.
 - 데스크톱 UI 수정은 `app/gui/main_window.py`에서 합니다.

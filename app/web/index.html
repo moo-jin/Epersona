@@ -178,6 +178,62 @@
       white-space: pre-wrap;
       word-break: break-word;
     }
+    .cache-panel {
+      height: 340px;
+      overflow: auto;
+      border: 1px solid var(--line);
+      background: var(--panel);
+      padding: 12px;
+    }
+    .cache-toolbar {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      margin-bottom: 10px;
+    }
+    .cache-toolbar select {
+      width: 220px;
+      font: 14px var(--mono);
+      padding: 8px 10px;
+    }
+    .cache-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+    .cache-table th,
+    .cache-table td {
+      border-bottom: 1px solid var(--line);
+      padding: 8px;
+      text-align: left;
+      vertical-align: top;
+    }
+    .cache-table th {
+      background: #eef3f8;
+      position: sticky;
+      top: 0;
+    }
+    .cache-table button {
+      padding: 6px 10px;
+      margin-right: 4px;
+    }
+    .cache-badge {
+      display: inline-block;
+      border-radius: 999px;
+      padding: 2px 8px;
+      font-size: 12px;
+      font-weight: 700;
+      background: #e6f4ea;
+      color: #196127;
+    }
+    .cache-badge.expired {
+      background: #fde8e8;
+      color: #8a1f1f;
+    }
+    .cache-detail {
+      height: 220px;
+      margin-top: 12px;
+    }
     .output {
       display: none;
     }
@@ -263,19 +319,37 @@
 
     <fieldset>
       <legend>2. Output</legend>
-      <div class="hint">Monitor shows live pipeline/API events. Report, Prompt, JSON, and Evidence fill after completion.</div>
+      <div class="hint">Monitor shows live pipeline/API events. Report, Context, JSON, and Evidence fill after completion.</div>
       <div class="tabs">
         <button class="tab active" data-tab="monitor">Monitor</button>
         <button class="tab" data-tab="report">Report</button>
-        <button class="tab" data-tab="prompt">Prompt</button>
+        <button class="tab" data-tab="prompt">Context</button>
         <button class="tab" data-tab="json">JSON</button>
         <button class="tab" data-tab="evidence">Evidence</button>
+        <button class="tab" data-tab="cache">Cache</button>
       </div>
       <pre id="monitor" class="output active">Ready.</pre>
       <pre id="report" class="output">The Markdown report will appear here.</pre>
-      <pre id="prompt" class="output">The prompt bundle will appear here.</pre>
+      <pre id="prompt" class="output">The context bundle will appear here.</pre>
       <pre id="json" class="output">The full JSON result will appear here.</pre>
       <pre id="evidence" class="output">Evidence summary will appear here.</pre>
+      <div id="cache" class="output cache-panel">
+        <div class="cache-toolbar">
+          <button id="refreshCacheBtn" type="button">Refresh Cache</button>
+          <select id="cacheTypeFilter">
+            <option value="">All cache types</option>
+            <option value="macro_context">Macro context</option>
+            <option value="behavior_framework">Behavior framework</option>
+            <option value="company_profile">Company profile</option>
+            <option value="event_context">Event context</option>
+            <option value="prompt_bundle">Legacy prompt bundle</option>
+            <option value="final_simulation">Final simulation</option>
+          </select>
+          <span class="hint" id="cacheStatus">Cache entries have not been loaded.</span>
+        </div>
+        <div id="cacheList"></div>
+        <pre id="cacheDetail" class="cache-detail">Select View on a cache row to inspect the JSON payload.</pre>
+      </div>
     </fieldset>
   </main>
 
@@ -287,6 +361,8 @@
     let elapsedTimer = null;
     let elapsed = 0;
     let lastStatus = "Ready";
+    let cacheEntries = [];
+    let renderedCacheEntries = [];
     const API_BASE = window.location.protocol === "file:" ? "http://127.0.0.1:8765" : "";
 
     const $ = (id) => document.getElementById(id);
@@ -328,6 +404,7 @@
     function selectTab(name) {
       document.querySelectorAll(".tab").forEach((tab) => tab.classList.toggle("active", tab.dataset.tab === name));
       document.querySelectorAll(".output").forEach((out) => out.classList.toggle("active", out.id === name));
+      if (name === "cache") loadCacheEntries();
     }
 
     function renderPresets() {
@@ -380,9 +457,15 @@
 
       if (eventName === "result") {
         setText("report", data.markdown_report || "");
-        setText("prompt", JSON.stringify(data.prompt_bundle, null, 2));
+        setText("prompt", JSON.stringify(data.context_bundle || data.prompt_bundle, null, 2));
         setText("json", JSON.stringify(data, null, 2));
-        const evidence = (data.prompt_bundle.evidence_summary || []).map((item) =>
+        const evidenceItems = data.context_bundle
+          ? [
+              ...((data.context_bundle.company_profile || {}).evidence_summary || []),
+              ...((data.context_bundle.event_context || {}).evidence_summary || []),
+            ]
+          : (data.prompt_bundle.evidence_summary || []);
+        const evidence = evidenceItems.map((item) =>
           `Claim: ${item.claim}\nSource: ${item.source_title}\nURL: ${item.source_url}\nRelevance: ${item.relevance}\n`
         ).join("\n");
         setText("evidence", evidence || "No evidence returned.");
@@ -438,9 +521,9 @@
     }
 
     async function run() {
-      setText("monitor", "[monitor] Run started.\\n");
+      setText("monitor", "[monitor] Run started.\n");
       setText("report", "The Markdown report will appear here.");
-      setText("prompt", "The prompt bundle will appear here.");
+      setText("prompt", "The context bundle will appear here.");
       setText("json", "The full JSON result will appear here.");
       setText("evidence", "Evidence summary will appear here.");
       selectTab("monitor");
@@ -458,16 +541,16 @@
         });
 
         if (!res.ok) {
-          append("monitor", `\\n[error] Failed to start run: ${await res.text()}\\n`);
+          append("monitor", `\n[error] Failed to start run: ${await res.text()}\n`);
           setRunning(false);
           setStatus("Failed");
           return;
         }
 
-        append("monitor", "[monitor] Streaming connection opened.\\n");
+        append("monitor", "[monitor] Streaming connection opened.\n");
         await readEventStream(res);
       } catch (error) {
-        append("monitor", `\\n[monitor] Streaming request failed: ${error}\\n`);
+        append("monitor", `\n[monitor] Streaming request failed: ${error}\n`);
         setRunning(false);
         setStatus("Disconnected");
       } finally {
@@ -476,17 +559,144 @@
     }
 
     async function stop() {
-      if (!currentRunId) return;
       $("stopBtn").disabled = true;
-      append("monitor", "\\n[monitor] Stop clicked.\\n");
+      append("monitor", "\n[monitor] Stop clicked.\n");
       setStatus("Stop requested...");
-      await fetch(`${API_BASE}/api/stop/${currentRunId}`, {method: "POST"});
+      if (!currentRunId) {
+        if (streamAbortController) streamAbortController.abort();
+        setRunning(false);
+        setStatus("Stopped before server run id");
+        return;
+      }
+      try {
+        await fetch(`${API_BASE}/api/stop/${currentRunId}`, {method: "POST"});
+      } catch (error) {
+        append("monitor", `\n[monitor] Stop request failed: ${error}\n`);
+      }
+    }
+
+    function formatCacheDate(value) {
+      if (!value) return "-";
+      const date = new Date(value);
+      if (Number.isNaN(date.getTime())) return value;
+      return date.toLocaleString();
+    }
+
+    function formatAge(seconds) {
+      if (seconds < 60) return `${seconds}s`;
+      if (seconds < 3600) return `${Math.floor(seconds / 60)}m`;
+      if (seconds < 86400) return `${Math.floor(seconds / 3600)}h`;
+      return `${Math.floor(seconds / 86400)}d`;
+    }
+
+    function cacheTypeLabel(value) {
+      return value.replaceAll("_", " ");
+    }
+
+    function escapeHtml(value) {
+      return String(value || "").replace(/[&<>"']/g, (char) => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        "\"": "&quot;",
+        "'": "&#39;",
+      }[char]));
+    }
+
+    function renderCacheEntries() {
+      const filter = $("cacheTypeFilter").value;
+      const entries = filter ? cacheEntries.filter((entry) => entry.cache_type === filter) : cacheEntries;
+      renderedCacheEntries = entries;
+      $("cacheStatus").textContent = `${entries.length} shown / ${cacheEntries.length} total`;
+      if (!entries.length) {
+        $("cacheList").innerHTML = "<div class=\"hint\">No cache entries found.</div>";
+        return;
+      }
+      const rows = entries.map((entry, index) => `
+        <tr>
+          <td>${escapeHtml(cacheTypeLabel(entry.cache_type))}</td>
+          <td><strong>${escapeHtml(entry.label || "-")}</strong><div class="hint">${escapeHtml(entry.summary || "")}</div></td>
+          <td>${formatCacheDate(entry.created_at)}<div class="hint">age ${formatAge(entry.age_seconds || 0)}</div></td>
+          <td>${formatCacheDate(entry.expires_at)}<div class="hint">${entry.ttl_hours}h TTL</div></td>
+          <td><span class="cache-badge ${entry.expired ? "expired" : ""}">${entry.expired ? "expired" : "fresh"}</span></td>
+          <td>
+            <button type="button" class="secondary cache-view" data-index="${index}">View</button>
+            <button type="button" class="danger cache-delete" data-index="${index}">Delete</button>
+          </td>
+        </tr>
+      `).join("");
+      $("cacheList").innerHTML = `
+        <table class="cache-table">
+          <thead>
+            <tr>
+              <th>Type</th>
+              <th>Label</th>
+              <th>Created</th>
+              <th>Expires</th>
+              <th>Status</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>${rows}</tbody>
+        </table>
+      `;
+      document.querySelectorAll(".cache-view").forEach((button) => {
+        button.onclick = () => {
+          const entry = renderedCacheEntries[Number(button.dataset.index)];
+          if (entry) viewCacheEntry(entry.cache_type, entry.filename);
+        };
+      });
+      document.querySelectorAll(".cache-delete").forEach((button) => {
+        button.onclick = () => {
+          const entry = renderedCacheEntries[Number(button.dataset.index)];
+          if (entry) deleteCacheEntryUi(entry.cache_type, entry.filename);
+        };
+      });
+    }
+
+    async function loadCacheEntries() {
+      try {
+        const res = await fetch(`${API_BASE}/api/cache`);
+        if (!res.ok) throw new Error(await res.text());
+        const data = await res.json();
+        cacheEntries = data.entries || [];
+        renderCacheEntries();
+      } catch (error) {
+        $("cacheStatus").textContent = `Failed to load cache: ${error}`;
+      }
+    }
+
+    async function viewCacheEntry(cacheType, filename) {
+      try {
+        const res = await fetch(`${API_BASE}/api/cache/${encodeURIComponent(cacheType)}/${encodeURIComponent(filename)}`);
+        if (!res.ok) throw new Error(await res.text());
+        const data = await res.json();
+        setText("cacheDetail", JSON.stringify(data, null, 2));
+      } catch (error) {
+        setText("cacheDetail", `Failed to load cache detail: ${error}`);
+      }
+    }
+
+    async function deleteCacheEntryUi(cacheType, filename) {
+      const entry = cacheEntries.find((item) => item.cache_type === cacheType && item.filename === filename);
+      const label = entry ? `${cacheTypeLabel(entry.cache_type)}: ${entry.label}` : filename;
+      if (!confirm(`Delete cache entry?\n\n${label}`)) return;
+      try {
+        const res = await fetch(`${API_BASE}/api/cache/delete/${encodeURIComponent(cacheType)}/${encodeURIComponent(filename)}`, {method: "POST"});
+        if (!res.ok) throw new Error(await res.text());
+        setText("cacheDetail", "Cache entry deleted.");
+        await loadCacheEntries();
+      } catch (error) {
+        setText("cacheDetail", `Failed to delete cache entry: ${error}`);
+      }
     }
 
     renderPresets();
     document.querySelectorAll(".tab").forEach((tab) => tab.onclick = () => selectTab(tab.dataset.tab));
     $("runBtn").onclick = run;
     $("stopBtn").onclick = stop;
+    $("refreshCacheBtn").onclick = loadCacheEntries;
+    $("cacheTypeFilter").onchange = renderCacheEntries;
   </script>
 </body>
 </html>

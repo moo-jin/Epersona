@@ -10,31 +10,62 @@ from typing import Any, Callable
 from dotenv import load_dotenv
 from pydantic import BaseModel, ValidationError
 
-from app.core.schemas import PromptBundle, SimulationResponse
+from app.core.schemas import (
+    BehaviorFramework,
+    CompanyProfile,
+    ContextBundle,
+    EventContext,
+    MacroContext,
+    PromptBundle,
+    SimulationResponse,
+)
 from app.utils.errors import MissingApiKeyError, OpenAIServiceError, SimulationCancelledError
 
 
-PROMPT_BUILDER_SYSTEM_INSTRUCTION = """
-You are a prompt-building research agent for a corporate strategy simulation system.
+MACRO_CONTEXT_SYSTEM_INSTRUCTION = """
+You are a macro context researcher for a corporate strategy simulation system.
 
-Your task is to search for current and relevant information about the company and event,
-then build a compact prompt bundle for a downstream corporate response simulator.
+Build a compact, current macro and market context for downstream strategy analysis.
+Focus on broad market direction, rates, inflation, capital spending, industry cycle,
+geopolitical constraints, supply-chain climate, demand conditions, and major risks.
 
-Do not generate the final corporate response.
-Only build the prompt bundle.
+Do not generate company-specific strategy recommendations.
+Output valid structured JSON only.
+""".strip()
 
-Focus on:
-- global market situation
-- general corporate response principles
-- company-specific business model
-- supply chain dependencies
-- customers
-- constraints
-- strategic priorities
-- event-specific pressure points
-- uncertainties
 
-Keep the result compact and evidence-oriented.
+BEHAVIOR_FRAMEWORK_SYSTEM_INSTRUCTION = """
+You are a corporate behavior framework analyst.
+
+Build a reusable strategy framework for how firms generally respond to a scenario type.
+Focus on incentives, constraints, typical actions, trade-offs, and failure modes.
+Use general economic and strategy logic rather than current news.
+
+Do not generate company-specific strategy recommendations.
+Output valid structured JSON only.
+""".strip()
+
+
+COMPANY_PROFILE_SYSTEM_INSTRUCTION = """
+You are a company profile researcher for a corporate strategy simulation system.
+
+Build a compact company profile for downstream strategy analysis.
+Focus on business model, revenue drivers, products, customers, supply-chain dependencies,
+financial signals, strategic priorities, risks, evidence, and unknowns.
+
+Do not generate final strategic recommendations for the event.
+Output valid structured JSON only.
+""".strip()
+
+
+EVENT_CONTEXT_SYSTEM_INSTRUCTION = """
+You are an event context researcher for a corporate strategy simulation system.
+
+Build a compact context for how a specific event affects a specific company.
+Focus on affected segments, pressure points, constraints, evidence, and unknowns.
+
+Do not generate final strategic recommendations.
+Output valid structured JSON only.
 """.strip()
 
 
@@ -42,17 +73,17 @@ SIMULATION_SYSTEM_INSTRUCTION = """
 You are a corporate strategy simulation engine.
 
 Your task is not to predict the future with certainty.
-Your task is to infer plausible strategic responses from the company's business model,
-incentives, constraints, dependencies, and the provided evidence.
+Your task is to infer plausible strategic responses from the provided context bundle.
 
 Rules:
-1. Use only the provided prompt bundle and clearly marked assumptions.
+1. Use only the provided context bundle and clearly marked assumptions.
 2. Separate immediate response, medium-term strategy, and long-term strategy.
 3. Identify pressure points, trade-offs, and second-order effects.
 4. Do not anthropomorphize the company.
 5. Do not claim certainty.
 6. Include unknowns and confidence.
-7. Output valid structured JSON only.
+7. Keep macro conditions, general behavior logic, company profile, and event context distinct.
+8. Output valid structured JSON only.
 """.strip()
 
 
@@ -85,6 +116,176 @@ class OpenAIClient:
             self._client = OpenAI(api_key=self.api_key, timeout=self.timeout_seconds)
         return self._client
 
+    def build_macro_context(
+        self,
+        scope: str = "global corporate and technology markets",
+        language: str = "default",
+        monitor_callback: Callable[[str], None] | None = None,
+        stream_api_output: bool = True,
+        cancel_event: threading.Event | None = None,
+    ) -> MacroContext:
+        self._check_cancel(cancel_event, monitor_callback, "macro context start")
+        self._emit(monitor_callback, "[macro 1/4] Preparing macro research request.\n")
+        user_payload = {
+            "scope": scope,
+            "output_language": self._language_instruction(language),
+            "research_items": [
+                "interest rates and inflation direction",
+                "capital spending and demand conditions",
+                "industry cycle and inventory conditions",
+                "geopolitical and regulatory climate",
+                "supply-chain climate",
+                "major risks and uncertainties",
+            ],
+        }
+        tools = [{"type": self.web_search_tool}] if self.web_search_tool else None
+        self._emit(
+            monitor_callback,
+            f"[macro 2/4] Web search {'enabled' if tools else 'disabled'}.\n",
+        )
+        self._emit(monitor_callback, "[macro 3/4] Sending request to OpenAI.\n")
+        return self._structured_response(
+            model=self.default_model,
+            schema_model=MacroContext,
+            schema_name="macro_context",
+            messages=[
+                {"role": "system", "content": MACRO_CONTEXT_SYSTEM_INSTRUCTION},
+                {"role": "user", "content": json.dumps(user_payload, ensure_ascii=False)},
+            ],
+            tools=tools,
+            monitor_callback=monitor_callback,
+            stream_api_output=stream_api_output,
+            completion_label="[macro 4/4] Macro context validated and ready.\n",
+            cancel_event=cancel_event,
+        )
+
+    def build_behavior_framework(
+        self,
+        scenario_type: str,
+        language: str = "default",
+        monitor_callback: Callable[[str], None] | None = None,
+        stream_api_output: bool = True,
+        cancel_event: threading.Event | None = None,
+    ) -> BehaviorFramework:
+        self._check_cancel(cancel_event, monitor_callback, "behavior framework start")
+        self._emit(monitor_callback, "[behavior 1/3] Preparing framework request.\n")
+        user_payload = {
+            "scenario_type": scenario_type,
+            "output_language": self._language_instruction(language),
+            "framework_items": [
+                "general economic incentives",
+                "common corporate actions",
+                "resource allocation trade-offs",
+                "communication posture",
+                "execution risks and failure modes",
+            ],
+        }
+        self._emit(monitor_callback, "[behavior 2/3] Sending request to OpenAI without web search.\n")
+        return self._structured_response(
+            model=self.default_model,
+            schema_model=BehaviorFramework,
+            schema_name="behavior_framework",
+            messages=[
+                {"role": "system", "content": BEHAVIOR_FRAMEWORK_SYSTEM_INSTRUCTION},
+                {"role": "user", "content": json.dumps(user_payload, ensure_ascii=False)},
+            ],
+            tools=None,
+            monitor_callback=monitor_callback,
+            stream_api_output=stream_api_output,
+            completion_label="[behavior 3/3] Behavior framework validated and ready.\n",
+            cancel_event=cancel_event,
+        )
+
+    def build_company_profile(
+        self,
+        company_name: str,
+        language: str = "default",
+        monitor_callback: Callable[[str], None] | None = None,
+        stream_api_output: bool = True,
+        cancel_event: threading.Event | None = None,
+    ) -> CompanyProfile:
+        self._check_cancel(cancel_event, monitor_callback, "company profile start")
+        self._emit(monitor_callback, "[company 1/4] Preparing company research request.\n")
+        user_payload = {
+            "company_name": company_name,
+            "output_language": self._language_instruction(language),
+            "research_items": [
+                "business model",
+                "revenue drivers",
+                "major products",
+                "major customers",
+                "supply-chain dependencies",
+                "financial signals",
+                "strategic priorities",
+                "risks and unknowns",
+            ],
+        }
+        tools = [{"type": self.web_search_tool}] if self.web_search_tool else None
+        self._emit(
+            monitor_callback,
+            f"[company 2/4] Web search {'enabled' if tools else 'disabled'}.\n",
+        )
+        self._emit(monitor_callback, "[company 3/4] Sending request to OpenAI.\n")
+        return self._structured_response(
+            model=self.default_model,
+            schema_model=CompanyProfile,
+            schema_name="company_profile",
+            messages=[
+                {"role": "system", "content": COMPANY_PROFILE_SYSTEM_INSTRUCTION},
+                {"role": "user", "content": json.dumps(user_payload, ensure_ascii=False)},
+            ],
+            tools=tools,
+            monitor_callback=monitor_callback,
+            stream_api_output=stream_api_output,
+            completion_label="[company 4/4] Company profile validated and ready.\n",
+            cancel_event=cancel_event,
+        )
+
+    def build_event_context(
+        self,
+        company_name: str,
+        event: str,
+        language: str = "default",
+        monitor_callback: Callable[[str], None] | None = None,
+        stream_api_output: bool = True,
+        cancel_event: threading.Event | None = None,
+    ) -> EventContext:
+        self._check_cancel(cancel_event, monitor_callback, "event context start")
+        self._emit(monitor_callback, "[event 1/4] Preparing event research request.\n")
+        user_payload = {
+            "company_name": company_name,
+            "event": event,
+            "output_language": self._language_instruction(language),
+            "research_items": [
+                "event summary",
+                "affected business segments",
+                "pressure points",
+                "likely constraints",
+                "event-specific evidence",
+                "unknowns that are not verified",
+            ],
+        }
+        tools = [{"type": self.web_search_tool}] if self.web_search_tool else None
+        self._emit(
+            monitor_callback,
+            f"[event 2/4] Web search {'enabled' if tools else 'disabled'}.\n",
+        )
+        self._emit(monitor_callback, "[event 3/4] Sending request to OpenAI.\n")
+        return self._structured_response(
+            model=self.default_model,
+            schema_model=EventContext,
+            schema_name="event_context",
+            messages=[
+                {"role": "system", "content": EVENT_CONTEXT_SYSTEM_INSTRUCTION},
+                {"role": "user", "content": json.dumps(user_payload, ensure_ascii=False)},
+            ],
+            tools=tools,
+            monitor_callback=monitor_callback,
+            stream_api_output=stream_api_output,
+            completion_label="[event 4/4] Event context validated and ready.\n",
+            cancel_event=cancel_event,
+        )
+
     def build_prompt_bundle_with_search(
         self,
         company_name: str,
@@ -94,55 +295,50 @@ class OpenAIClient:
         stream_api_output: bool = True,
         cancel_event: threading.Event | None = None,
     ) -> PromptBundle:
-        self._check_cancel(cancel_event, monitor_callback, "prompt builder start")
-        self._emit(monitor_callback, "[prompt-builder 1/6] Normalizing company/event input.\n")
-        user_payload = {
-            "company_name": company_name,
-            "event": event,
-            "output_language": self._language_instruction(language),
-            "research_items": [
-                "core business",
-                "major products",
-                "major customers",
-                "supply-chain dependencies",
-                "business segments affected by the event",
-                "policy and regulatory constraints",
-                "general corporate response logic",
-                "recent market situation",
-                "uncertainties that are not verified",
-            ],
-        }
-        self._emit(monitor_callback, "[prompt-builder 2/6] Building research checklist.\n")
-        for item in user_payload["research_items"]:
-            self._emit(monitor_callback, f"  - {item}\n")
-        tools = [{"type": self.web_search_tool}] if self.web_search_tool else None
-        self._emit(
-            monitor_callback,
-            f"[prompt-builder 3/6] Web search {'enabled' if tools else 'disabled'}.\n",
-        )
-        self._emit(monitor_callback, "[prompt-builder 4/6] Preparing PromptBundle JSON schema.\n")
-        self._emit(monitor_callback, "[prompt-builder 5/6] Sending request to OpenAI.\n")
-        self._check_cancel(cancel_event, monitor_callback, "before prompt builder API request")
-        return self._structured_response(
-            model=self.default_model,
-            schema_model=PromptBundle,
-            schema_name="prompt_bundle",
-            messages=[
-                {"role": "system", "content": PROMPT_BUILDER_SYSTEM_INSTRUCTION},
-                {"role": "user", "content": json.dumps(user_payload, ensure_ascii=False)},
-            ],
-            tools=tools,
+        macro_context = self.build_macro_context(
+            language=language,
             monitor_callback=monitor_callback,
             stream_api_output=stream_api_output,
-            completion_label="[prompt-builder 6/6] Prompt bundle validated and ready.\n",
             cancel_event=cancel_event,
+        )
+        behavior_framework = self.build_behavior_framework(
+            scenario_type="general corporate event response",
+            language=language,
+            monitor_callback=monitor_callback,
+            stream_api_output=stream_api_output,
+            cancel_event=cancel_event,
+        )
+        company_profile = self.build_company_profile(
+            company_name=company_name,
+            language=language,
+            monitor_callback=monitor_callback,
+            stream_api_output=stream_api_output,
+            cancel_event=cancel_event,
+        )
+        event_context = self.build_event_context(
+            company_name=company_name,
+            event=event,
+            language=language,
+            monitor_callback=monitor_callback,
+            stream_api_output=stream_api_output,
+            cancel_event=cancel_event,
+        )
+        return PromptBundle.from_context_bundle(
+            ContextBundle(
+                company_name=company_name,
+                event=event,
+                macro_context=macro_context,
+                behavior_framework=behavior_framework,
+                company_profile=company_profile,
+                event_context=event_context,
+            )
         )
 
     def generate_simulation_response(
         self,
         company_name: str,
         event: str,
-        prompt_bundle: PromptBundle,
+        context_bundle: ContextBundle,
         mode: str = "fast",
         language: str = "default",
         monitor_callback: Callable[[str], None] | None = None,
@@ -156,9 +352,9 @@ class OpenAIClient:
             "company_name": company_name,
             "event": event,
             "output_language": self._language_instruction(language),
-            "system_prompt_bundle": prompt_bundle.model_dump(mode="json"),
+            "system_context_bundle": context_bundle.model_dump(mode="json"),
         }
-        self._emit(monitor_callback, "[simulator 2/5] Injecting prompt bundle into simulator input.\n")
+        self._emit(monitor_callback, "[simulator 2/5] Injecting context bundle into simulator input.\n")
         self._emit(monitor_callback, f"[simulator 3/5] Selected model: {model}.\n")
         self._emit(monitor_callback, "[simulator 4/5] Sending structured simulation request.\n")
         self._check_cancel(cancel_event, monitor_callback, "before simulation API request")

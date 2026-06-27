@@ -1,6 +1,12 @@
 from app.core.formatter import Formatter
 from app.core.schemas import (
+    BehaviorFramework,
+    CompanyProfile,
+    ContextBundle,
     EvidenceItem,
+    EventContext,
+    Indicator,
+    MacroContext,
     PressurePoint,
     PromptBundle,
     SimulationResponse,
@@ -9,20 +15,64 @@ from app.core.schemas import (
 
 
 def sample_prompt_bundle() -> PromptBundle:
-    return PromptBundle(
+    return PromptBundle.from_context_bundle(sample_context_bundle())
+
+
+def sample_context_bundle() -> ContextBundle:
+    evidence = EvidenceItem(
+        claim="HBM supply can constrain AI accelerator shipments.",
+        source_title="Example Source",
+        source_url="https://example.com",
+        relevance="high",
+    )
+    return ContextBundle(
         company_name="NVIDIA",
-        global_market_situation_prompt="AI accelerator demand remains elevated.",
-        general_company_behavior_prompt="Prioritize strategic customers and margin discipline.",
-        company_specific_persona_prompt="Fabless GPU designer dependent on advanced memory partners.",
-        evidence_summary=[
-            EvidenceItem(
-                claim="HBM supply can constrain AI accelerator shipments.",
-                source_title="Example Source",
-                source_url="https://example.com",
-                relevance="high",
-            )
-        ],
-        unknowns=["Supplier allocation terms are not public."],
+        event="HBM shortage",
+        macro_context=MacroContext(
+            scope="global corporate and technology markets",
+            summary="AI accelerator demand remains elevated.",
+            key_indicators=[
+                Indicator(
+                    name="AI capex",
+                    value="elevated",
+                    interpretation="Cloud providers continue to invest in accelerators.",
+                    source_title="Example Source",
+                    source_url="https://example.com",
+                )
+            ],
+            market_trends=["AI infrastructure demand is strong."],
+            risks=["Supply-chain bottlenecks."],
+            unknowns=["Forward capex plans are uncertain."],
+        ),
+        behavior_framework=BehaviorFramework(
+            scenario_type="supply constraint",
+            principles=["Prioritize scarce supply toward strategic customers."],
+            typical_actions=["Allocation management", "Supplier coordination"],
+            tradeoffs=["Allocation efficiency versus customer breadth."],
+            failure_modes=["Overcommitting supply."],
+        ),
+        company_profile=CompanyProfile(
+            company_name="NVIDIA",
+            business_model="Fabless GPU designer dependent on advanced memory partners.",
+            revenue_drivers=["Data center accelerators."],
+            major_products=["AI GPUs."],
+            major_customers=["Cloud providers."],
+            supply_chain_dependencies=["HBM suppliers.", "Advanced foundry capacity."],
+            financial_signals=["Data center revenue is a key signal."],
+            strategic_priorities=["Protect strategic customer deployments."],
+            risks=["Memory bottlenecks."],
+            evidence_summary=[evidence],
+            unknowns=["Supplier allocation terms are not public."],
+        ),
+        event_context=EventContext(
+            company_name="NVIDIA",
+            event_summary="HBM shortage worsens while AI GPU demand remains strong.",
+            affected_segments=["Data center GPUs."],
+            pressure_points=["HBM allocation."],
+            likely_constraints=["Supplier capacity."],
+            evidence_summary=[],
+            unknowns=["Exact inventories."],
+        ),
     )
 
 
@@ -57,9 +107,10 @@ def sample_simulation() -> SimulationResponse:
 
 
 def test_formatter_includes_core_sections_and_evidence() -> None:
-    markdown = Formatter().to_markdown(sample_simulation(), sample_prompt_bundle())
+    markdown = Formatter().to_markdown(sample_simulation(), sample_context_bundle())
 
     assert "# Corporate Response Simulation Report" in markdown
     assert "## 5. Immediate Response" in markdown
     assert "HBM supply can constrain AI accelerator shipments." in markdown
+    assert "Context Bundle Notes" in markdown
     assert "Overall Confidence" in markdown

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -19,6 +20,10 @@ def _project_root() -> Path:
 PROJECT_ROOT = _project_root()
 CACHE_ROOT = PROJECT_ROOT / "cache"
 PROMPT_CACHE_DIR = CACHE_ROOT / "prompt_bundles"
+MACRO_CONTEXT_CACHE_DIR = CACHE_ROOT / "macro_contexts"
+BEHAVIOR_FRAMEWORK_CACHE_DIR = CACHE_ROOT / "behavior_frameworks"
+COMPANY_PROFILE_CACHE_DIR = CACHE_ROOT / "company_profiles"
+EVENT_CONTEXT_CACHE_DIR = CACHE_ROOT / "event_contexts"
 SIMULATION_CACHE_DIR = CACHE_ROOT / "simulations"
 OUTPUT_DIR = PROJECT_ROOT / "outputs"
 
@@ -26,19 +31,25 @@ T = TypeVar("T", bound=BaseModel)
 
 
 def ensure_app_dirs() -> None:
-    for path in (PROMPT_CACHE_DIR, SIMULATION_CACHE_DIR, OUTPUT_DIR):
+    for path in (
+        PROMPT_CACHE_DIR,
+        MACRO_CONTEXT_CACHE_DIR,
+        BEHAVIOR_FRAMEWORK_CACHE_DIR,
+        COMPANY_PROFILE_CACHE_DIR,
+        EVENT_CONTEXT_CACHE_DIR,
+        SIMULATION_CACHE_DIR,
+        OUTPUT_DIR,
+    ):
         path.mkdir(parents=True, exist_ok=True)
 
 
-def cache_key(company_name: str, event: str, mode: str, language: str = "default") -> str:
-    normalized = "\n".join(
-        [
-            company_name.strip().casefold(),
-            event.strip().casefold(),
-            mode.strip().casefold(),
-            language.strip().casefold(),
-        ]
-    )
+def cache_key(*parts: str) -> str:
+    normalized = "\n".join(part.strip().casefold() for part in parts)
+    return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+
+
+def payload_hash(data: Any) -> str:
+    normalized = json.dumps(data, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
 
 
@@ -90,6 +101,139 @@ def read_cache(path: Path, model_type: type[T], ttl_hours: int) -> T | None:
         return None
 
     return parse_model(model_type, cached["payload"])
+
+
+def _cache_sections() -> dict[str, tuple[Path, str, int]]:
+    return {
+        "macro_context": (MACRO_CONTEXT_CACHE_DIR, "MACRO_CONTEXT_TTL_HOURS", 24),
+        "behavior_framework": (BEHAVIOR_FRAMEWORK_CACHE_DIR, "BEHAVIOR_FRAMEWORK_TTL_HOURS", 720),
+        "company_profile": (COMPANY_PROFILE_CACHE_DIR, "COMPANY_PROFILE_TTL_HOURS", 168),
+        "event_context": (EVENT_CONTEXT_CACHE_DIR, "EVENT_CONTEXT_TTL_HOURS", 24),
+        "prompt_bundle": (PROMPT_CACHE_DIR, "CACHE_TTL_HOURS", 24),
+        "final_simulation": (SIMULATION_CACHE_DIR, "CACHE_TTL_HOURS", 24),
+    }
+
+
+def cache_ttl_hours(cache_type: str) -> int:
+    try:
+        from dotenv import load_dotenv
+
+        load_dotenv()
+    except ImportError:
+        pass
+    _, env_name, default = _cache_sections()[cache_type]
+    return int(os.getenv(env_name, str(default)))
+
+
+def _parse_cache_created_at(value: str) -> datetime:
+    created_at = datetime.fromisoformat(value)
+    if created_at.tzinfo is None:
+        created_at = created_at.replace(tzinfo=timezone.utc)
+    return created_at
+
+
+def _shorten(value: str, limit: int = 120) -> str:
+    text = " ".join(value.split())
+    if len(text) <= limit:
+        return text
+    return text[: limit - 3].rstrip() + "..."
+
+
+def _cache_payload_label(cache_type: str, payload: dict[str, Any]) -> tuple[str, str]:
+    if cache_type == "macro_context":
+        return payload.get("scope", "macro context"), payload.get("summary", "")
+    if cache_type == "behavior_framework":
+        return payload.get("scenario_type", "behavior framework"), "; ".join(payload.get("principles", [])[:2])
+    if cache_type == "company_profile":
+        return payload.get("company_name", "company profile"), payload.get("business_model", "")
+    if cache_type == "event_context":
+        label = payload.get("company_name", "event context")
+        return label, payload.get("event_summary", "")
+    if cache_type == "prompt_bundle":
+        return payload.get("company_name", "prompt bundle"), payload.get("global_market_situation_prompt", "")
+    if cache_type == "final_simulation":
+        return payload.get("company", "final simulation"), payload.get("event_summary", "")
+    return cache_type, ""
+
+
+def list_cache_entries() -> list[dict[str, Any]]:
+    ensure_app_dirs()
+    now = datetime.now(timezone.utc)
+    entries: list[dict[str, Any]] = []
+    for cache_type, (directory, _, _) in _cache_sections().items():
+        ttl_hours = cache_ttl_hours(cache_type)
+        for path in sorted(directory.glob("*.json")):
+            try:
+                cached = read_json(path)
+                payload = cached.get("payload", {})
+                created_at = _parse_cache_created_at(cached["created_at"])
+                expires_at = created_at + timedelta(hours=ttl_hours)
+                label, summary = _cache_payload_label(cache_type, payload if isinstance(payload, dict) else {})
+                entries.append(
+                    {
+                        "cache_type": cache_type,
+                        "filename": path.name,
+                        "label": _shorten(label, 80),
+                        "summary": _shorten(summary),
+                        "created_at": created_at.isoformat(),
+                        "expires_at": expires_at.isoformat(),
+                        "ttl_hours": ttl_hours,
+                        "age_seconds": int((now - created_at).total_seconds()),
+                        "expired": now > expires_at,
+                        "size_bytes": path.stat().st_size,
+                    }
+                )
+            except Exception as exc:
+                entries.append(
+                    {
+                        "cache_type": cache_type,
+                        "filename": path.name,
+                        "label": "Unreadable cache file",
+                        "summary": str(exc),
+                        "created_at": "",
+                        "expires_at": "",
+                        "ttl_hours": ttl_hours,
+                        "age_seconds": 0,
+                        "expired": True,
+                        "size_bytes": path.stat().st_size if path.exists() else 0,
+                    }
+                )
+    entries.sort(key=lambda item: (item["cache_type"], item["label"], item["filename"]))
+    return entries
+
+
+def cache_entry_detail(cache_type: str, filename: str) -> dict[str, Any]:
+    path = _resolve_cache_json_path(cache_type, filename)
+    data = read_json(path)
+    return {
+        "entry": next(
+            (entry for entry in list_cache_entries() if entry["cache_type"] == cache_type and entry["filename"] == path.name),
+            None,
+        ),
+        "data": data,
+    }
+
+
+def delete_cache_entry(cache_type: str, filename: str) -> None:
+    path = _resolve_cache_json_path(cache_type, filename)
+    path.unlink(missing_ok=True)
+
+
+def _resolve_cache_json_path(cache_type: str, filename: str) -> Path:
+    if cache_type not in _cache_sections():
+        raise ValueError(f"Unknown cache type: {cache_type}")
+    if "/" in filename or "\\" in filename or filename in {"", ".", ".."}:
+        raise ValueError("Invalid cache filename.")
+    path = _cache_sections()[cache_type][0] / filename
+    if path.suffix != ".json":
+        raise ValueError("Only JSON cache files can be inspected.")
+    root = _cache_sections()[cache_type][0].resolve()
+    resolved = path.resolve()
+    if root != resolved.parent:
+        raise ValueError("Cache path escaped its section directory.")
+    if not resolved.exists():
+        raise FileNotFoundError(filename)
+    return resolved
 
 
 def safe_filename(value: str, max_length: int = 80) -> str:

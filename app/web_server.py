@@ -9,10 +9,11 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote
 
 from app.core.controller import AppController
 from app.utils.errors import SimulationCancelledError
-from app.utils.file_utils import model_to_dict
+from app.utils.file_utils import cache_entry_detail, delete_cache_entry, list_cache_entries, model_to_dict
 
 
 HOST = "127.0.0.1"
@@ -71,6 +72,7 @@ class RunState:
             self.emit(
                 "result",
                 {
+                    "context_bundle": model_to_dict(result.context_bundle),
                     "prompt_bundle": model_to_dict(result.prompt_bundle),
                     "simulation": model_to_dict(result.simulation),
                     "markdown_report": result.markdown_report,
@@ -107,6 +109,14 @@ class Handler(BaseHTTPRequestHandler):
             self._send_file(WEB_ROOT / "index.html", "text/html; charset=utf-8")
             return
 
+        if self.path == "/api/cache":
+            self._json({"entries": list_cache_entries()})
+            return
+
+        if self.path.startswith("/api/cache/"):
+            self._cache_detail()
+            return
+
         if self.path.startswith("/api/events/"):
             run_id = self.path.rsplit("/", 1)[-1]
             self._events(run_id)
@@ -131,7 +141,37 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"ok": True})
             return
 
+        if self.path.startswith("/api/cache/delete/"):
+            self._cache_delete()
+            return
+
         self.send_error(HTTPStatus.NOT_FOUND)
+
+    def _cache_path_parts(self, prefix: str) -> tuple[str, str]:
+        rest = self.path.removeprefix(prefix).strip("/")
+        parts = rest.split("/", 1)
+        if len(parts) != 2:
+            raise ValueError("Expected cache type and filename.")
+        return unquote(parts[0]), unquote(parts[1])
+
+    def _cache_detail(self) -> None:
+        try:
+            cache_type, filename = self._cache_path_parts("/api/cache/")
+            self._json(cache_entry_detail(cache_type, filename))
+        except FileNotFoundError:
+            self.send_error(HTTPStatus.NOT_FOUND, "Cache file not found")
+        except Exception as exc:
+            self.send_error(HTTPStatus.BAD_REQUEST, str(exc))
+
+    def _cache_delete(self) -> None:
+        try:
+            cache_type, filename = self._cache_path_parts("/api/cache/delete/")
+            delete_cache_entry(cache_type, filename)
+            self._json({"ok": True})
+        except FileNotFoundError:
+            self.send_error(HTTPStatus.NOT_FOUND, "Cache file not found")
+        except Exception as exc:
+            self.send_error(HTTPStatus.BAD_REQUEST, str(exc))
 
     def _run_start(self) -> None:
         try:

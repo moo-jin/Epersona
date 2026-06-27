@@ -14,6 +14,91 @@ class EvidenceItem(BaseModel):
     relevance: Literal["low", "medium", "high"] = "medium"
 
 
+class Indicator(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(..., min_length=1)
+    value: str = Field(..., min_length=1)
+    interpretation: str = Field(..., min_length=1)
+    source_title: str = Field(default="", min_length=0)
+    source_url: str = Field(default="", min_length=0)
+
+
+class MacroContext(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    scope: str = Field(..., min_length=1)
+    summary: str = Field(..., min_length=1)
+    key_indicators: list[Indicator] = Field(default_factory=list)
+    market_trends: list[str] = Field(default_factory=list)
+    risks: list[str] = Field(default_factory=list)
+    unknowns: list[str] = Field(default_factory=list)
+
+
+class BehaviorFramework(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    scenario_type: str = Field(..., min_length=1)
+    principles: list[str] = Field(default_factory=list)
+    typical_actions: list[str] = Field(default_factory=list)
+    tradeoffs: list[str] = Field(default_factory=list)
+    failure_modes: list[str] = Field(default_factory=list)
+
+
+class CompanyProfile(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    company_name: str = Field(..., min_length=1)
+    business_model: str = Field(..., min_length=1)
+    revenue_drivers: list[str] = Field(default_factory=list)
+    major_products: list[str] = Field(default_factory=list)
+    major_customers: list[str] = Field(default_factory=list)
+    supply_chain_dependencies: list[str] = Field(default_factory=list)
+    financial_signals: list[str] = Field(default_factory=list)
+    strategic_priorities: list[str] = Field(default_factory=list)
+    risks: list[str] = Field(default_factory=list)
+    evidence_summary: list[EvidenceItem] = Field(default_factory=list)
+    unknowns: list[str] = Field(default_factory=list)
+
+
+class EventContext(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    company_name: str = Field(..., min_length=1)
+    event_summary: str = Field(..., min_length=1)
+    affected_segments: list[str] = Field(default_factory=list)
+    pressure_points: list[str] = Field(default_factory=list)
+    likely_constraints: list[str] = Field(default_factory=list)
+    evidence_summary: list[EvidenceItem] = Field(default_factory=list)
+    unknowns: list[str] = Field(default_factory=list)
+
+
+class ContextBundle(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    company_name: str = Field(..., min_length=1)
+    event: str = Field(..., min_length=1)
+    macro_context: MacroContext
+    behavior_framework: BehaviorFramework
+    company_profile: CompanyProfile
+    event_context: EventContext
+
+    @property
+    def evidence_summary(self) -> list[EvidenceItem]:
+        return [
+            *self.company_profile.evidence_summary,
+            *self.event_context.evidence_summary,
+        ]
+
+    @property
+    def unknowns(self) -> list[str]:
+        return [
+            *self.macro_context.unknowns,
+            *self.company_profile.unknowns,
+            *self.event_context.unknowns,
+        ]
+
+
 class PromptBundle(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -23,6 +108,35 @@ class PromptBundle(BaseModel):
     company_specific_persona_prompt: str = Field(..., min_length=1)
     evidence_summary: list[EvidenceItem] = Field(default_factory=list)
     unknowns: list[str] = Field(default_factory=list)
+
+    @classmethod
+    def from_context_bundle(cls, context_bundle: ContextBundle) -> "PromptBundle":
+        return cls(
+            company_name=context_bundle.company_name,
+            global_market_situation_prompt=context_bundle.macro_context.summary,
+            general_company_behavior_prompt="\n".join(
+                [
+                    f"Scenario type: {context_bundle.behavior_framework.scenario_type}",
+                    "Principles:",
+                    *[f"- {item}" for item in context_bundle.behavior_framework.principles],
+                    "Typical actions:",
+                    *[f"- {item}" for item in context_bundle.behavior_framework.typical_actions],
+                    "Tradeoffs:",
+                    *[f"- {item}" for item in context_bundle.behavior_framework.tradeoffs],
+                ]
+            ),
+            company_specific_persona_prompt="\n".join(
+                [
+                    context_bundle.company_profile.business_model,
+                    "Strategic priorities:",
+                    *[f"- {item}" for item in context_bundle.company_profile.strategic_priorities],
+                    "Event pressure points:",
+                    *[f"- {item}" for item in context_bundle.event_context.pressure_points],
+                ]
+            ),
+            evidence_summary=context_bundle.evidence_summary,
+            unknowns=context_bundle.unknowns,
+        )
 
 
 class SimulationRequest(BaseModel):
@@ -88,6 +202,7 @@ class SimulationResponse(BaseModel):
 class SimulationRunResult(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    context_bundle: ContextBundle
     prompt_bundle: PromptBundle
     simulation: SimulationResponse
     markdown_report: str

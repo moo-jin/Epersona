@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from app.core.schemas import EvidenceItem, PressurePoint, PromptBundle, SimulationResponse, StrategicAction
+from app.core.schemas import ContextBundle, EvidenceItem, PressurePoint, SimulationResponse, StrategicAction
 
 
 def _bullet_list(items: list[str]) -> str:
@@ -42,7 +42,8 @@ def _evidence(items: list[EvidenceItem]) -> str:
 
 
 class Formatter:
-    def to_markdown(self, simulation: SimulationResponse, prompt_bundle: PromptBundle) -> str:
+    def to_markdown(self, simulation: SimulationResponse, context_bundle: ContextBundle) -> str:
+        evidence_summary = context_bundle.evidence_summary
         return "\n\n".join(
             [
                 "# Corporate Response Simulation Report",
@@ -58,14 +59,27 @@ class Formatter:
                 f"## 10. Second-Order Effects\n{_bullet_list(simulation.second_order_effects)}",
                 f"## 11. Unknowns\n{_bullet_list(simulation.unknowns)}",
                 f"## 12. Overall Confidence\n{simulation.overall_confidence:.2f}",
-                "## 13. Evidence Summary\n" + _evidence(prompt_bundle.evidence_summary),
-                "## 14. Prompt Bundle Notes\n"
+                "## 13. Evidence Summary\n" + _evidence(evidence_summary),
+                "## 14. Context Bundle Notes\n"
                 + "\n".join(
                     [
-                        f"### Global Market Situation\n{prompt_bundle.global_market_situation_prompt}",
-                        f"### General Corporate Behavior\n{prompt_bundle.general_company_behavior_prompt}",
-                        f"### Company-Specific Persona\n{prompt_bundle.company_specific_persona_prompt}",
-                        f"### Prompt Builder Unknowns\n{_bullet_list(prompt_bundle.unknowns)}",
+                        f"### Macro Context\n{context_bundle.macro_context.summary}",
+                        "### Macro Indicators\n"
+                        + _bullet_list(
+                            [
+                                f"{item.name}: {item.value} - {item.interpretation}"
+                                for item in context_bundle.macro_context.key_indicators
+                            ]
+                        ),
+                        f"### Behavior Framework\nScenario type: {context_bundle.behavior_framework.scenario_type}\n"
+                        + _bullet_list(context_bundle.behavior_framework.principles),
+                        f"### Company Profile\n{context_bundle.company_profile.business_model}",
+                        "### Company Strategic Priorities\n"
+                        + _bullet_list(context_bundle.company_profile.strategic_priorities),
+                        f"### Event Context\n{context_bundle.event_context.event_summary}",
+                        "### Event Pressure Points\n"
+                        + _bullet_list(context_bundle.event_context.pressure_points),
+                        f"### Context Unknowns\n{_bullet_list(context_bundle.unknowns)}",
                     ]
                 ),
             ]

@@ -3,7 +3,7 @@ from __future__ import annotations
 import threading
 from typing import Callable
 
-from app.core.schemas import PromptBundle, SimulationResponse
+from app.core.schemas import ContextBundle, SimulationResponse
 from app.services.openai_client import OpenAIClient
 
 
@@ -15,7 +15,7 @@ class Simulator:
         self,
         company_name: str,
         event: str,
-        prompt_bundle: PromptBundle,
+        context_bundle: ContextBundle,
         mode: str = "fast",
         language: str = "default",
         monitor_callback: Callable[[str], None] | None = None,
@@ -25,7 +25,7 @@ class Simulator:
         return self.openai_client.generate_simulation_response(
             company_name=company_name,
             event=event,
-            prompt_bundle=prompt_bundle,
+            context_bundle=context_bundle,
             mode=mode,
             language=language,
             monitor_callback=monitor_callback,
