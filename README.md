@@ -27,6 +27,7 @@
   - Interactions
   - Rounds
   - Scenarios
+  - Quality
   - Context
   - JSON
   - Evidence
@@ -150,7 +151,7 @@ http://127.0.0.1:8765
 
 Web UI도 데스크톱 GUI와 같은 `AppController` 파이프라인을 사용합니다. 실행하면 Monitor에 `thread`, `worker`, `macro`, `behavior`, `company`, `event`, `API`, `simulator`, `comparison` 단계가 실시간으로 표시됩니다.
 
-Web UI에서는 기업 프리셋을 여러 개 선택할 수 있습니다. 두 개 이상 선택한 상태로 실행하면 각 기업의 단독 대응을 먼저 생성한 뒤 `Comparison` 탭에 기업 간 상대적 포지션, 장점, 취약점, 예상 첫 행동, 협상력, 공통 병목을 비교합니다. 이후 `Interactions` 탭에는 기업/공급사/고객/병목 관계 그래프, `Rounds` 탭에는 라운드별 시장 상호작용, `Scenarios` 탭에는 base/upside/downside/shock 시나리오 분기가 표시됩니다.
+Web UI에서는 기업 프리셋을 여러 개 선택할 수 있습니다. 두 개 이상 선택한 상태로 실행하면 각 기업의 단독 대응을 먼저 생성한 뒤 `Comparison` 탭에 기업 간 상대적 포지션, 장점, 취약점, 예상 첫 행동, 협상력, 공통 병목을 비교합니다. 이후 `Interactions` 탭에는 기업/공급사/고객/병목 관계 그래프, `Rounds` 탭에는 라운드별 시장 상호작용, `Scenarios` 탭에는 base/upside/downside/shock 시나리오 분기가 표시됩니다. `Quality` 탭은 evidence 수, relevance, missing URL, unknowns, 중복 출처를 바탕으로 로컬 데이터 품질 점수를 보여줍니다.
 
 ## 6. exe 빌드
 

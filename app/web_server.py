@@ -93,12 +93,14 @@ class RunState:
                         "round_simulation_markdown": result.round_simulation_markdown,
                         "scenario_branches": model_to_dict(result.scenario_branches) if result.scenario_branches else None,
                         "scenario_branches_markdown": result.scenario_branches_markdown,
+                        "evidence_quality": model_to_dict(result.evidence_quality),
                         "company_results": [
                             {
                                 "context_bundle": model_to_dict(company_result.context_bundle),
                                 "prompt_bundle": model_to_dict(company_result.prompt_bundle),
                                 "simulation": model_to_dict(company_result.simulation),
                                 "markdown_report": company_result.markdown_report,
+                                "evidence_quality": model_to_dict(company_result.evidence_quality),
                                 "cache_hit": company_result.cache_hit,
                             }
                             for company_result in result.company_results
@@ -131,6 +133,7 @@ class RunState:
                     "prompt_bundle": model_to_dict(result.prompt_bundle),
                     "simulation": model_to_dict(result.simulation),
                     "markdown_report": result.markdown_report,
+                    "evidence_quality": model_to_dict(result.evidence_quality),
                     "cache_hit": result.cache_hit,
                 },
             )

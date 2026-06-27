@@ -361,6 +361,21 @@ class ScenarioBranches(BaseModel):
     confidence: float = Field(..., ge=0.0, le=1.0)
 
 
+class EvidenceQualityReport(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    source_count: int = Field(..., ge=0)
+    high_relevance_count: int = Field(..., ge=0)
+    medium_relevance_count: int = Field(..., ge=0)
+    low_relevance_count: int = Field(..., ge=0)
+    missing_url_count: int = Field(..., ge=0)
+    unknown_count: int = Field(..., ge=0)
+    duplicate_source_count: int = Field(..., ge=0)
+    quality_score: float = Field(..., ge=0.0, le=1.0)
+    warnings: list[str] = Field(default_factory=list)
+    recommendations: list[str] = Field(default_factory=list)
+
+
 class SimulationRunResult(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -368,6 +383,7 @@ class SimulationRunResult(BaseModel):
     prompt_bundle: PromptBundle
     simulation: SimulationResponse
     markdown_report: str
+    evidence_quality: EvidenceQualityReport
     cache_hit: bool = False
 
 
@@ -383,4 +399,5 @@ class MultiCompanyRunResult(BaseModel):
     round_simulation_markdown: str = ""
     scenario_branches: ScenarioBranches | None = None
     scenario_branches_markdown: str = ""
+    evidence_quality: EvidenceQualityReport
     cache_hit: bool = False

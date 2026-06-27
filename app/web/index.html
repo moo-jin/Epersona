@@ -328,6 +328,7 @@
         <button class="tab" data-tab="interactions">Interactions</button>
         <button class="tab" data-tab="rounds">Rounds</button>
         <button class="tab" data-tab="scenarios">Scenarios</button>
+        <button class="tab" data-tab="quality">Quality</button>
         <button class="tab" data-tab="prompt">Context</button>
         <button class="tab" data-tab="json">JSON</button>
         <button class="tab" data-tab="evidence">Evidence</button>
@@ -339,6 +340,7 @@
       <pre id="interactions" class="output">The interaction graph will appear here.</pre>
       <pre id="rounds" class="output">The round-based market simulation will appear here.</pre>
       <pre id="scenarios" class="output">Scenario branches will appear here.</pre>
+      <pre id="quality" class="output">Data quality diagnostics will appear here.</pre>
       <pre id="prompt" class="output">The context bundle will appear here.</pre>
       <pre id="json" class="output">The full JSON result will appear here.</pre>
       <pre id="evidence" class="output">Evidence summary will appear here.</pre>
@@ -495,6 +497,7 @@
           setText("interactions", data.interaction_graph_markdown || JSON.stringify(data.interaction_graph, null, 2));
           setText("rounds", data.round_simulation_markdown || JSON.stringify(data.round_simulation, null, 2));
           setText("scenarios", data.scenario_branches_markdown || JSON.stringify(data.scenario_branches, null, 2));
+          setText("quality", renderQuality(data.evidence_quality, data.company_results || []));
           setText("prompt", JSON.stringify((data.company_results || []).map((item) => item.context_bundle), null, 2));
           setText("json", JSON.stringify(data, null, 2));
           const evidenceItems = [];
@@ -517,6 +520,7 @@
         setText("interactions", "Select two or more companies to generate an interaction graph.");
         setText("rounds", "Select two or more companies to generate a round-based market simulation.");
         setText("scenarios", "Select two or more companies to generate scenario branches.");
+        setText("quality", renderQuality(data.evidence_quality, []));
         setText("prompt", JSON.stringify(data.context_bundle || data.prompt_bundle, null, 2));
         setText("json", JSON.stringify(data, null, 2));
         const evidenceItems = data.context_bundle
@@ -587,6 +591,7 @@
       setText("interactions", "The interaction graph will appear here.");
       setText("rounds", "The round-based market simulation will appear here.");
       setText("scenarios", "Scenario branches will appear here.");
+      setText("quality", "Data quality diagnostics will appear here.");
       setText("prompt", "The context bundle will appear here.");
       setText("json", "The full JSON result will appear here.");
       setText("evidence", "Evidence summary will appear here.");
@@ -656,6 +661,37 @@
       } catch (error) {
         append("monitor", `\n[monitor] Stop request failed: ${error}\n`);
       }
+    }
+
+    function renderQuality(report, companyResults) {
+      if (!report) return "No data quality report returned.";
+      const lines = [
+        "Data Quality",
+        "",
+        `Quality score: ${Number(report.quality_score || 0).toFixed(2)}`,
+        `Sources: ${report.source_count}`,
+        `High relevance: ${report.high_relevance_count}`,
+        `Medium relevance: ${report.medium_relevance_count}`,
+        `Low relevance: ${report.low_relevance_count}`,
+        `Missing URLs: ${report.missing_url_count}`,
+        `Duplicate source URLs: ${report.duplicate_source_count}`,
+        `Unknowns: ${report.unknown_count}`,
+        "",
+        "Warnings:",
+        ...((report.warnings || []).map((item) => `- ${item}`)),
+        "",
+        "Recommendations:",
+        ...((report.recommendations || []).map((item) => `- ${item}`)),
+      ];
+      if (companyResults.length) {
+        lines.push("", "Company quality:");
+        for (const item of companyResults) {
+          const quality = item.evidence_quality || {};
+          const name = ((item.simulation || {}).company) || "Unknown company";
+          lines.push(`- ${name}: ${Number(quality.quality_score || 0).toFixed(2)} (${quality.source_count || 0} sources, ${quality.unknown_count || 0} unknowns)`);
+        }
+      }
+      return lines.join("\n");
     }
 
     function formatCacheDate(value) {

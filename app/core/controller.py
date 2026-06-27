@@ -8,6 +8,7 @@ from typing import Callable
 from dotenv import load_dotenv
 
 from app.core.comparator import ComparisonSynthesizer
+from app.core.evidence_quality import combine_quality_reports, evaluate_context_bundle_quality
 from app.core.formatter import Formatter
 from app.core.prompt_builder import PromptBuilder
 from app.core.schemas import (
@@ -258,6 +259,7 @@ class AppController:
             prompt_bundle=prompt_bundle,
             simulation=simulation,
             markdown_report=markdown_report,
+            evidence_quality=evaluate_context_bundle_quality(context_bundle),
             cache_hit=cache_hit,
         )
 
@@ -459,6 +461,7 @@ class AppController:
             round_simulation_markdown=self.formatter.round_simulation_to_markdown(round_simulation),
             scenario_branches=scenario_branches,
             scenario_branches_markdown=self.formatter.scenario_branches_to_markdown(scenario_branches),
+            evidence_quality=combine_quality_reports([result.evidence_quality for result in company_results]),
             cache_hit=cache_hit,
         )
 
@@ -503,6 +506,7 @@ class AppController:
                 "context_bundle": model_to_dict(result.context_bundle),
                 "prompt_bundle": model_to_dict(result.prompt_bundle),
                 "simulation": model_to_dict(result.simulation),
+                "evidence_quality": model_to_dict(result.evidence_quality),
                 "cache_hit": result.cache_hit,
             },
         )

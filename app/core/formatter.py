@@ -3,6 +3,7 @@ from __future__ import annotations
 from app.core.schemas import (
     ContextBundle,
     EvidenceItem,
+    EvidenceQualityReport,
     InteractionGraph,
     MultiCompanyComparison,
     PressurePoint,
@@ -217,5 +218,27 @@ class Formatter:
                 "## Key Signposts\n" + _bullet_list(branches.key_signposts),
                 "## Unknowns\n" + _bullet_list(branches.unknowns),
                 f"## Confidence\n{branches.confidence:.2f}",
+            ]
+        )
+
+    def evidence_quality_to_markdown(self, report: EvidenceQualityReport) -> str:
+        return "\n\n".join(
+            [
+                "# Data Quality",
+                f"## Quality Score\n{report.quality_score:.2f}",
+                "## Evidence Counts\n"
+                + "\n".join(
+                    [
+                        f"- Sources: {report.source_count}",
+                        f"- High relevance: {report.high_relevance_count}",
+                        f"- Medium relevance: {report.medium_relevance_count}",
+                        f"- Low relevance: {report.low_relevance_count}",
+                        f"- Missing URLs: {report.missing_url_count}",
+                        f"- Duplicate source URLs: {report.duplicate_source_count}",
+                        f"- Unknowns: {report.unknown_count}",
+                    ]
+                ),
+                "## Warnings\n" + _bullet_list(report.warnings),
+                "## Recommendations\n" + _bullet_list(report.recommendations),
             ]
         )

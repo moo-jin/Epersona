@@ -519,6 +519,7 @@ class MainWindow(QMainWindow):
                     "context_bundle": model_to_dict(result.context_bundle),
                     "prompt_bundle": model_to_dict(result.prompt_bundle),
                     "simulation": model_to_dict(result.simulation),
+                    "evidence_quality": model_to_dict(result.evidence_quality),
                     "cache_hit": result.cache_hit,
                 },
                 ensure_ascii=False,
