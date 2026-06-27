@@ -14,6 +14,7 @@ from urllib.parse import unquote
 from app.core.controller import AppController
 from app.utils.errors import SimulationCancelledError
 from app.utils.file_utils import cache_entry_detail, delete_cache_entry, list_cache_entries, model_to_dict
+from app.utils.history import append_run_history, clear_run_history, list_run_history
 
 
 HOST = "127.0.0.1"
@@ -108,6 +109,16 @@ class RunState:
                         "cache_hit": result.cache_hit,
                     },
                 )
+                append_run_history(
+                    {
+                        "result_type": "multi_company_comparison",
+                        "companies": [item.simulation.company for item in result.company_results],
+                        "event": self.payload["event"],
+                        "summary": result.comparison.event_summary,
+                        "quality_score": result.evidence_quality.quality_score,
+                        "cache_hit": result.cache_hit,
+                    }
+                )
                 self.emit("done", "Complete")
                 return
 
@@ -136,6 +147,16 @@ class RunState:
                     "evidence_quality": model_to_dict(result.evidence_quality),
                     "cache_hit": result.cache_hit,
                 },
+            )
+            append_run_history(
+                {
+                    "result_type": "single_company",
+                    "companies": [result.simulation.company],
+                    "event": self.payload["event"],
+                    "summary": result.simulation.event_summary,
+                    "quality_score": result.evidence_quality.quality_score,
+                    "cache_hit": result.cache_hit,
+                }
             )
             self.emit("done", "Complete")
         except SimulationCancelledError as exc:
@@ -171,6 +192,10 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"entries": list_cache_entries()})
             return
 
+        if self.path == "/api/history":
+            self._json({"entries": list_run_history()})
+            return
+
         if self.path.startswith("/api/cache/"):
             self._cache_detail()
             return
@@ -201,6 +226,11 @@ class Handler(BaseHTTPRequestHandler):
 
         if self.path.startswith("/api/cache/delete/"):
             self._cache_delete()
+            return
+
+        if self.path == "/api/history/clear":
+            clear_run_history()
+            self._json({"ok": True})
             return
 
         self.send_error(HTTPStatus.NOT_FOUND)

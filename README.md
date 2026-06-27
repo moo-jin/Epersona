@@ -33,6 +33,7 @@
   - Evidence
   - Monitor
   - Cache
+  - History
 - Markdown, Context, JSON 저장
 - 로컬 캐시 사용 및 캐시 우회 실행
 - Windows GUI 앱과 브라우저용 Web UI 지원
@@ -151,7 +152,7 @@ http://127.0.0.1:8765
 
 Web UI도 데스크톱 GUI와 같은 `AppController` 파이프라인을 사용합니다. 실행하면 Monitor에 `thread`, `worker`, `macro`, `behavior`, `company`, `event`, `API`, `simulator`, `comparison` 단계가 실시간으로 표시됩니다.
 
-Web UI에서는 기업 프리셋을 여러 개 선택할 수 있습니다. 두 개 이상 선택한 상태로 실행하면 각 기업의 단독 대응을 먼저 생성한 뒤 `Comparison` 탭에 기업 간 상대적 포지션, 장점, 취약점, 예상 첫 행동, 협상력, 공통 병목을 비교합니다. 이후 `Interactions` 탭에는 기업/공급사/고객/병목 관계 그래프, `Rounds` 탭에는 라운드별 시장 상호작용, `Scenarios` 탭에는 base/upside/downside/shock 시나리오 분기가 표시됩니다. `Quality` 탭은 evidence 수, relevance, missing URL, unknowns, 중복 출처를 바탕으로 로컬 데이터 품질 점수를 보여줍니다.
+Web UI에서는 기업 프리셋을 여러 개 선택할 수 있습니다. 두 개 이상 선택한 상태로 실행하면 각 기업의 단독 대응을 먼저 생성한 뒤 `Comparison` 탭에 기업 간 상대적 포지션, 장점, 취약점, 예상 첫 행동, 협상력, 공통 병목을 비교합니다. 이후 `Interactions` 탭에는 기업/공급사/고객/병목 관계 그래프, `Rounds` 탭에는 라운드별 시장 상호작용, `Scenarios` 탭에는 base/upside/downside/shock 시나리오 분기가 표시됩니다. `Quality` 탭은 evidence 수, relevance, missing URL, unknowns, 중복 출처를 바탕으로 로컬 데이터 품질 점수를 보여줍니다. `History` 탭은 로컬 실행 기록의 생성 시각, 기업, 이벤트, 결과 종류, 품질 점수, 캐시 hit 여부를 보여줍니다.
 
 ## 6. exe 빌드
 
@@ -212,7 +213,7 @@ cache\scenario_branches
 outputs
 ```
 
-캐시 JSON, 저장 결과, 빌드 파일은 GitHub에 올리지 않습니다. 같은 입력을 다시 분석할 때 캐시가 사용될 수 있으며, 새 API 호출을 강제로 하고 싶으면 GUI에서 `Bypass cache and analyze again`을 선택합니다.
+캐시 JSON, 저장 결과, 로컬 실행 기록, 빌드 파일은 GitHub에 올리지 않습니다. 같은 입력을 다시 분석할 때 캐시가 사용될 수 있으며, 새 API 호출을 강제로 하고 싶으면 GUI에서 `Bypass cache and analyze again`을 선택합니다.
 
 Web UI의 `Cache` 탭에서는 현재 저장된 캐시 목록, 생성 시각, 만료 시각, TTL, fresh/expired 상태를 확인할 수 있습니다. `View`로 캐시 JSON을 확인하고, `Delete`로 특정 캐시 파일만 삭제할 수 있습니다.
 

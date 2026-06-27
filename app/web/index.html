@@ -234,6 +234,13 @@
       height: 220px;
       margin-top: 12px;
     }
+    .history-panel {
+      height: 340px;
+      overflow: auto;
+      border: 1px solid var(--line);
+      background: var(--panel);
+      padding: 12px;
+    }
     .output {
       display: none;
     }
@@ -333,6 +340,7 @@
         <button class="tab" data-tab="json">JSON</button>
         <button class="tab" data-tab="evidence">Evidence</button>
         <button class="tab" data-tab="cache">Cache</button>
+        <button class="tab" data-tab="history">History</button>
       </div>
       <pre id="monitor" class="output active">Ready.</pre>
       <pre id="report" class="output">The Markdown report will appear here.</pre>
@@ -365,6 +373,14 @@
         <div id="cacheList"></div>
         <pre id="cacheDetail" class="cache-detail">Select View on a cache row to inspect the JSON payload.</pre>
       </div>
+      <div id="history" class="output history-panel">
+        <div class="cache-toolbar">
+          <button id="refreshHistoryBtn" type="button">Refresh History</button>
+          <button id="clearHistoryBtn" type="button" class="danger">Clear History</button>
+          <span class="hint" id="historyStatus">Run history has not been loaded.</span>
+        </div>
+        <div id="historyList"></div>
+      </div>
     </fieldset>
   </main>
 
@@ -378,6 +394,7 @@
     let lastStatus = "Ready";
     let cacheEntries = [];
     let renderedCacheEntries = [];
+    let historyEntries = [];
     const API_BASE = window.location.protocol === "file:" ? "http://127.0.0.1:8765" : "";
 
     const $ = (id) => document.getElementById(id);
@@ -420,6 +437,7 @@
       document.querySelectorAll(".tab").forEach((tab) => tab.classList.toggle("active", tab.dataset.tab === name));
       document.querySelectorAll(".output").forEach((out) => out.classList.toggle("active", out.id === name));
       if (name === "cache") loadCacheEntries();
+      if (name === "history") loadHistoryEntries();
     }
 
     function renderPresets() {
@@ -810,12 +828,71 @@
       }
     }
 
+    function renderHistoryEntries() {
+      $("historyStatus").textContent = `${historyEntries.length} runs shown`;
+      if (!historyEntries.length) {
+        $("historyList").innerHTML = "<div class=\"hint\">No run history found.</div>";
+        return;
+      }
+      const rows = historyEntries.map((entry) => `
+        <tr>
+          <td>${escapeHtml(formatCacheDate(entry.created_at))}</td>
+          <td>${escapeHtml((entry.companies || []).join(", "))}</td>
+          <td><strong>${escapeHtml(entry.result_type || "-")}</strong><div class="hint">${escapeHtml(entry.summary || "")}</div></td>
+          <td>${escapeHtml(entry.event || "")}</td>
+          <td>${Number(entry.quality_score || 0).toFixed(2)}</td>
+          <td>${entry.cache_hit ? "yes" : "no"}</td>
+        </tr>
+      `).join("");
+      $("historyList").innerHTML = `
+        <table class="cache-table">
+          <thead>
+            <tr>
+              <th>Created</th>
+              <th>Companies</th>
+              <th>Result</th>
+              <th>Event</th>
+              <th>Quality</th>
+              <th>Cache Hit</th>
+            </tr>
+          </thead>
+          <tbody>${rows}</tbody>
+        </table>
+      `;
+    }
+
+    async function loadHistoryEntries() {
+      try {
+        const res = await fetch(`${API_BASE}/api/history`);
+        if (!res.ok) throw new Error(await res.text());
+        const data = await res.json();
+        historyEntries = data.entries || [];
+        renderHistoryEntries();
+      } catch (error) {
+        $("historyStatus").textContent = `Failed to load history: ${error}`;
+      }
+    }
+
+    async function clearHistoryEntries() {
+      if (!confirm("Clear local run history?")) return;
+      try {
+        const res = await fetch(`${API_BASE}/api/history/clear`, {method: "POST"});
+        if (!res.ok) throw new Error(await res.text());
+        historyEntries = [];
+        renderHistoryEntries();
+      } catch (error) {
+        $("historyStatus").textContent = `Failed to clear history: ${error}`;
+      }
+    }
+
     renderPresets();
     document.querySelectorAll(".tab").forEach((tab) => tab.onclick = () => selectTab(tab.dataset.tab));
     $("runBtn").onclick = run;
     $("stopBtn").onclick = stop;
     $("refreshCacheBtn").onclick = loadCacheEntries;
     $("cacheTypeFilter").onchange = renderCacheEntries;
+    $("refreshHistoryBtn").onclick = loadHistoryEntries;
+    $("clearHistoryBtn").onclick = clearHistoryEntries;
   </script>
 </body>
 </html>
