@@ -75,8 +75,8 @@ Python 3.12 기준으로 개발했습니다. 3.11 이상이면 대부분 동작�
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-python -m pip install --upgrade pip
-pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m pip install --upgrade pip
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
 PowerShell에서 가상환경 실행이 막히면 아래 명령을 한 번 실행한 뒤 다시 activate 합니다.
@@ -117,7 +117,7 @@ OPENAI_TIMEOUT_SECONDS=120
 ## 4. 데스크톱 GUI 실행
 
 ```powershell
-python -m app.main
+.\.venv\Scripts\python.exe -m app.main
 ```
 
 실행 후 사용 순서:
@@ -135,7 +135,7 @@ python -m app.main
 로컬 서버 방식입니다. API 키는 브라우저 JavaScript에 노출되지 않고 Python 서버의 `.env`에서만 읽습니다.
 
 ```powershell
-python -m app.web_server
+.\.venv\Scripts\python.exe -m app.web_server
 ```
 
 또는:
@@ -151,6 +151,8 @@ http://127.0.0.1:8765
 ```
 
 Web UI도 데스크톱 GUI와 같은 `AppController` 파이프라인을 사용합니다. 실행하면 Monitor에 `thread`, `worker`, `macro`, `behavior`, `company`, `event`, `API`, `simulator`, `comparison` 단계가 실시간으로 표시됩니다.
+
+입력 영역의 `Runtime` 줄에서 현재 서버가 사용하는 Python, `openai` 패키지 설치 여부, API 키 설정 여부를 확인할 수 있습니다. conda `base`와 `.venv`가 동시에 표시되는 환경에서는 `python` 명령이 다른 Python을 가리킬 수 있으므로 위처럼 `.\.venv\Scripts\python.exe`를 직접 실행하는 방식을 권장합니다.
 
 Web UI에서는 기업 프리셋을 여러 개 선택할 수 있습니다. 두 개 이상 선택한 상태로 실행하면 각 기업의 단독 대응을 먼저 생성한 뒤 `Comparison` 탭에 기업 간 상대적 포지션, 장점, 취약점, 예상 첫 행동, 협상력, 공통 병목을 비교합니다. 이후 `Interactions` 탭에는 기업/공급사/고객/병목 관계 그래프, `Rounds` 탭에는 라운드별 시장 상호작용, `Scenarios` 탭에는 base/upside/downside/shock 시나리오 분기가 표시됩니다. `Quality` 탭은 evidence 수, relevance, missing URL, unknowns, 중복 출처를 바탕으로 로컬 데이터 품질 점수를 보여줍니다. `History` 탭은 로컬 실행 기록의 생성 시각, 기업, 이벤트, 결과 종류, 품질 점수, 캐시 hit 여부를 보여줍니다.
 
@@ -274,7 +276,7 @@ git push
 - 서버가 켜져 있는지 확인합니다.
 
 ```powershell
-python -m app.web_server
+.\.venv\Scripts\python.exe -m app.web_server
 ```
 
 - 브라우저에서 새로고침합니다.

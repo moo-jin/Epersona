@@ -315,6 +315,9 @@
           <label><input id="webSearch" type="checkbox" checked> Use web search</label>
           <label><input id="stream" type="checkbox" checked> Stream API output</label>
         </div>
+
+        <div><label>Runtime</label></div>
+        <div class="hint" id="runtimeStatus">Checking Python runtime...</div>
       </div>
     </fieldset>
 
@@ -873,6 +876,20 @@
       }
     }
 
+    async function loadRuntimeDiagnostics() {
+      try {
+        const res = await fetch(`${API_BASE}/api/diagnostics`);
+        if (!res.ok) throw new Error(await res.text());
+        const data = await res.json();
+        const env = data.venv_active ? "venv" : "base";
+        const openai = data.openai_installed ? `openai ${data.openai_version}` : "openai missing";
+        const key = data.openai_api_key_configured ? "API key set" : "API key missing";
+        $("runtimeStatus").textContent = `${env} | ${openai} | ${key} | ${data.python_executable}`;
+      } catch (error) {
+        $("runtimeStatus").textContent = `Runtime check failed: ${error}`;
+      }
+    }
+
     async function clearHistoryEntries() {
       if (!confirm("Clear local run history?")) return;
       try {
@@ -886,6 +903,7 @@
     }
 
     renderPresets();
+    loadRuntimeDiagnostics();
     document.querySelectorAll(".tab").forEach((tab) => tab.onclick = () => selectTab(tab.dataset.tab));
     $("runBtn").onclick = run;
     $("stopBtn").onclick = stop;

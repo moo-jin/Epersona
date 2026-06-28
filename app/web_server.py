@@ -15,6 +15,7 @@ from app.core.controller import AppController
 from app.utils.errors import SimulationCancelledError
 from app.utils.file_utils import cache_entry_detail, delete_cache_entry, list_cache_entries, model_to_dict
 from app.utils.history import append_run_history, clear_run_history, list_run_history
+from app.utils.runtime_diagnostics import collect_runtime_diagnostics
 
 
 HOST = "127.0.0.1"
@@ -194,6 +195,10 @@ class Handler(BaseHTTPRequestHandler):
 
         if self.path == "/api/history":
             self._json({"entries": list_run_history()})
+            return
+
+        if self.path == "/api/diagnostics":
+            self._json(collect_runtime_diagnostics())
             return
 
         if self.path.startswith("/api/cache/"):
