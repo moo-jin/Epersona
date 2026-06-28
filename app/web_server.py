@@ -325,21 +325,24 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def _stream_state_events(self, state: RunState, cleanup: bool) -> None:
-        while True:
-            try:
-                event, data = state.events.get(timeout=20)
-            except queue.Empty:
-                if not self._write_sse("monitor", "[heartbeat]\n"):
-                    break
-                continue
+        try:
+            while True:
+                try:
+                    event, data = state.events.get(timeout=20)
+                except queue.Empty:
+                    if not self._write_sse("monitor", "[heartbeat]\n"):
+                        break
+                    continue
 
-            if not self._write_sse(event, data):
-                break
-            if event == "done":
-                time.sleep(0.1)
-                if cleanup:
-                    runs.pop(state.id, None)
-                break
+                if not self._write_sse(event, data):
+                    break
+                if event == "done":
+                    time.sleep(0.1)
+                    if cleanup:
+                        runs.pop(state.id, None)
+                    break
+        finally:
+            self.close_connection = True
 
     def _write_sse(self, event: str, data: Any) -> bool:
         payload = f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"

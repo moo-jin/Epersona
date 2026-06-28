@@ -24,6 +24,7 @@ from app.core.schemas import (
     SimulationResponse,
 )
 from app.utils.errors import MissingApiKeyError, OpenAIServiceError, SimulationCancelledError
+from app.utils.schema_normalizer import normalize_schema_keys
 
 
 MACRO_CONTEXT_SYSTEM_INSTRUCTION = """
@@ -630,7 +631,7 @@ class OpenAIClient:
                     self._emit(monitor_callback, "[API raw output]\n")
                     self._emit(monitor_callback, raw_text)
                     self._emit(monitor_callback, "\n[/API raw output]\n")
-                payload = self._parse_json(raw_text)
+                payload = normalize_schema_keys(self._parse_json(raw_text))
                 validated = schema_model.model_validate(payload)
                 self._emit(monitor_callback, f"[API] {schema_name} schema validation passed.\n")
                 if completion_label:

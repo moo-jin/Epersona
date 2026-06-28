@@ -10,6 +10,8 @@ from typing import Any, TypeVar
 
 from pydantic import BaseModel
 
+from app.utils.schema_normalizer import normalize_schema_keys
+
 
 def _project_root() -> Path:
     if getattr(sys, "frozen", False):
@@ -81,7 +83,7 @@ def model_to_dict(model: BaseModel) -> dict[str, Any]:
 
 
 def parse_model(model_type: type[T], data: Any) -> T:
-    return model_type.model_validate(data)
+    return model_type.model_validate(normalize_schema_keys(data))
 
 
 def write_cache(path: Path, payload: BaseModel | dict[str, Any]) -> None:
