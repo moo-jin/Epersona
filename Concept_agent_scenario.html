@@ -66,8 +66,8 @@
             </button>
         </div>
 
-        <!-- Sidebar Content Area -->
-        <div class="flex-1 overflow-y-auto p-5 flex flex-col gap-5" id="sidebar-content">
+        <!-- Sidebar Top Panel (Resizable Controls & Profiles) -->
+        <div id="sidebar-top-panel" class="overflow-y-auto p-5 flex flex-col gap-5 shrink-0" style="height: 380px; min-height: 150px; max-height: 600px;">
             
             <!-- Dialogue Speed Controls -->
             <div class="flex flex-col gap-2 p-3.5 bg-zinc-900/40 border border-zinc-800/60 rounded-xl">
@@ -108,6 +108,24 @@
                 </div>
             </div>
 
+            <!-- User Product Launch Predictor Demo -->
+            <div class="flex flex-col gap-2.5 border-t border-zinc-900 pt-4">
+                <div class="flex items-center gap-1.5">
+                    <span class="text-[11px] font-bold text-zinc-500 uppercase tracking-wider technical-font">🚀 Launch Roadmaps (Interactive Demo)</span>
+                    <span class="text-[9px] px-1.5 py-0.5 bg-amber-950/40 text-amber-300 border border-amber-800/40 rounded font-mono font-bold animate-pulse">DEMO</span>
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                    <button onclick="launchUserDemo('edge_npu')" class="p-3 bg-zinc-900/50 hover:bg-amber-950/20 border border-zinc-800 hover:border-amber-700/50 rounded-xl transition-all flex flex-col items-center justify-center text-center gap-1">
+                        <span class="font-bold text-[10px] text-white">📱 Edge AI NPU</span>
+                        <span class="text-[9px] text-zinc-500 font-mono">Silicon Venture</span>
+                    </button>
+                    <button onclick="launchUserDemo('cooling_rack')" class="p-3 bg-zinc-900/50 hover:bg-amber-950/20 border border-zinc-800 hover:border-amber-700/50 rounded-xl transition-all flex flex-col items-center justify-center text-center gap-1">
+                        <span class="font-bold text-[10px] text-white">❄️ Liquid CDU Rack</span>
+                        <span class="text-[9px] text-zinc-500 font-mono">Infrastructure</span>
+                    </button>
+                </div>
+            </div>
+
             <!-- Custom User Prompt Input -->
             <div class="flex flex-col gap-2 border-t border-zinc-900 pt-4">
                 <span class="text-[11px] font-bold text-zinc-500 uppercase tracking-wider technical-font">2. Trigger Custom Debate Topic</span>
@@ -116,16 +134,21 @@
                     <button onclick="triggerCustomDebate()" class="px-4 py-2 bg-purple-900 hover:bg-purple-800 text-purple-100 border border-purple-700/60 rounded-xl text-xs font-semibold transition-all">Debate</button>
                 </div>
             </div>
+        </div>
 
-            <!-- Live Dialogue Output Console (Terminal Style) -->
-            <div class="flex-1 flex flex-col gap-2 border-t border-zinc-900 pt-4 overflow-hidden">
-                <div class="flex justify-between items-center">
-                    <span class="text-[11px] font-bold text-zinc-500 uppercase tracking-wider technical-font">3. Cognitive Communications Log</span>
-                    <span class="w-2 h-2 rounded-full bg-emerald-500 animate-ping"></span>
-                </div>
-                <div id="dialogue-log" class="flex-1 bg-black/60 border border-zinc-900 rounded-xl p-3 overflow-y-auto flex flex-col gap-2.5 font-mono text-[11px] leading-relaxed select-text">
-                    <div class="text-zinc-500">// Terminal initialized. Select a scenario or input a custom topic to begin simulation...</div>
-                </div>
+        <!-- Horizontal Resizer Drag Handle -->
+        <div id="sidebar-resizer" class="h-2 bg-zinc-900 border-t border-b border-zinc-800/80 hover:bg-purple-600 active:bg-purple-500 cursor-ns-resize transition-all flex items-center justify-center gap-0.5 select-none shrink-0">
+            <span class="w-8 h-[1.5px] bg-zinc-700 rounded"></span>
+        </div>
+
+        <!-- Sidebar Bottom Panel (Static Chat Log) -->
+        <div id="sidebar-bottom-panel" class="flex-1 overflow-hidden flex flex-col p-5 min-h-[150px]">
+            <div class="flex justify-between items-center mb-2 shrink-0">
+                <span class="text-[11px] font-bold text-zinc-500 uppercase tracking-wider technical-font">3. Cognitive Communications Log</span>
+                <span class="w-2 h-2 rounded-full bg-emerald-500 animate-ping"></span>
+            </div>
+            <div id="dialogue-log" class="flex-1 bg-black/60 border border-zinc-900 rounded-xl p-3 overflow-y-auto flex flex-col gap-2.5 font-mono text-[11px] leading-relaxed select-text">
+                <div class="text-zinc-500">// Terminal initialized. Select a scenario or input a custom topic to begin simulation...</div>
             </div>
         </div>
 
@@ -362,6 +385,8 @@
         let activeSpeakerIds = []; // Allow multiple active speakers
         let delaySpeed = 3.5;      // Conversational step delay in seconds
         let currentScenarioBottlenecks = []; // Track bottleneck companies for highlighting
+        let activeUserProduct = null;
+        let userRoadmapEdges = [];
 
         // UI Listeners for Speed Controls
         const speedSlider = document.getElementById("speed-slider");
@@ -593,6 +618,12 @@
                 }
             }
 
+            if (!clickedNode && activeUserProduct) {
+                if (Math.hypot(world.x - activeUserProduct.x, world.y - activeUserProduct.y) < activeUserProduct.radius) {
+                    clickedNode = activeUserProduct;
+                }
+            }
+
             if (clickedNode) {
                 focusOnNode(clickedNode);
             } else {
@@ -608,7 +639,7 @@
             document.getElementById("sidebar-title").textContent = node.name;
             document.getElementById("reset-btn").classList.remove("hidden");
 
-            const content = document.getElementById("sidebar-content");
+            const content = document.getElementById("sidebar-top-panel");
             content.innerHTML = `
                 <div class="p-4 bg-zinc-900 border border-zinc-800 rounded-xl flex flex-col gap-2">
                     <div class="flex items-center justify-between">
@@ -644,7 +675,7 @@
             document.getElementById("sidebar-title").textContent = "AI Value Chain Overview";
             document.getElementById("reset-btn").classList.add("hidden");
 
-            const content = document.getElementById("sidebar-content");
+            const content = document.getElementById("sidebar-top-panel");
             content.innerHTML = `
                 <!-- Dialogue Speed Controls -->
                 <div class="flex flex-col gap-2 p-3.5 bg-zinc-900/40 border border-zinc-800/60 rounded-xl">
@@ -681,6 +712,24 @@
                                 <span class="text-[9px] px-1.5 py-0.5 bg-purple-900/40 text-purple-300 border border-purple-800/40 rounded font-mono">SCENARIO 03</span>
                             </div>
                             <p class="text-[11px] text-zinc-400">Google & Microsoft pitch custom ASICs; NVIDIA brags; AMD fights back; ARM profits.</p>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- User Product Launch Predictor Demo -->
+                <div class="flex flex-col gap-2.5 border-t border-zinc-900 pt-4">
+                    <div class="flex items-center gap-1.5">
+                        <span class="text-[11px] font-bold text-zinc-500 uppercase tracking-wider technical-font">🚀 Launch Roadmaps (Interactive Demo)</span>
+                        <span class="text-[9px] px-1.5 py-0.5 bg-amber-950/40 text-amber-300 border border-amber-800/40 rounded font-mono font-bold animate-pulse">DEMO</span>
+                    </div>
+                    <div class="grid grid-cols-2 gap-2">
+                        <button onclick="launchUserDemo('edge_npu')" class="p-3 bg-zinc-900/50 hover:bg-amber-950/20 border border-zinc-800 hover:border-amber-700/50 rounded-xl transition-all flex flex-col items-center justify-center text-center gap-1">
+                            <span class="font-bold text-[10px] text-white">📱 Edge AI NPU</span>
+                            <span class="text-[9px] text-zinc-500 font-mono">Silicon Venture</span>
+                        </button>
+                        <button onclick="launchUserDemo('cooling_rack')" class="p-3 bg-zinc-900/50 hover:bg-amber-950/20 border border-zinc-800 hover:border-amber-700/50 rounded-xl transition-all flex flex-col items-center justify-center text-center gap-1">
+                            <span class="font-bold text-[10px] text-white">❄️ Liquid CDU Rack</span>
+                            <span class="text-[9px] text-zinc-500 font-mono">Infrastructure</span>
                         </button>
                     </div>
                 </div>
@@ -722,8 +771,8 @@
 
         // Launch comets along edges
         function launchParticles(fromId, toId, color) {
-            const fromNode = COMPANY_NODES.find(n => n.id === fromId);
-            const toNode = COMPANY_NODES.find(n => n.id === toId);
+            const fromNode = fromId === "user_product" ? activeUserProduct : COMPANY_NODES.find(n => n.id === fromId);
+            const toNode = toId === "user_product" ? activeUserProduct : COMPANY_NODES.find(n => n.id === toId);
             if (!fromNode || !toNode) return;
 
             for (let i = 0; i < 5; i++) {
@@ -767,7 +816,7 @@
 
             // Process speakers in this step (Could be single or simultaneous)
             step.speakers.forEach(speakerData => {
-                const node = COMPANY_NODES.find(n => n.id === speakerData.id);
+                const node = speakerData.id === "user_product" ? activeUserProduct : COMPANY_NODES.find(n => n.id === speakerData.id);
                 if (node) {
                     // Push individual speech bubble (bubble.x starts as node's anchor, bubble.renderX is computed later for offset)
                     speechBubbles.push({
@@ -835,7 +884,7 @@
             if (activeSpeakerIds.length > 0) {
                 let avgX = 0, avgY = 0;
                 activeSpeakerIds.forEach(id => {
-                    const node = COMPANY_NODES.find(n => n.id === id);
+                    const node = id === "user_product" ? activeUserProduct : COMPANY_NODES.find(n => n.id === id);
                     if (node) { avgX += node.x; avgY += node.y; }
                 });
                 avgX /= activeSpeakerIds.length;
@@ -879,6 +928,8 @@
             speechBubbles = [];
             particles = [];
             currentScenarioBottlenecks = []; // reset bottlenecks
+            activeUserProduct = null;      // reset user node
+            userRoadmapEdges = [];        // reset user edges
 
             const data = SCENARIOS[scenarioId];
             currentDialogueSequence = data ? data.sequence : [];
@@ -903,6 +954,8 @@
             speechBubbles = [];
             particles = [];
             currentScenarioBottlenecks = []; // reset bottlenecks
+            activeUserProduct = null;      // reset user node
+            userRoadmapEdges = [];        // reset user edges
 
             let matched = DEBATE_TEMPLATES.find(t => t.keywords.some(k => query.includes(k)));
             const data = matched ? matched : FALLBACK_DEBATE;
@@ -914,6 +967,118 @@
             const log = document.getElementById("dialogue-log");
             log.innerHTML = `<div class="text-purple-400 font-bold">// Parsing custom debate prompt: "${query}"...</div>`;
 
+            runNextDialogueStep();
+        };
+
+        window.launchUserDemo = function(productId) {
+            if (dialogueTimeout) clearTimeout(dialogueTimeout);
+            speechBubbles = [];
+            particles = [];
+            currentScenarioBottlenecks = [];
+
+            if (productId === "edge_npu") {
+                activeUserProduct = {
+                    id: "user_product",
+                    name: "MY EDGE NPU",
+                    role: "User Venture",
+                    color: "#facc15", // Golden Yellow
+                    x: 180,
+                    y: 60,
+                    radius: 65,
+                    persona: {
+                        name: "User NPU Venture",
+                        title: "Edge Silicon Challenger",
+                        desc: "유저가 설계한 3W급 모바일 추론용 초경량 NPU. 가성비 극대화 및 커스텀 컴파일러 툴체인 탑재."
+                    }
+                };
+                userRoadmapEdges = [
+                    { from: "arm", to: "user_product", label: "Neoverse IP License", color: "#a855f7" },
+                    { from: "tsmc", to: "user_product", label: "4nm MPW Shuttle ($500K)", color: "#f97316" },
+                    { from: "samsung", to: "user_product", label: "LPDDR5X POP Packaging", color: "#0051ff" },
+                    { from: "user_product", to: "google", label: "Gemini Nano API Hook", color: "#ef4444" },
+                    { from: "user_product", to: "microsoft", label: "Win Copilot Integration", color: "#0ea5e9" }
+                ];
+                currentDialogueSequence = [
+                    {
+                        speakers: [
+                            { id: "user_product", text: "ARM의 AMBA AXI5 버스 구조를 라이센싱하고, TSMC 4나노 MPW(셔틀)을 통해 칩당 $15 타겟 단가로 1차 테이프아웃(Tape-out)을 진행하려 합니다. 또한 삼성의 LPDDR5X 8GB 패키지 온 패키지(PoP) 공정을 연동하고자 합니다.", target: "tsmc" }
+                        ]
+                    },
+                    {
+                        speakers: [
+                            { id: "arm", text: "좋은 전략입니다. 당사의 Cortex-M85 또는 Neoverse-N3 코어와의 코프로세서 정밀 연동을 위해 AMBA 버스 라이센싱 계약서 초안을 전송하겠습니다. 라이센스 수수료는 초기에 탄력 조정해 드리죠.", target: "user_product" },
+                            { id: "samsung", text: "모바일 에지 단에서는 DRAM과의 물리적 거리를 줄여 레이턴시를 억제하는 PoP(Package-on-Package) 결합 수율이 핵심입니다. 당사 메모리 사업부에서 설계 키트(PDK)를 제공하겠습니다.", target: "user_product" }
+                        ]
+                    },
+                    {
+                        speakers: [
+                            { id: "tsmc", text: "스타트업을 위해 올해 4분기 4nm MPW 공정 셔틀에 마스크 10장을 배정하겠습니다. 단, 시제품 양산 검증용 Multi-Project Wafer 비용 약 $500,000의 선수금 예치가 필요합니다.", target: "user_product" },
+                            { id: "nvidia", text: "에지 단에서도 우리 Jetson Orin용 TensorRT 개발 환경은 이미 견고하게 구축되어 있습니다. 하드웨어 스펙만으로 유저가 당사 CUDA 생태계를 우회하긴 쉽지 않을 겁니다. 컴파일러 툴체인은 확보하셨습니까?", target: "user_product" }
+                        ]
+                    },
+                    {
+                        speakers: [
+                            { id: "google", text: "흥미롭군요. 온디바이스 제미나이 나노(Gemini Nano) 가동 시 FP4 정밀도 하에서 성능 대비 전력비가 Jetson 대비 30% 이상 개선된다면 안드로이드 차세대 레퍼런스 스마트폰 칩셋 파트너십을 긍정 검토하겠습니다.", target: "user_product" },
+                            { id: "microsoft", text: "윈도우 코파일럿(Copilot) 오프라인 실증을 위해 해당 NPU 드라이버의 ONNX 런타임 호환성 빌드가 최우선되어야 합니다. 파일럿 테스트용 SDK를 API로 제출해 주십시오.", target: "user_product" }
+                        ]
+                    }
+                ];
+                currentSummary = {
+                    winner: "MY EDGE NPU (User Product)",
+                    bottleneck: "TSMC MPW 예산 확보 ($500K) 및 NVIDIA CUDA/TensorRT 개발 생태계 장벽",
+                    bottleneckCompanyIds: ["tsmc", "nvidia"],
+                    outlook: "핵심 공급선인 **ARM IP**와 **삼성 DRAM PoP** 제휴를 기반으로 견고한 설계를 구축하되, 독자 소프트웨어 생태계 구축은 자살행위입니다. **ONNX 호환 툴체인**을 무기삼아 **구글 안드로이드 및 MS 온디바이스 파트너십**에 우회 납품하는 것이 유일한 고속 생존 전략입니다."
+                };
+            } else if (productId === "cooling_rack") {
+                activeUserProduct = {
+                    id: "user_product",
+                    name: "MY COOLING RACK",
+                    role: "User Venture",
+                    color: "#facc15", // Golden Yellow
+                    x: 200,
+                    y: 90,
+                    radius: 65,
+                    persona: {
+                        name: "User Cooling Lab",
+                        title: "CDU Infrastructure Lab",
+                        desc: "저점도 친환경 합성 불소계 유체를 활용해 랙당 100kW+ 발열을 제어하는 고순도 액침 냉각 랙."
+                    }
+                };
+                userRoadmapEdges = [
+                    { from: "vertiv", to: "user_product", label: "CDU OEM Alliance", color: "#06b6d4" },
+                    { from: "user_product", to: "google", label: "PUE 1.02 Spec Validation", color: "#ef4444" },
+                    { from: "user_product", to: "microsoft", label: "10MW Azure Pilot Test", color: "#0ea5e9" }
+                ];
+                currentDialogueSequence = [
+                    {
+                        speakers: [
+                            { id: "user_product", text: "Microsoft, Google 선배님들! 당사의 차세대 냉각분배장치(CDU)는 분당 180리터의 유량을 랙 전체에 고르게 분사하며, ASHRAE TC 9.9 표준 온도를 완벽히 만족해 PUE를 1.02로 극단 제어합니다.", target: "microsoft" }
+                        ]
+                    },
+                    {
+                        speakers: [
+                            { id: "microsoft", text: "PUE 1.02 구현은 탄소중립 과제를 겪는 당사 데이터센터 인프라에 매우 매력적입니다. 누출(Leakage) 감지 센서 레이어 안정성 검증을 전제로 10MW 시범 빌딩에 즉시 파일럿 적용을 허가하겠습니다.", target: "user_product" },
+                            { id: "google", text: "TPU v6 클러스터의 초고집적 모듈은 냉각 유체의 점도와 화학적 잔류물에 극도로 민감합니다. 당사 인프라 엔지니어링팀에서 액체의 부식성 실사를 진행할 테니 준비해 주십시오.", target: "user_product" }
+                        ]
+                    },
+                    {
+                        speakers: [
+                            { id: "vertiv", text: "기밀 차단 기술과 유체 역학 설계는 훌륭합니다. 하지만 글로벌 대형 클라우드사(MS/Google)에 납품하기 위해 거쳐야 할 글로벌 현장 설치 인력 및 사후 A/S 보증망이 부족해 보입니다. 당사의 글로벌 배급망을 타는 공동 OEM 제휴를 추진합시다.", target: "user_product" }
+                        ]
+                    }
+                ];
+                currentSummary = {
+                    winner: "MY COOLING RACK & Vertiv OEM Alliance",
+                    bottleneck: "글로벌 냉각 랙 기밀성(Leakage) 보증 및 대량 생산 CDU 설비 자금 확보",
+                    bottleneckCompanyIds: ["vertiv"],
+                    outlook: "독자적으로 대량 양산 및 현장 사후 보증 인프라를 개척하는 것은 막대한 비용이 요구됩니다. 업계 독점적 유통망을 쥔 **Vertiv와의 OEM/공동 판매 연합**을 체결한 후, **MS Azure와 Google Cloud 데이터센터** 규격 스펙-인(Spec-in)을 따내는 구조가 가장 현실적인 부흥 로드맵입니다."
+                };
+            }
+
+            const log = document.getElementById("dialogue-log");
+            log.innerHTML = `<div class="text-yellow-400 font-bold">// Spawning User Product Node & Predicting Entry Roadmap...</div>`;
+
+            sequenceIndex = 0;
             runNextDialogueStep();
         };
 
@@ -998,6 +1163,43 @@
                 ctx.bezierCurveTo(cp1X, cp1Y, cp2X, cp2Y, to.x, to.y);
                 ctx.stroke();
             });
+
+            // Draw custom user product roadmap edges
+            if (activeUserProduct && userRoadmapEdges) {
+                userRoadmapEdges.forEach(edge => {
+                    const from = edge.from === "user_product" ? activeUserProduct : COMPANY_NODES.find(n => n.id === edge.from);
+                    const to = edge.to === "user_product" ? activeUserProduct : COMPANY_NODES.find(n => n.id === edge.to);
+                    if (!from || !to) return;
+
+                    const dx = to.x - from.x;
+                    const dy = to.y - from.y;
+                    const cp1X = from.x + dx * 0.5;
+                    const cp1Y = from.y;
+                    const cp2X = from.x + dx * 0.5;
+                    const cp2Y = to.y;
+
+                    ctx.save();
+                    ctx.strokeStyle = edge.color;
+                    ctx.lineWidth = 2.0;
+                    ctx.setLineDash([5, 5]); // Dashed lines for predictions
+
+                    ctx.beginPath();
+                    ctx.moveTo(from.x, from.y);
+                    ctx.bezierCurveTo(cp1X, cp1Y, cp2X, cp2Y, to.x, to.y);
+                    ctx.stroke();
+                    ctx.restore();
+
+                    // Draw text label on the edge
+                    if (camera.zoom > 0.6) {
+                        ctx.fillStyle = "rgba(255,255,255,0.7)";
+                        ctx.font = "bold 8.5px 'Fira Code'";
+                        ctx.textAlign = "center";
+                        const mx = (from.x + to.x) / 2;
+                        const my = (from.y + to.y) / 2;
+                        ctx.fillText(edge.label.toUpperCase(), mx, my - 5);
+                    }
+                });
+            }
             ctx.restore();
         }
 
@@ -1090,6 +1292,52 @@
 
                 ctx.restore();
             });
+
+            // Draw User Custom Node if active
+            if (activeUserProduct) {
+                const node = activeUserProduct;
+                const isSpeaker = activeSpeakerIds.includes(node.id);
+                ctx.save();
+                ctx.translate(node.x, node.y);
+
+                // Draw extra bright custom neon gold/yellow glow for user node
+                ctx.shadowColor = node.color;
+                const pulse = 22 + Math.sin(Date.now() / 120) * 8;
+                ctx.shadowBlur = pulse;
+                ctx.strokeStyle = node.color;
+                ctx.lineWidth = 3.5;
+
+                ctx.fillStyle = "rgba(15, 12, 5, 0.95)";
+                ctx.beginPath();
+                ctx.arc(0, 0, node.radius, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.stroke();
+
+                // Draw double concentric golden circles
+                ctx.strokeStyle = "rgba(250, 204, 21, 0.35)";
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                ctx.arc(0, 0, node.radius - 6, 0, Math.PI * 2);
+                ctx.stroke();
+
+                ctx.shadowBlur = 0;
+                ctx.textAlign = "center";
+                
+                ctx.fillStyle = "#ffffff";
+                ctx.font = "bold 12.5px 'Inter'";
+                ctx.fillText(node.name, 0, -2);
+
+                ctx.fillStyle = node.color;
+                ctx.font = "bold 7.5px 'Fira Code'";
+                ctx.fillText(node.role.toUpperCase(), 0, 14);
+
+                ctx.fillStyle = "rgba(255,255,255,0.65)";
+                ctx.font = "bold 8px 'Inter'";
+                ctx.fillText("⭐ MY PROJECT", 0, -16);
+
+                ctx.restore();
+            }
+
             ctx.restore();
         }
 
@@ -1180,6 +1428,51 @@
             updatePhysics(1 / 60);
 
             requestAnimationFrame(animate);
+        }
+
+        // Vertical Panel Resizing Logic
+        const resizer = document.getElementById("sidebar-resizer");
+        const topPanel = document.getElementById("sidebar-top-panel");
+        const sidebar = document.getElementById("sidebar");
+
+        resizer.addEventListener("mousedown", (e) => {
+            e.preventDefault();
+            document.addEventListener("mousemove", resizePanels);
+            document.addEventListener("mouseup", stopResize);
+        });
+
+        resizer.addEventListener("touchstart", (e) => {
+            e.preventDefault();
+            document.addEventListener("touchmove", resizePanelsTouch, { passive: false });
+            document.addEventListener("touchend", stopResizeTouch);
+        }, { passive: false });
+
+        function resizePanels(e) {
+            const sidebarRect = sidebar.getBoundingClientRect();
+            // 60px is approx header height
+            const newHeight = e.clientY - sidebarRect.top - 60;
+            if (newHeight > 150 && newHeight < sidebarRect.height - 180) {
+                topPanel.style.height = newHeight + "px";
+            }
+        }
+
+        function resizePanelsTouch(e) {
+            if (e.touches.length === 0) return;
+            const sidebarRect = sidebar.getBoundingClientRect();
+            const newHeight = e.touches[0].clientY - sidebarRect.top - 60;
+            if (newHeight > 150 && newHeight < sidebarRect.height - 180) {
+                topPanel.style.height = newHeight + "px";
+            }
+        }
+
+        function stopResize() {
+            document.removeEventListener("mousemove", resizePanels);
+            document.removeEventListener("mouseup", stopResize);
+        }
+
+        function stopResizeTouch() {
+            document.removeEventListener("touchmove", resizePanelsTouch);
+            document.removeEventListener("touchend", stopResizeTouch);
         }
 
         window.onload = function() {
