@@ -1,0 +1,1190 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Value Chain Persona Simulator</title>
+    <!-- Tailwind CSS for rich UI layer -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@300;400;500;600&family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background-color: #050508;
+            overflow: hidden;
+            user-select: none;
+        }
+        .technical-font {
+            font-family: 'Fira Code', monospace;
+        }
+        /* Custom scrollbar for sidebar */
+        ::-webkit-scrollbar {
+            width: 4px;
+        }
+        ::-webkit-scrollbar-track {
+            background: rgba(255, 255, 255, 0.01);
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 2px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: rgba(255, 255, 255, 0.25);
+        }
+        /* Range Slider style */
+        input[type="range"] {
+            accent-color: #a855f7;
+        }
+    </style>
+</head>
+<body class="w-screen h-screen relative text-gray-100 flex overflow-hidden">
+
+    <!-- Top Left Title and Status HUD -->
+    <div class="absolute top-6 left-6 z-10 pointer-events-none flex flex-col gap-1">
+        <div class="flex items-center gap-2">
+            <span class="w-2.5 h-2.5 rounded-full bg-purple-500 animate-pulse"></span>
+            <h1 class="text-xs uppercase tracking-[0.25em] text-purple-400 technical-font font-medium">Cognitive Value Net v2.0</h1>
+        </div>
+        <h2 class="text-2xl font-bold tracking-tight text-white mt-1">AI VALUE CHAIN COGNITIVE HUD</h2>
+        <p class="text-xs text-zinc-400 technical-font mt-0.5">Simultaneous Multi-Edge Communications & Scenario Impact Assessment</p>
+    </div>
+
+    <!-- Main Interactive Canvas -->
+    <canvas id="simulation-canvas" class="w-full h-full block cursor-grab active:cursor-grabbing"></canvas>
+
+    <!-- Sidebar Control and Dialogue Console (Glassmorphism) -->
+    <div id="sidebar" class="absolute right-6 top-6 bottom-6 w-[450px] bg-zinc-950/85 border border-zinc-800/80 backdrop-blur-lg rounded-2xl z-10 flex flex-col transition-all duration-500 shadow-2xl shadow-black/80">
+        <!-- Sidebar Header -->
+        <div class="p-5 border-b border-zinc-800 flex items-center justify-between">
+            <div>
+                <span id="sidebar-category" class="text-[10px] uppercase tracking-widest text-purple-400 technical-font">Systems Operation</span>
+                <h3 id="sidebar-title" class="text-lg font-bold text-white mt-0.5">AI Value Chain Overview</h3>
+            </div>
+            <button id="reset-btn" class="hidden px-2.5 py-1 bg-zinc-900 border border-zinc-800 hover:bg-zinc-800 text-zinc-300 rounded-lg text-xs transition-colors flex items-center gap-1 font-medium">
+                <span>←</span> Back
+            </button>
+        </div>
+
+        <!-- Sidebar Content Area -->
+        <div class="flex-1 overflow-y-auto p-5 flex flex-col gap-5" id="sidebar-content">
+            
+            <!-- Dialogue Speed Controls -->
+            <div class="flex flex-col gap-2 p-3.5 bg-zinc-900/40 border border-zinc-800/60 rounded-xl">
+                <div class="flex justify-between items-center">
+                    <span class="text-[11px] font-bold text-zinc-400 uppercase tracking-wider technical-font">⚙️ Dialogue Delay Speed</span>
+                    <span id="speed-val" class="text-[11px] font-bold text-purple-400 technical-font">3.5s</span>
+                </div>
+                <input type="range" id="speed-slider" min="1.5" max="6.0" step="0.5" value="3.5" class="w-full h-1 bg-zinc-800 rounded-lg appearance-none cursor-pointer">
+            </div>
+
+            <!-- Mode / Scenario Selection -->
+            <div class="flex flex-col gap-2.5">
+                <span class="text-[11px] font-bold text-zinc-500 uppercase tracking-wider technical-font">1. Select Dialogue Scenario</span>
+                <div class="grid grid-cols-1 gap-2">
+                    <button onclick="startScenario('hbm_crunch')" class="w-full text-left p-3.5 bg-zinc-900/50 hover:bg-purple-950/20 border border-zinc-800 hover:border-purple-800/50 rounded-xl transition-all flex flex-col gap-1">
+                        <div class="flex justify-between items-center w-full">
+                            <span class="font-bold text-xs text-white">📦 HBM4 & CoWoS Packaging Crunch</span>
+                            <span class="text-[9px] px-1.5 py-0.5 bg-purple-900/40 text-purple-300 border border-purple-800/40 rounded font-mono">SCENARIO 01</span>
+                        </div>
+                        <p class="text-[11px] text-zinc-400">NVIDIA & AMD demand memory; SK Hynix & Samsung clash; TSMC details packaging yield.</p>
+                    </button>
+
+                    <button onclick="startScenario('cooling_crisis')" class="w-full text-left p-3.5 bg-zinc-900/50 hover:bg-purple-950/20 border border-zinc-800 hover:border-purple-800/50 rounded-xl transition-all flex flex-col gap-1">
+                        <div class="flex justify-between items-center w-full">
+                            <span class="font-bold text-xs text-white">🔥 The 1.2kW Liquid Cooling Limit</span>
+                            <span class="text-[9px] px-1.5 py-0.5 bg-purple-900/40 text-purple-300 border border-purple-800/40 rounded font-mono">SCENARIO 02</span>
+                        </div>
+                        <p class="text-[11px] text-zinc-400">Vertiv warns of grid failures; Google & Microsoft analyze costs; ASML details thermal limits.</p>
+                    </button>
+
+                    <button onclick="startScenario('tpu_vs_gpu')" class="w-full text-left p-3.5 bg-zinc-900/50 hover:bg-purple-950/20 border border-zinc-800 hover:border-purple-800/50 rounded-xl transition-all flex flex-col gap-1">
+                        <div class="flex justify-between items-center w-full">
+                            <span class="font-bold text-xs text-white">🛡️ TPU v6 vs Blackwell GPU Duel</span>
+                            <span class="text-[9px] px-1.5 py-0.5 bg-purple-900/40 text-purple-300 border border-purple-800/40 rounded font-mono">SCENARIO 03</span>
+                        </div>
+                        <p class="text-[11px] text-zinc-400">Google & Microsoft pitch custom ASICs; NVIDIA brags; AMD fights back; ARM profits.</p>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Custom User Prompt Input -->
+            <div class="flex flex-col gap-2 border-t border-zinc-900 pt-4">
+                <span class="text-[11px] font-bold text-zinc-500 uppercase tracking-wider technical-font">2. Trigger Custom Debate Topic</span>
+                <div class="flex gap-2">
+                    <input type="text" id="custom-prompt-input" placeholder="e.g., ASML EUV delays, AI Bubble Burst, HBM Price Hike..." class="flex-1 bg-zinc-900/80 border border-zinc-800 focus:border-purple-500 rounded-xl px-3 py-2 text-xs text-white outline-none placeholder-zinc-500 transition-colors technical-font">
+                    <button onclick="triggerCustomDebate()" class="px-4 py-2 bg-purple-900 hover:bg-purple-800 text-purple-100 border border-purple-700/60 rounded-xl text-xs font-semibold transition-all">Debate</button>
+                </div>
+            </div>
+
+            <!-- Live Dialogue Output Console (Terminal Style) -->
+            <div class="flex-1 flex flex-col gap-2 border-t border-zinc-900 pt-4 overflow-hidden">
+                <div class="flex justify-between items-center">
+                    <span class="text-[11px] font-bold text-zinc-500 uppercase tracking-wider technical-font">3. Cognitive Communications Log</span>
+                    <span class="w-2 h-2 rounded-full bg-emerald-500 animate-ping"></span>
+                </div>
+                <div id="dialogue-log" class="flex-1 bg-black/60 border border-zinc-900 rounded-xl p-3 overflow-y-auto flex flex-col gap-2.5 font-mono text-[11px] leading-relaxed select-text">
+                    <div class="text-zinc-500">// Terminal initialized. Select a scenario or input a custom topic to begin simulation...</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Sidebar Footer Status -->
+        <div class="p-4 border-t border-zinc-900 bg-zinc-950 flex items-center justify-between text-[10px] technical-font text-zinc-500 rounded-b-2xl">
+            <span>NET STATUS: <span class="text-emerald-400">ACTIVE</span></span>
+            <span>ZOOM: <span id="zoom-txt">1.0x</span></span>
+        </div>
+    </div>
+
+    <!-- Bottom Center Control HUD -->
+    <div class="absolute bottom-6 left-1/2 -translate-x-1/2 z-10 bg-zinc-950/80 border border-zinc-800 backdrop-blur-md px-5 py-3 rounded-full flex items-center gap-6 shadow-xl">
+        <button onclick="resetCamera()" class="text-xs font-semibold text-purple-400 tracking-wider hover:text-purple-300 transition-colors uppercase py-1 px-3 bg-purple-950/30 border border-purple-800/50 rounded-full">Reset View</button>
+        <div class="h-4 w-[1px] bg-zinc-800"></div>
+        <div class="flex items-center gap-2">
+            <button onclick="zoomIn()" class="w-8 h-8 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 flex items-center justify-center text-zinc-300 transition-colors font-bold text-base">+</button>
+            <button onclick="zoomOut()" class="w-8 h-8 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 flex items-center justify-center text-zinc-300 transition-colors font-bold text-base">-</button>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById("simulation-canvas");
+        const ctx = canvas.getContext("2d");
+
+        // Polyfill for roundRect in case of older/incompatible browsers
+        if (typeof CanvasRenderingContext2D.prototype.roundRect !== 'function') {
+            CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, r) {
+                if (typeof r === 'undefined') r = 0;
+                if (typeof r === 'number') {
+                    r = { tl: r, tr: r, br: r, bl: r };
+                } else {
+                    var defaultVal = { tl: 0, tr: 0, br: 0, bl: 0 };
+                    for (var side in defaultVal) {
+                        r[side] = r[side] || defaultVal[side];
+                    }
+                }
+                this.moveTo(x + r.tl, y);
+                this.lineTo(x + w - r.tr, y);
+                this.quadraticCurveTo(x + w, y, x + w, y + r.tr);
+                this.lineTo(x + w, y + h - r.br);
+                this.quadraticCurveTo(x + w, y + h, x + w - r.br, y + h);
+                this.lineTo(x + r.bl, y + h);
+                this.quadraticCurveTo(x, y + h, x, y + h - r.bl);
+                this.lineTo(x, y + r.tl);
+                this.quadraticCurveTo(x, y, x + r.tl, y);
+                this.closePath();
+                return this;
+            };
+        }
+
+        // Camera Management
+        let camera = {
+            x: 0,
+            y: 0,
+            zoom: 0.75,
+            targetX: 0,
+            targetY: 0,
+            targetZoom: 0.75,
+            isDragging: false,
+            startX: 0,
+            startY: 0
+        };
+
+        // Node Definition (Expanded AI Value Chain Personas: 10 Companies)
+        const COMPANY_NODES = [
+            {
+                id: "asml",
+                name: "ASML",
+                role: "EUV Lithography Systems",
+                color: "#fbbf24", // Amber
+                x: -460,
+                y: -30,
+                radius: 62,
+                persona: {
+                    name: "ASML Optics Core",
+                    title: "Lithography Monopoly",
+                    desc: "극자외선(EUV) 노광 장비 독점 공급자. 물리학적 가공 한계를 뚫기 위해 공정 정밀성에 전력투구하며, 납품 일정을 칼같이 관리함."
+                }
+            },
+            {
+                id: "arm",
+                name: "ARM",
+                role: "CPU IP & Architecture",
+                color: "#a855f7", // Purple
+                x: -280,
+                y: -180,
+                radius: 60,
+                persona: {
+                    name: "ARM Core System",
+                    title: "IP Licensing Architect",
+                    desc: "모든 최신 칩의 기본 뼈대가 되는 저전력 CPU IP 라이센싱에 편집증적임. 자부심이 하늘을 찌름."
+                }
+            },
+            {
+                id: "tsmc",
+                name: "TSMC",
+                role: "Foundry & CoWoS Packaging",
+                color: "#f97316", // Orange
+                x: -160,
+                y: -30,
+                radius: 70,
+                persona: {
+                    name: "TSMC Hsinchu Fab",
+                    title: "Advanced Node Foundry",
+                    desc: "글로벌 미세 나노 공정 1위 파운드리. 고난도 어드밴스드 패키징(CoWoS) 용량 배분에 모든 팹리스들의 존망이 걸려있음을 정확히 인지하고 조율함."
+                }
+            },
+            {
+                id: "samsung",
+                name: "Samsung",
+                role: "Memory & Foundry",
+                color: "#0051ff", // Blue
+                x: -220,
+                y: 180,
+                radius: 65,
+                persona: {
+                    name: "Samsung Semiconductor",
+                    title: "Integrated Memory Leader",
+                    desc: "HBM3E/4와 파운드리를 모두 갖춘 유일무이 종합 반도체 기업(IDM). 경쟁자인 하이닉스와 TSMC 연합에 대항하려는 투지가 불타오름."
+                }
+            },
+            {
+                id: "hynix",
+                name: "SK Hynix",
+                role: "HBM Memory Foundry",
+                color: "#ec4899", // Pink
+                x: -50,
+                y: 220,
+                radius: 65,
+                persona: {
+                    name: "SK Hynix Fab",
+                    title: "HBM3E Yield Architect",
+                    desc: "HBM 메모리 시장 리더. 패키징 수율과 실리콘 관통 전극(TSV) 물리적 결함에 집착하며 리더십 수호에 진심임."
+                }
+            },
+            {
+                id: "nvidia",
+                name: "NVIDIA",
+                role: "GPU & AI Hardware",
+                color: "#22c55e", // Green
+                x: 80,
+                y: -50,
+                radius: 75,
+                persona: {
+                    name: "NVIDIA HQ",
+                    title: "CUDA Ecosystem Command",
+                    desc: "AI 생태계의 패왕. 극도의 기세와 카리스마. 자사 소프트웨어 CUDA 락인과 엄청난 실적으로 모두를 압도하려 함."
+                }
+            },
+            {
+                id: "amd",
+                name: "AMD",
+                role: "Challenger Chiplet Fabless",
+                color: "#eab308", // Yellow/Gold
+                x: 60,
+                y: 120,
+                radius: 65,
+                persona: {
+                    name: "AMD Radeon/EPYC",
+                    title: "ROCm Challenger Core",
+                    desc: "독점을 비판하고 합리적 분배와 오픈 플랫폼(ROCm) 생태계를 전면에 내세우는 영리한 추격자."
+                }
+            },
+            {
+                id: "vertiv",
+                name: "Vertiv",
+                role: "Power & Thermal Management",
+                color: "#06b6d4", // Cyan
+                x: 260,
+                y: 180,
+                radius: 60,
+                persona: {
+                    name: "Vertiv Liquid Dynamics",
+                    title: "Infrastructure Cooling",
+                    desc: "전력 효율과 열관리의 중요성을 설파하는 엔지니어링 마스터. 열이 식지 않으면 초거대 AI 연산도 불가하다고 지적함."
+                }
+            },
+            {
+                id: "google",
+                name: "Google",
+                role: "Cloud & TPU Architect",
+                color: "#ef4444", // Red
+                x: 320,
+                y: -140,
+                radius: 70,
+                persona: {
+                    name: "Google Cloud Engine",
+                    title: "TPU & AI Platform",
+                    desc: "자체 TPU를 개발하며 탈NVIDIA를 가속화하지만, 클라우드 시장 점유율 경쟁 때문에 막대한 Blackwell GPU도 사들여야 하는 하이브리드 전략가."
+                }
+            },
+            {
+                id: "microsoft",
+                name: "Microsoft",
+                role: "Azure Cloud & Copilot",
+                color: "#0ea5e9", // Sky Blue
+                x: 480,
+                y: -10,
+                radius: 70,
+                persona: {
+                    name: "Microsoft Azure",
+                    title: "Copilot AI Hyperscaler",
+                    desc: "세계 최대의 AI 연산망 구매자. OpenAI와의 협력을 뒷받침할 초거대 데이터센터를 무한대로 확장하는 큰손."
+                }
+            }
+        ];
+
+        // Connection Edges
+        const EDGES = [
+            { from: "asml", to: "tsmc", label: "EUV Lithography" },
+            { from: "asml", to: "samsung", label: "EUV Lithography" },
+            { from: "arm", to: "nvidia", label: "ARM v9 CPU Core IP" },
+            { from: "arm", to: "google", label: "Custom TPU CPU IP" },
+            { from: "arm", to: "amd", label: "CPU Core Architecture" },
+            { from: "hynix", to: "tsmc", label: "CoWoS Integration" },
+            { from: "hynix", to: "nvidia", label: "HBM3E / HBM4 Memory" },
+            { from: "hynix", to: "amd", label: "HBM Memory Supply" },
+            { from: "samsung", to: "nvidia", label: "Memory Supply / Foundry Prospect" },
+            { from: "samsung", to: "amd", label: "HBM Memory Supply" },
+            { from: "tsmc", to: "nvidia", label: "Foundry Wafer & CoWoS" },
+            { from: "tsmc", to: "amd", label: "Foundry Wafer & CoWoS" },
+            { from: "nvidia", to: "microsoft", label: "Blackwell GPU Delivery" },
+            { from: "nvidia", to: "google", label: "Blackwell GPU Delivery" },
+            { from: "amd", to: "microsoft", label: "MI325X Platform Test" },
+            { from: "amd", to: "google", label: "MI300X Engine" },
+            { from: "vertiv", to: "google", label: "PUE Liquid Cooling Systems" },
+            { from: "vertiv", to: "microsoft", label: "GB200 Liquid CDUs" },
+            { from: "vertiv", to: "nvidia", label: "Liquid Dynamics CDU" }
+        ];
+
+        // System states
+        let particles = [];
+        let speechBubbles = [];
+        let activeSpeakerIds = []; // Allow multiple active speakers
+        let delaySpeed = 3.5;      // Conversational step delay in seconds
+        let currentScenarioBottlenecks = []; // Track bottleneck companies for highlighting
+
+        // UI Listeners for Speed Controls
+        const speedSlider = document.getElementById("speed-slider");
+        const speedVal = document.getElementById("speed-val");
+        
+        speedSlider.addEventListener("input", (e) => {
+            delaySpeed = parseFloat(e.target.value);
+            speedVal.textContent = `${delaySpeed.toFixed(1)}s`;
+        });
+
+        // Dialogue scenarios (Updated to support simultaneous arrays of speakers and bottleneck lists)
+        const SCENARIOS = {
+            hbm_crunch: {
+                sequence: [
+                    {
+                        speakers: [
+                            { id: "nvidia", text: "ASML! EUV 노광 장비 조기 인도 가능합니까? TSMC의 3나노 웨이퍼 출하율이 늦어져 우리의 Blackwell 패키지가 밀리고 있어요!", target: "asml" },
+                            { id: "amd", text: "우리도 같은 TSMC 라인이에요! 엔비디아의 독점 싹쓸이 때문에 주문이 한도 끝도 없이 연기되고 있습니다!", target: "asml" }
+                        ]
+                    },
+                    {
+                        speakers: [
+                            { id: "asml", text: "렌즈 정렬 공정과 하이-NA 장비 생산 챔버는 물리적인 조립 타임이 필요해요. 돈을 더 얹어준다고 해서 하루 만에 만들 순 없습니다.", target: "tsmc" },
+                            { id: "tsmc", text: "두 분 진정하세요. 팹 가동률은 100%입니다. 병목은 3nm 노광이 아니라 HBM 메모리를 인터포저에 얹어 붙이는 CoWoS 어드밴스드 패키징 단계입니다.", target: "nvidia" }
+                        ]
+                    },
+                    {
+                        speakers: [
+                            { id: "hynix", text: "HBM3E 12단 물량 수율은 최적화되었습니다. 다만 패키징 적층을 고도화하려면 전열 제어 소재가 추가 공급되어야 합니다.", target: "tsmc" },
+                            { id: "samsung", text: "하이닉스 독점 체제는 끝났습니다. 삼성의 12단 HBM3E 검증이 완료되었고 양산 준비도 완료했습니다. 파운드리 패키징 다변화를 권고합니다!", target: "nvidia" }
+                        ]
+                    },
+                    {
+                        speakers: [
+                            { id: "microsoft", text: "우리는 당장 이번 분기에 랙 5만 개를 추가 증설해야 해요. 메모리든 파운드리든 수급 합의부터 빨리 끝내십시오. 지연 패널티 청구 들어갑니다.", target: "nvidia" },
+                            { id: "google", text: "NVIDIA 칩 공급만 쳐다보고 있을 순 없군요. 우리 TPU v6 물량 제조용 패키징 라인을 우선 할당받기 위해 TSMC와 계약을 갱신하겠습니다.", target: "tsmc" }
+                        ]
+                    }
+                ],
+                summary: {
+                    winner: "TSMC & SK Hynix, Samsung Electronics",
+                    bottleneck: "CoWoS 패키징 생산 한계 및 차세대 HBM 수율 격차",
+                    bottleneckCompanyIds: ["tsmc", "hynix"],
+                    outlook: "독점 칩 설계자인 NVIDIA와 추격하는 AMD 사이의 경쟁이 치열해질수록, 최종 수혜는 핵심 메모리 공급망 다변화를 이끌어낸 **삼성**과 어드밴스드 패키징 통합 게이트웨이인 **TSMC**로 수렴하게 됩니다."
+                }
+            },
+            cooling_crisis: {
+                sequence: [
+                    {
+                        speakers: [
+                            { id: "nvidia", text: "신규 GB200 서버 랙 전력 밀도는 최대 120kW에 달합니다. 공기를 식히는 에어컨 방식으로는 칩셋 발열 마진을 도저히 못 맞춰요!", target: "vertiv" },
+                            { id: "amd", text: "우리의 고집적 서버 역시 액침 냉각 도입 비율이 40% 이상 뛰어야 최고 클럭을 안정 유지할 수 있습니다.", target: "vertiv" }
+                        ]
+                    },
+                    {
+                        speakers: [
+                            { id: "vertiv", text: "지적한 대로입니다. 냉각용 분배 장치(CDU)와 다이렉트 칩(D2C) 워터블럭이 없으면 서버 가동 1분 만에 열 폭주로 다운될 겁니다. 인프라 배관 설계가 최우선입니다.", target: "microsoft" }
+                        ]
+                    },
+                    {
+                        speakers: [
+                            { id: "microsoft", text: "액체 냉각 인프라 개조 비용이 랙 하나당 수천 달러씩 추가 유입되고 있습니다. 전력 수급망 확보 비용까지 겹쳐 인프라 ROI 회수가 늦어지고 있어요.", target: "vertiv" },
+                            { id: "google", text: "동의합니다. 데이터 센터 PUE(전력효율지수) 제어가 급무입니다. 액침 냉각 솔루션 대량 도입 외에는 대안이 없어 보입니다.", target: "vertiv" }
+                        ]
+                    },
+                    {
+                        speakers: [
+                            { id: "asml", text: "노광 정밀도 한계를 높이려면 칩셋 열 변형까지 계산해야 해요. 열 제어 인프라 확충은 단순 장비 안정성을 넘어 전체 반도체 나노 공정의 성공 여부를 가릅니다.", target: "tsmc" }
+                        ]
+                    }
+                ],
+                summary: {
+                    winner: "Vertiv (열/전력 인프라)",
+                    bottleneck: "글로벌 데이터센터 전력 전송망 한계 및 냉각 장비 CDU 공급 부족",
+                    bottleneckCompanyIds: ["vertiv"],
+                    outlook: "누가 고성능 가속기를 지배하든, 개별 서버가 1kW를 초과 소비하는 상황에서 냉각 솔루션 독점 기술을 갖춘 **Vertiv**가 필수 불가결한 핵심 승자로 등극합니다."
+                }
+            },
+            tpu_vs_gpu: {
+                sequence: [
+                    {
+                        speakers: [
+                            { id: "google", text: "자체 커스텀 TPU v6 Trillium 칩의 가성비가 엔비디아 가속기를 능가합니다. 더는 외산 독점 칩에 천문학적 라이선스 비용을 지출할 필요가 없습니다.", target: "nvidia" },
+                            { id: "microsoft", text: "우리도 자체 AI 가속기인 Maia 100을 배포해 Azure 인프라 제어권을 높이고 있습니다. 종속성을 희석시키는 추세입니다.", target: "nvidia" }
+                        ]
+                    },
+                    {
+                        speakers: [
+                            { id: "nvidia", text: "단순 칩 하드웨어가 아니라, 대다수 개발자들이 쓰고 있는 CUDA 소프트웨어 레이어와 초대형 텐서 코어 클러스터 아키텍처 인프라를 뛰어넘을 수 있겠습니까?", target: "google" },
+                            { id: "amd", text: "우리의 ROCm 오픈 프레임워크는 텐서플로우와 파이토치 코어 레벨까지 침투했습니다. 독점 소프트웨어 락인은 무너질 겁니다.", target: "nvidia" }
+                        ]
+                    },
+                    {
+                        speakers: [
+                            { id: "arm", text: "구글 TPU도, 마이크로소프트 Maia도, 엔비디아 Grace CPU도 결국 전부 우리의 ARM Neoverse 기반 설계 기반입니다. 누가 이기든 우리는 웃을 수밖에 없죠.", target: "nvidia" }
+                        ]
+                    }
+                ],
+                summary: {
+                    winner: "ARM, Google & Microsoft (ASIC 내재화 성공 시)",
+                    bottleneck: "CUDA 소프트웨어 독점 장벽 vs 하이퍼스케일러들의 자체 실리콘 수율 조율",
+                    bottleneckCompanyIds: ["nvidia"],
+                    outlook: "자체 AI 반도체로 비용 절감을 꾀하는 클라우드 기업들과 **NVIDIA**의 헤게모니 싸움은 극대화될 것이며, 그 이면에서 로열티를 축적하는 IP 홀더 **ARM**의 장기 이익 구조는 견고하게 방어됩니다."
+                }
+            }
+        };
+
+        // Custom debate prompt matched templates
+        const DEBATE_TEMPLATES = [
+            {
+                keywords: ["euv", "asml", "장비", "생산"],
+                dialogue: [
+                    { speakers: [{ id: "nvidia", text: "ASML의 하이-NA EUV 공급 지연이 업계 전체 로드맵의 병목을 부르고 있습니다.", target: "asml" }] },
+                    { speakers: [{ id: "tsmc", text: "우리는 장비 획득 효율성을 높여 단가를 방어하기 위해 제조 수율 조율에 돌입했습니다.", target: "nvidia" }] },
+                    { speakers: [{ id: "samsung", text: "파운드리 노드와 HBM 일괄 생산 체제에서 EUV 공정 극대화에 삼성이 선제 대응하겠습니다.", target: "tsmc" }] }
+                ],
+                summary: {
+                    winner: "ASML, TSMC",
+                    bottleneck: "하이 NA EUV의 높은 단가 및 조립 공정 리드타임",
+                    bottleneckCompanyIds: ["asml"],
+                    outlook: "제조 미세화가 심화될수록 노광 기술 독점권을 쥔 **ASML**의 가격 결정권은 강화되며, 최적의 양산 노하우를 가진 **TSMC**의 입지가 견고해집니다."
+                }
+            },
+            {
+                keywords: ["버블", "거품", "수요", "하락", "폭락"],
+                dialogue: [
+                    { speakers: [{ id: "microsoft", text: "우리의 AI 인프라 투자 비용(CAPEX) 대비 실질 이윤 창출 지표를 엄격히 감시하고 있습니다.", target: "nvidia" }] },
+                    { speakers: [{ id: "nvidia", text: "버블론은 AI 트랜스포메이션의 본질을 호도하는 것입니다. 인프라 투자를 멈추는 회사는 경쟁력을 상실할 뿐입니다.", target: "microsoft" }] },
+                    { speakers: [{ id: "google", text: "단가 최적화 대안인 자체 실리콘 칩셋 적용을 극대화하여 비용 방어막을 형성하겠습니다.", target: "nvidia" }] }
+                ],
+                summary: {
+                    winner: "자체 ASIC 칩 설계사 (Google, Microsoft) & 인프라 최적화 기업",
+                    bottleneck: "수조 원 규모 투자의 회수 기일(ROI) 장벽",
+                    bottleneckCompanyIds: ["nvidia", "microsoft"],
+                    outlook: "인프라 투자의 수익성 의문이 지속되면, 범용성 높은 칩을 판매하는 NVIDIA보다 자사 클라우드 인프라에 맞춰 가성비를 내재화한 **구글/MS**가 생존 전략 측면에서 강력해질 수 있습니다."
+                }
+            }
+        ];
+
+        const FALLBACK_DEBATE = {
+            sequence: [
+                { speakers: [{ id: "nvidia", text: "당사의 가속기 플랫폼은 어떠한 변수 속에서도 압도적 초거대 AI 처리량을 방어합니다.", target: "microsoft" }] },
+                { speakers: [{ id: "microsoft", text: "초거대 클러스터 인프라를 지탱하는 비용 균형을 맞추는 데 최고의 지혜가 필요합니다.", target: "nvidia" }] },
+                { speakers: [{ id: "amd", text: "오픈 플랫폼을 지지하는 우리의 칩셋이 대안이 될 것입니다.", target: "nvidia" }] }
+            ],
+            summary: {
+                winner: "오픈 에코시스템 파트너들",
+                bottleneck: "인프라 구축 단가 제한",
+                bottleneckCompanyIds: ["nvidia"],
+                outlook: "가성비 대안과 개방형 생태계를 공급하는 연맹이 장기적으로 독점 장벽을 허물 수 있는 대안으로 자리매김할 수 있습니다."
+            }
+        };
+
+        // Canvas Setup & Sizing
+        function resize() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        }
+        window.addEventListener("resize", resize);
+        resize();
+
+        // Initial Camera Setup
+        function resetCamera() {
+            camera.targetX = canvas.width / 2;
+            camera.targetY = canvas.height / 2;
+            camera.targetZoom = window.innerWidth < 768 ? 0.45 : 0.75;
+        }
+        resetCamera();
+        camera.x = camera.targetX;
+        camera.y = camera.targetY;
+        camera.zoom = camera.targetZoom;
+
+        function zoomIn() { camera.targetZoom = Math.min(camera.targetZoom * 1.25, 2.5); }
+        function zoomOut() { camera.targetZoom = Math.max(camera.targetZoom / 1.25, 0.35); }
+
+        function screenToWorld(sx, sy) {
+            return {
+                x: (sx - camera.x) / camera.zoom,
+                y: (sy - camera.y) / camera.zoom
+            };
+        }
+
+        // Panning operations
+        canvas.addEventListener("mousedown", (e) => {
+            camera.isDragging = true;
+            camera.startX = e.clientX - camera.x;
+            camera.startY = e.clientY - camera.y;
+            canvas.style.cursor = "grabbing";
+        });
+
+        window.addEventListener("mousemove", (e) => {
+            if (camera.isDragging) {
+                camera.targetX = e.clientX - camera.startX;
+                camera.targetY = e.clientY - camera.startY;
+            }
+        });
+
+        window.addEventListener("mouseup", () => {
+            camera.isDragging = false;
+            canvas.style.cursor = "grab";
+        });
+
+        canvas.addEventListener("wheel", (e) => {
+            e.preventDefault();
+            const factor = 1.15;
+            const mouseWorldBefore = screenToWorld(e.clientX, e.clientY);
+            if (e.deltaY < 0) {
+                camera.targetZoom = Math.min(camera.targetZoom * factor, 2.5);
+            } else {
+                camera.targetZoom = Math.max(camera.targetZoom / factor, 0.35);
+            }
+            setTimeout(() => {
+                const mouseWorldAfter = screenToWorld(e.clientX, e.clientY);
+                camera.targetX += (mouseWorldAfter.x - mouseWorldBefore.x) * camera.zoom;
+                camera.targetY += (mouseWorldAfter.y - mouseWorldBefore.y) * camera.zoom;
+            }, 0);
+        }, { passive: false });
+
+        // Node click and profile view
+        canvas.addEventListener("click", (e) => {
+            if (camera.isDragging && Math.hypot(e.clientX - camera.startX, e.clientY - camera.startY) > 5) return;
+            const world = screenToWorld(e.clientX, e.clientY);
+            let clickedNode = null;
+
+            for (let node of COMPANY_NODES) {
+                if (Math.hypot(world.x - node.x, world.y - node.y) < node.radius) {
+                    clickedNode = node;
+                    break;
+                }
+            }
+
+            if (clickedNode) {
+                focusOnNode(clickedNode);
+            } else {
+                resetSidebarToGlobal();
+            }
+        });
+
+        function focusOnNode(node) {
+            camera.targetX = canvas.width / 2 - node.x * camera.targetZoom;
+            camera.targetY = canvas.height / 2 - node.y * camera.targetZoom;
+            
+            document.getElementById("sidebar-category").textContent = "Core Persona Profile";
+            document.getElementById("sidebar-title").textContent = node.name;
+            document.getElementById("reset-btn").classList.remove("hidden");
+
+            const content = document.getElementById("sidebar-content");
+            content.innerHTML = `
+                <div class="p-4 bg-zinc-900 border border-zinc-800 rounded-xl flex flex-col gap-2">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs font-bold technical-font" style="color: ${node.color}">${node.persona.title}</span>
+                        <span class="text-[10px] text-zinc-500 bg-zinc-800/80 px-2 py-0.5 rounded font-mono">${node.role}</span>
+                    </div>
+                    <p class="text-xs text-zinc-300 leading-relaxed mt-1">${node.persona.desc}</p>
+                </div>
+
+                <div class="flex flex-col gap-2 border-t border-zinc-900 pt-4">
+                    <span class="text-[11px] font-bold text-zinc-500 uppercase tracking-wider technical-font">Linked Chain Channels:</span>
+                    <div class="flex flex-col gap-2">
+                        ${EDGES.filter(e => e.from === node.id || e.to === node.id).map(e => {
+                            const partner = e.from === node.id ? COMPANY_NODES.find(n => n.id === e.to) : COMPANY_NODES.find(n => n.id === e.from);
+                            return `
+                                <div class="p-2.5 bg-black/40 border border-zinc-900 rounded-lg flex justify-between items-center text-xs">
+                                    <span class="font-medium text-zinc-300">${partner.name}</span>
+                                    <span class="text-[10px] text-zinc-500 technical-font">${e.label}</span>
+                                </div>
+                            `;
+                        }).join("")}
+                    </div>
+                </div>
+
+                <div class="p-4 bg-purple-950/20 border border-purple-900/40 rounded-xl text-xs text-purple-300 leading-relaxed mt-auto">
+                    <strong>Persona Action:</strong> Click the Scenarios above or type a custom query to trigger dialogue cascades in which <strong>${node.name}</strong> will react based on its strategic interest.
+                </div>
+            `;
+        }
+
+        function resetSidebarToGlobal() {
+            document.getElementById("sidebar-category").textContent = "Systems Operation";
+            document.getElementById("sidebar-title").textContent = "AI Value Chain Overview";
+            document.getElementById("reset-btn").classList.add("hidden");
+
+            const content = document.getElementById("sidebar-content");
+            content.innerHTML = `
+                <!-- Dialogue Speed Controls -->
+                <div class="flex flex-col gap-2 p-3.5 bg-zinc-900/40 border border-zinc-800/60 rounded-xl">
+                    <div class="flex justify-between items-center">
+                        <span class="text-[11px] font-bold text-zinc-400 uppercase tracking-wider technical-font">⚙️ Dialogue Delay Speed</span>
+                        <span id="speed-val" class="text-[11px] font-bold text-purple-400 technical-font">${delaySpeed.toFixed(1)}s</span>
+                    </div>
+                    <input type="range" id="speed-slider" min="1.5" max="6.0" step="0.5" value="${delaySpeed}" class="w-full h-1 bg-zinc-800 rounded-lg appearance-none cursor-pointer">
+                </div>
+
+                <!-- Mode / Scenario Selection -->
+                <div class="flex flex-col gap-2.5">
+                    <span class="text-[11px] font-bold text-zinc-500 uppercase tracking-wider technical-font">1. Select Dialogue Scenario</span>
+                    <div class="grid grid-cols-1 gap-2">
+                        <button onclick="startScenario('hbm_crunch')" class="w-full text-left p-3.5 bg-zinc-900/50 hover:bg-purple-950/20 border border-zinc-800 hover:border-purple-800/50 rounded-xl transition-all flex flex-col gap-1">
+                            <div class="flex justify-between items-center w-full">
+                                <span class="font-bold text-xs text-white">📦 HBM4 & CoWoS Packaging Crunch</span>
+                                <span class="text-[9px] px-1.5 py-0.5 bg-purple-900/40 text-purple-300 border border-purple-800/40 rounded font-mono">SCENARIO 01</span>
+                            </div>
+                            <p class="text-[11px] text-zinc-400">NVIDIA & AMD demand memory; SK Hynix & Samsung clash; TSMC details packaging yield.</p>
+                        </button>
+
+                        <button onclick="startScenario('cooling_crisis')" class="w-full text-left p-3.5 bg-zinc-900/50 hover:bg-purple-950/20 border border-zinc-800 hover:border-purple-800/50 rounded-xl transition-all flex flex-col gap-1">
+                            <div class="flex justify-between items-center w-full">
+                                <span class="font-bold text-xs text-white">🔥 The 1.2kW Liquid Cooling Limit</span>
+                                <span class="text-[9px] px-1.5 py-0.5 bg-purple-900/40 text-purple-300 border border-purple-800/40 rounded font-mono">SCENARIO 02</span>
+                            </div>
+                            <p class="text-[11px] text-zinc-400">Vertiv warns of grid failures; Google & Microsoft analyze costs; ASML details thermal limits.</p>
+                        </button>
+
+                        <button onclick="startScenario('tpu_vs_gpu')" class="w-full text-left p-3.5 bg-zinc-900/50 hover:bg-purple-950/20 border border-zinc-800 hover:border-purple-800/50 rounded-xl transition-all flex flex-col gap-1">
+                            <div class="flex justify-between items-center w-full">
+                                <span class="font-bold text-xs text-white">🛡️ TPU v6 vs Blackwell GPU Duel</span>
+                                <span class="text-[9px] px-1.5 py-0.5 bg-purple-900/40 text-purple-300 border border-purple-800/40 rounded font-mono">SCENARIO 03</span>
+                            </div>
+                            <p class="text-[11px] text-zinc-400">Google & Microsoft pitch custom ASICs; NVIDIA brags; AMD fights back; ARM profits.</p>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Custom User Prompt Input -->
+                <div class="flex flex-col gap-2 border-t border-zinc-900 pt-4">
+                    <span class="text-[11px] font-bold text-zinc-500 uppercase tracking-wider technical-font">2. Trigger Custom Debate Topic</span>
+                    <div class="flex gap-2">
+                        <input type="text" id="custom-prompt-input" placeholder="e.g., ASML EUV delays, AI Bubble Burst, HBM Price Hike..." class="flex-1 bg-zinc-900/80 border border-zinc-800 focus:border-purple-500 rounded-xl px-3 py-2 text-xs text-white outline-none placeholder-zinc-500 transition-colors technical-font">
+                        <button onclick="triggerCustomDebate()" class="px-4 py-2 bg-purple-900 hover:bg-purple-800 text-purple-100 border border-purple-700/60 rounded-xl text-xs font-semibold transition-all">Debate</button>
+                    </div>
+                </div>
+
+                <!-- Live Dialogue Output Console (Terminal Style) -->
+                <div class="flex-1 flex flex-col gap-2 border-t border-zinc-900 pt-4 overflow-hidden">
+                    <div class="flex justify-between items-center">
+                        <span class="text-[11px] font-bold text-zinc-500 uppercase tracking-wider technical-font">3. Cognitive Communications Log</span>
+                        <span class="w-2 h-2 rounded-full bg-emerald-500 animate-ping"></span>
+                    </div>
+                    <div id="dialogue-log" class="flex-1 bg-black/60 border border-zinc-900 rounded-xl p-3 overflow-y-auto flex flex-col gap-2.5 font-mono text-[11px] leading-relaxed select-text">
+                        <div class="text-zinc-500">// Terminal standby. Select a scenario or enter a topic above.</div>
+                    </div>
+                </div>
+            `;
+
+            // Re-bind speed slider listener
+            const newSlider = document.getElementById("speed-slider");
+            const newVal = document.getElementById("speed-val");
+            newSlider.addEventListener("input", (e) => {
+                delaySpeed = parseFloat(e.target.value);
+                newVal.textContent = `${delaySpeed.toFixed(1)}s`;
+            });
+        }
+
+        document.getElementById("reset-btn").addEventListener("click", () => {
+            resetSidebarToGlobal();
+            resetCamera();
+        });
+
+        // Launch comets along edges
+        function launchParticles(fromId, toId, color) {
+            const fromNode = COMPANY_NODES.find(n => n.id === fromId);
+            const toNode = COMPANY_NODES.find(n => n.id === toId);
+            if (!fromNode || !toNode) return;
+
+            for (let i = 0; i < 5; i++) {
+                particles.push({
+                    fromX: fromNode.x,
+                    fromY: fromNode.y,
+                    toX: toNode.x,
+                    toY: toNode.y,
+                    progress: 0,
+                    speed: 0.01 + Math.random() * 0.015,
+                    color: color,
+                    offset: (Math.random() - 0.5) * 12,
+                    radius: 2 + Math.random() * 2
+                });
+            }
+        }
+
+        // Dialogue execution states
+        let currentDialogueSequence = [];
+        let currentSummary = null;
+        let sequenceIndex = 0;
+        let dialogueTimeout = null;
+
+        function runNextDialogueStep() {
+            if (sequenceIndex >= currentDialogueSequence.length) {
+                // Sequence finished, display final strategic summary & highlight bottlenecks
+                activeSpeakerIds = [];
+                speechBubbles = [];
+                if (currentSummary && currentSummary.bottleneckCompanyIds) {
+                    currentScenarioBottlenecks = currentSummary.bottleneckCompanyIds;
+                }
+                displayStrategicSummary();
+                return;
+            }
+
+            const step = currentDialogueSequence[sequenceIndex];
+            activeSpeakerIds = step.speakers.map(s => s.id);
+            speechBubbles = [];
+
+            const log = document.getElementById("dialogue-log");
+
+            // Process speakers in this step (Could be single or simultaneous)
+            step.speakers.forEach(speakerData => {
+                const node = COMPANY_NODES.find(n => n.id === speakerData.id);
+                if (node) {
+                    // Push individual speech bubble (bubble.x starts as node's anchor, bubble.renderX is computed later for offset)
+                    speechBubbles.push({
+                        id: speakerData.id,
+                        x: node.x,
+                        y: node.y - node.radius - 20,
+                        renderX: node.x, // will be offset in overlap prevention logic
+                        text: speakerData.text,
+                        color: node.color,
+                        opacity: 1.0,
+                        timer: delaySpeed - 0.2
+                    });
+
+                    // Particles
+                    if (speakerData.target) {
+                        launchParticles(speakerData.id, speakerData.target, node.color);
+                    } else {
+                        // Spread particles
+                        EDGES.filter(e => e.from === speakerData.id || e.to === speakerData.id).forEach(e => {
+                            const targetId = e.from === speakerData.id ? e.to : e.from;
+                            launchParticles(speakerData.id, targetId, node.color);
+                        });
+                    }
+
+                    // Append to terminal console
+                    if (log) {
+                        const time = new Date().toLocaleTimeString('ko-KR', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
+                        const messageDiv = document.createElement("div");
+                        messageDiv.className = "flex flex-col gap-0.5 border-l-2 pl-2 transition-all duration-300";
+                        messageDiv.style.borderColor = node.color;
+                        messageDiv.innerHTML = `
+                            <div class="flex justify-between items-center">
+                                <span class="font-bold text-xs" style="color: ${node.color}">[${node.name.toUpperCase()}]</span>
+                                <span class="text-[9px] text-zinc-600 font-mono">${time}</span>
+                            </div>
+                            <p class="text-zinc-200 mt-0.5">${speakerData.text}</p>
+                        `;
+                        log.appendChild(messageDiv);
+                    }
+                }
+            });
+
+            // Prevent Speech Bubbles overlap (horizontal separation)
+            if (speechBubbles.length > 1) {
+                const boxW = 240;
+                const minSeparation = boxW + 20; // safe separation distance
+
+                // Simple check for overlap (sort by x coordinate to separate neatly)
+                speechBubbles.sort((a, b) => a.x - b.x);
+                for (let i = 0; i < speechBubbles.length - 1; i++) {
+                    let left = speechBubbles[i];
+                    let right = speechBubbles[i + 1];
+                    let dist = Math.abs(left.renderX - right.renderX);
+                    if (dist < minSeparation) {
+                        let overlap = minSeparation - dist;
+                        left.renderX -= overlap / 2;
+                        right.renderX += overlap / 2;
+                    }
+                }
+            }
+
+            if (log) log.scrollTop = log.scrollHeight;
+
+            // Pan camera towards the center of active speakers
+            if (activeSpeakerIds.length > 0) {
+                let avgX = 0, avgY = 0;
+                activeSpeakerIds.forEach(id => {
+                    const node = COMPANY_NODES.find(n => n.id === id);
+                    if (node) { avgX += node.x; avgY += node.y; }
+                });
+                avgX /= activeSpeakerIds.length;
+                avgY /= activeSpeakerIds.length;
+
+                camera.targetX = canvas.width / 2 - avgX * camera.zoom;
+                camera.targetY = canvas.height / 2 - avgY * camera.zoom;
+            }
+
+            sequenceIndex++;
+            dialogueTimeout = setTimeout(runNextDialogueStep, delaySpeed * 1000);
+        }
+
+        // Post-scenario summary logger
+        function displayStrategicSummary() {
+            if (!currentSummary) return;
+
+            const log = document.getElementById("dialogue-log");
+            if (log) {
+                const summaryDiv = document.createElement("div");
+                summaryDiv.className = "mt-4 p-3 bg-purple-950/20 border border-purple-800/40 rounded-xl flex flex-col gap-2 border-dashed";
+                summaryDiv.innerHTML = `
+                    <div class="text-[11px] font-bold text-purple-300 tracking-wider uppercase font-mono border-b border-purple-900/50 pb-1">
+                        📊 Strategic Impact Assessment
+                    </div>
+                    <div class="flex flex-col gap-1 text-[11px]">
+                        <div>🚀 <strong class="text-emerald-400">Biggest Beneficiary:</strong> <span class="text-zinc-200">${currentSummary.winner}</span></div>
+                        <div class="mt-1">⚠️ <strong class="text-red-400">Core Bottleneck:</strong> <span class="text-zinc-200">${currentSummary.bottleneck}</span></div>
+                        <div class="h-[1px] bg-purple-950 my-1"></div>
+                        <p class="text-zinc-400 leading-relaxed italic mt-0.5">"${currentSummary.outlook}"</p>
+                    </div>
+                `;
+                log.appendChild(summaryDiv);
+                log.scrollTop = log.scrollHeight;
+            }
+        }
+
+        // Trigger predefined scenario
+        window.startScenario = function(scenarioId) {
+            if (dialogueTimeout) clearTimeout(dialogueTimeout);
+            speechBubbles = [];
+            particles = [];
+            currentScenarioBottlenecks = []; // reset bottlenecks
+
+            const data = SCENARIOS[scenarioId];
+            currentDialogueSequence = data ? data.sequence : [];
+            currentSummary = data ? data.summary : null;
+            sequenceIndex = 0;
+
+            const log = document.getElementById("dialogue-log");
+            log.innerHTML = `<div class="text-purple-400 font-bold">// Loading Scenario: ${scenarioId.toUpperCase()}...</div>`;
+
+            runNextDialogueStep();
+        };
+
+        // Trigger Custom debate
+        window.triggerCustomDebate = function() {
+            const input = document.getElementById("custom-prompt-input");
+            if (!input || !input.value.trim()) return;
+
+            const query = input.value.toLowerCase();
+            input.value = "";
+
+            if (dialogueTimeout) clearTimeout(dialogueTimeout);
+            speechBubbles = [];
+            particles = [];
+            currentScenarioBottlenecks = []; // reset bottlenecks
+
+            let matched = DEBATE_TEMPLATES.find(t => t.keywords.some(k => query.includes(k)));
+            const data = matched ? matched : FALLBACK_DEBATE;
+
+            currentDialogueSequence = data.sequence || data.dialogue || [];
+            currentSummary = data.summary || null;
+            sequenceIndex = 0;
+
+            const log = document.getElementById("dialogue-log");
+            log.innerHTML = `<div class="text-purple-400 font-bold">// Parsing custom debate prompt: "${query}"...</div>`;
+
+            runNextDialogueStep();
+        };
+
+        // Physical updates
+        function updatePhysics(dt) {
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.progress += p.speed;
+                if (p.progress >= 1.0) {
+                    particles.splice(i, 1);
+                }
+            }
+
+            for (let i = speechBubbles.length - 1; i >= 0; i--) {
+                const bubble = speechBubbles[i];
+                bubble.timer -= dt;
+                if (bubble.timer <= 0.5) {
+                    bubble.opacity = Math.max(0, bubble.timer / 0.5);
+                }
+                if (bubble.timer <= 0) {
+                    speechBubbles.splice(i, 1);
+                }
+            }
+        }
+
+        // Draw Math grid
+        function drawManimGrid() {
+            ctx.save();
+            ctx.strokeStyle = "rgba(255, 255, 255, 0.015)";
+            ctx.lineWidth = 1;
+
+            const spacing = 100;
+            const startX = Math.floor((-camera.x / camera.zoom) / spacing) * spacing - spacing;
+            const endX = startX + (canvas.width / camera.zoom) + spacing * 2;
+            const startY = Math.floor((-camera.y / camera.zoom) / spacing) * spacing - spacing;
+            const endY = startY + (canvas.height / camera.zoom) + spacing * 2;
+
+            for (let x = startX; x <= endX; x += spacing) {
+                ctx.beginPath();
+                ctx.moveTo(x, startY);
+                ctx.lineTo(x, endY);
+                ctx.stroke();
+            }
+
+            for (let y = startY; y <= endY; y += spacing) {
+                ctx.beginPath();
+                ctx.moveTo(startX, y);
+                ctx.lineTo(endX, y);
+                ctx.stroke();
+            }
+
+            ctx.strokeStyle = "rgba(255, 255, 255, 0.035)";
+            ctx.beginPath();
+            ctx.moveTo(startX, 0); ctx.lineTo(endX, 0);
+            ctx.moveTo(0, startY); ctx.lineTo(0, endY);
+            ctx.stroke();
+
+            ctx.restore();
+        }
+
+        // Draw Links
+        function drawEdges() {
+            ctx.save();
+            EDGES.forEach(edge => {
+                const from = COMPANY_NODES.find(n => n.id === edge.from);
+                const to = COMPANY_NODES.find(n => n.id === edge.to);
+                if (!from || !to) return;
+
+                const dx = to.x - from.x;
+                const dy = to.y - from.y;
+                const cp1X = from.x + dx * 0.5;
+                const cp1Y = from.y;
+                const cp2X = from.x + dx * 0.5;
+                const cp2Y = to.y;
+
+                const isSpeakerActive = activeSpeakerIds.includes(from.id) || activeSpeakerIds.includes(to.id);
+                ctx.strokeStyle = isSpeakerActive ? from.color : "rgba(255, 255, 255, 0.08)";
+                ctx.lineWidth = isSpeakerActive ? 2.0 : 1.0;
+
+                ctx.beginPath();
+                ctx.moveTo(from.x, from.y);
+                ctx.bezierCurveTo(cp1X, cp1Y, cp2X, cp2Y, to.x, to.y);
+                ctx.stroke();
+            });
+            ctx.restore();
+        }
+
+        // Draw flowing comets
+        function drawParticles() {
+            ctx.save();
+            particles.forEach(p => {
+                const dx = p.toX - p.fromX;
+                const dy = p.toY - p.fromY;
+                const cp1X = p.fromX + dx * 0.5;
+                const cp1Y = p.fromY;
+                const cp2X = p.fromX + dx * 0.5;
+                const cp2Y = p.toY;
+
+                const t = p.progress;
+                const mt = 1 - t;
+
+                const x = mt*mt*mt * p.fromX + 3*mt*mt*t * cp1X + 3*mt*t*t * cp2X + t*t*t * p.toX;
+                const y = mt*mt*mt * p.fromY + 3*mt*mt*t * cp1Y + 3*mt*t*t * cp2Y + t*t*t * p.toY;
+
+                ctx.fillStyle = p.color;
+                ctx.beginPath();
+                ctx.arc(x, y + p.offset, p.radius, 0, Math.PI * 2);
+                ctx.fill();
+            });
+            ctx.restore();
+        }
+
+        // Draw Nodes
+        function drawNodes() {
+            ctx.save();
+            COMPANY_NODES.forEach(node => {
+                const isSpeaker = activeSpeakerIds.includes(node.id);
+                const isBottleneck = currentScenarioBottlenecks.includes(node.id);
+
+                ctx.save();
+                ctx.translate(node.x, node.y);
+
+                // Draw extra bright neon glow for bottleneck nodes
+                if (isBottleneck) {
+                    ctx.shadowColor = node.color;
+                    // Pulsating shadow glow factor
+                    const pulse = 20 + Math.sin(Date.now() / 150) * 15;
+                    ctx.shadowBlur = pulse;
+                    ctx.strokeStyle = node.color;
+                    ctx.lineWidth = 4;
+                } else if (isSpeaker) {
+                    ctx.shadowColor = node.color;
+                    ctx.shadowBlur = 18;
+                    ctx.strokeStyle = node.color;
+                    ctx.lineWidth = 3;
+                } else {
+                    ctx.strokeStyle = "rgba(255, 255, 255, 0.15)";
+                    ctx.lineWidth = 1.5;
+                }
+
+                ctx.fillStyle = "rgba(10, 10, 15, 0.9)";
+                ctx.beginPath();
+                ctx.arc(0, 0, node.radius, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.stroke();
+
+                ctx.strokeStyle = isSpeaker || isBottleneck ? node.color : "rgba(255,255,255,0.05)";
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                ctx.arc(0, 0, node.radius - 7, 0, Math.PI * 2);
+                ctx.stroke();
+
+                ctx.shadowBlur = 0;
+                ctx.textAlign = "center";
+                
+                ctx.fillStyle = "#ffffff";
+                ctx.font = "bold 13px 'Inter'";
+                ctx.fillText(node.name, 0, 0);
+
+                ctx.fillStyle = isSpeaker || isBottleneck ? node.color : "rgba(255, 255, 255, 0.4)";
+                ctx.font = "bold 7.5px 'Fira Code'";
+                ctx.fillText(node.role.toUpperCase(), 0, 16);
+
+                // Render Warning Exclamation tag for Bottleneck nodes
+                if (isBottleneck) {
+                    ctx.save();
+                    ctx.translate(0, -node.radius - 12);
+                    
+                    ctx.fillStyle = node.color;
+                    ctx.font = "bold 9px 'Fira Code'";
+                    ctx.fillText("⚠️ BOTTLENECK", 0, 0);
+                    ctx.restore();
+                }
+
+                ctx.restore();
+            });
+            ctx.restore();
+        }
+
+        // Draw speech bubble boxes (Preventing overlaps by using renderX for drawing coordinates and x for anchor points)
+        function drawSpeechBubbles() {
+            ctx.save();
+            speechBubbles.forEach(bubble => {
+                ctx.globalAlpha = bubble.opacity;
+                
+                const boxW = 240;
+                const padding = 12;
+                
+                ctx.font = "11.5px 'Inter'";
+                const words = bubble.text.split(" ");
+                let lines = [];
+                let currentLine = "";
+                
+                words.forEach(w => {
+                    let testLine = currentLine + w + " ";
+                    let metrics = ctx.measureText(testLine);
+                    if (metrics.width > boxW - padding * 2) {
+                        lines.push(currentLine);
+                        currentLine = w + " ";
+                    } else {
+                        currentLine = testLine;
+                    }
+                });
+                lines.push(currentLine);
+
+                const boxH = lines.length * 17 + padding * 2;
+                const bx = bubble.renderX - boxW / 2;
+                const by = bubble.y - boxH;
+
+                ctx.shadowColor = bubble.color;
+                ctx.shadowBlur = 8;
+                ctx.fillStyle = "rgba(5, 5, 8, 0.95)";
+                ctx.strokeStyle = bubble.color;
+                ctx.lineWidth = 1.5;
+
+                ctx.beginPath();
+                ctx.roundRect(bx, by, boxW, boxH, 10);
+                ctx.fill();
+                ctx.stroke();
+
+                // Draw arrow from the shifted bubble box center (renderX) down to the original node anchor (x)
+                ctx.beginPath();
+                ctx.moveTo(bubble.renderX - 8, bubble.y);
+                ctx.lineTo(bubble.renderX + 8, bubble.y);
+                ctx.lineTo(bubble.x, bubble.y + 8);
+                ctx.closePath();
+                ctx.fill();
+                ctx.stroke();
+
+                ctx.shadowBlur = 0;
+                ctx.fillStyle = "#ffffff";
+                ctx.textAlign = "left";
+                ctx.font = "11.5px 'Inter'";
+                lines.forEach((line, i) => {
+                    ctx.fillText(line, bx + padding, by + padding + 11 + i * 17);
+                });
+            });
+            ctx.restore();
+        }
+
+        // Main Loop
+        function animate() {
+            camera.x += (camera.targetX - camera.x) * 0.1;
+            camera.y += (camera.targetY - camera.y) * 0.1;
+            camera.zoom += (camera.targetZoom - camera.zoom) * 0.1;
+
+            document.getElementById("zoom-txt").textContent = `${camera.zoom.toFixed(1)}x`;
+
+            ctx.fillStyle = "#050508";
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            ctx.save();
+            ctx.translate(camera.x, camera.y);
+            ctx.scale(camera.zoom, camera.zoom);
+
+            drawManimGrid();
+            drawEdges();
+            drawParticles();
+            drawNodes();
+            drawSpeechBubbles();
+
+            ctx.restore();
+
+            updatePhysics(1 / 60);
+
+            requestAnimationFrame(animate);
+        }
+
+        window.onload = function() {
+            animate();
+        };
+    </script>
+</body>
+</html>
