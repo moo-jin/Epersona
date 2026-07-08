@@ -241,6 +241,149 @@
       background: var(--panel);
       padding: 12px;
     }
+    .value-chain-output {
+      height: auto;
+      min-height: 620px;
+      border: 1px solid var(--line);
+      background: #050508;
+      padding: 0;
+    }
+    .value-chain-shell {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 340px;
+      min-height: 620px;
+      color: #e5edf7;
+    }
+    .value-chain-stage {
+      position: relative;
+      min-height: 620px;
+      overflow: hidden;
+      background:
+        radial-gradient(circle at 20% 18%, rgba(56, 189, 248, .12), transparent 26%),
+        radial-gradient(circle at 86% 76%, rgba(168, 85, 247, .12), transparent 30%),
+        #050508;
+    }
+    #valueChainCanvas {
+      width: 100%;
+      height: 620px;
+      display: block;
+      cursor: grab;
+    }
+    #valueChainCanvas:active {
+      cursor: grabbing;
+    }
+    .value-chain-empty {
+      position: absolute;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+      color: #93a4b8;
+      text-align: center;
+      pointer-events: none;
+    }
+    .value-chain-controls {
+      position: absolute;
+      left: 18px;
+      bottom: 16px;
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+    .value-chain-controls button,
+    .value-chain-chip {
+      border: 1px solid rgba(148, 163, 184, .26);
+      background: rgba(15, 23, 42, .84);
+      color: #e5edf7;
+      border-radius: 8px;
+      padding: 8px 11px;
+      font-size: 12px;
+    }
+    .value-chain-chip.active {
+      border-color: #38bdf8;
+      color: #67e8f9;
+      box-shadow: 0 0 16px rgba(56, 189, 248, .24);
+    }
+    .value-chain-panel {
+      min-height: 620px;
+      border-left: 1px solid rgba(148, 163, 184, .22);
+      background: rgba(8, 13, 24, .96);
+      padding: 16px;
+      overflow: auto;
+      font-size: 13px;
+      line-height: 1.45;
+    }
+    .value-chain-panel p {
+      color: #aab8c8;
+      margin: 8px 0 12px;
+    }
+    .value-chain-panel ul {
+      margin: 6px 0 14px;
+      padding-left: 18px;
+      color: #cbd5e1;
+    }
+    .value-chain-panel-title {
+      color: #67e8f9;
+      font-weight: 800;
+      font-size: 15px;
+      margin-bottom: 8px;
+    }
+    .value-chain-list-title {
+      color: #e2e8f0;
+      font-weight: 800;
+      margin-top: 12px;
+    }
+    .value-chain-metrics,
+    .value-chain-scenarios {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+      margin: 10px 0 14px;
+    }
+    .value-chain-metrics span {
+      border: 1px solid rgba(148, 163, 184, .22);
+      border-radius: 999px;
+      padding: 4px 8px;
+      color: #cbd5e1;
+      font-size: 12px;
+    }
+    .value-chain-round-title {
+      color: #f8fafc;
+      font-weight: 800;
+      margin: 12px 0 8px;
+    }
+    .value-chain-log {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .value-chain-log-item {
+      border-left: 2px solid #38bdf8;
+      background: rgba(15, 23, 42, .74);
+      padding: 8px 10px;
+      border-radius: 8px;
+    }
+    .value-chain-log-item strong,
+    .value-chain-log-item span,
+    .value-chain-log-item em {
+      display: block;
+    }
+    .value-chain-log-item strong {
+      color: #67e8f9;
+    }
+    .value-chain-log-item em {
+      color: #94a3b8;
+      font-style: normal;
+      margin-top: 4px;
+    }
+    .value-chain-muted {
+      color: #94a3b8;
+    }
+    .interaction-text {
+      height: 220px;
+      border: 0;
+      border-top: 1px solid var(--line);
+    }
     .output {
       display: none;
     }
@@ -250,6 +393,8 @@
     @media (max-width: 900px) {
       .grid { grid-template-columns: 1fr; }
       .api-row { grid-template-columns: 1fr; }
+      .value-chain-shell { grid-template-columns: 1fr; }
+      .value-chain-panel { border-left: 0; border-top: 1px solid rgba(148, 163, 184, .22); }
     }
   </style>
 </head>
@@ -348,7 +493,26 @@
       <pre id="monitor" class="output active">Ready.</pre>
       <pre id="report" class="output">The Markdown report will appear here.</pre>
       <pre id="comparison" class="output">The multi-company comparison will appear here.</pre>
-      <pre id="interactions" class="output">The interaction graph will appear here.</pre>
+      <div id="interactions" class="output value-chain-output">
+        <div class="value-chain-shell">
+          <div class="value-chain-stage">
+            <canvas id="valueChainCanvas"></canvas>
+            <div id="valueChainEmpty" class="value-chain-empty">Run a multi-company comparison to render an AI-generated value chain.</div>
+            <div class="value-chain-controls">
+              <button id="valueChainFitBtn" type="button">Fit View</button>
+              <button id="valueChainPlayBtn" type="button">Play Round</button>
+            </div>
+          </div>
+          <aside class="value-chain-panel">
+            <div id="valueChainSummary">No value chain loaded.</div>
+            <div id="valueChainScenarios" class="value-chain-scenarios"></div>
+            <div id="valueChainDetail"></div>
+            <div id="valueChainRoundTitle" class="value-chain-round-title">No round loaded.</div>
+            <div id="valueChainRoundLog" class="value-chain-log"></div>
+          </aside>
+        </div>
+        <pre id="interactionText" class="interaction-text">The interaction graph will appear here.</pre>
+      </div>
       <pre id="rounds" class="output">The round-based market simulation will appear here.</pre>
       <pre id="scenarios" class="output">Scenario branches will appear here.</pre>
       <pre id="quality" class="output">Data quality diagnostics will appear here.</pre>
@@ -387,6 +551,8 @@
     </fieldset>
   </main>
 
+  <script src="value_chain_adapter.js"></script>
+  <script src="value_chain_canvas.js"></script>
   <script>
     const companies = ["NVIDIA", "SK hynix", "Samsung Electronics", "TSMC", "Google", "Microsoft", "Apple"];
     let selectedCompanies = ["NVIDIA"];
@@ -398,6 +564,7 @@
     let cacheEntries = [];
     let renderedCacheEntries = [];
     let historyEntries = [];
+    let valueChainView = null;
     const API_BASE = window.location.protocol === "file:" ? "http://127.0.0.1:8765" : "";
 
     const $ = (id) => document.getElementById(id);
@@ -441,6 +608,9 @@
       document.querySelectorAll(".output").forEach((out) => out.classList.toggle("active", out.id === name));
       if (name === "cache") loadCacheEntries();
       if (name === "history") loadHistoryEntries();
+      if (name === "interactions" && valueChainView) {
+        setTimeout(() => valueChainView.fitView(), 40);
+      }
     }
 
     function renderPresets() {
@@ -494,6 +664,39 @@
       $("runEstimate").textContent = `${mode}. Selected ${count} ${count === 1 ? "company" : "companies"}. Estimated uncached AI calls: ${calls}. Cache hits can reduce this.`;
     }
 
+    function initValueChainView() {
+      if (valueChainView || !window.EpersonaValueChainCanvas) return;
+      valueChainView = window.EpersonaValueChainCanvas.create({
+        canvas: $("valueChainCanvas"),
+        empty: $("valueChainEmpty"),
+        detail: $("valueChainDetail"),
+        summary: $("valueChainSummary"),
+        scenarioBar: $("valueChainScenarios"),
+        roundTitle: $("valueChainRoundTitle"),
+        roundLog: $("valueChainRoundLog"),
+      });
+      $("valueChainFitBtn").onclick = () => valueChainView.fitView();
+      $("valueChainPlayBtn").onclick = () => valueChainView.nextRound();
+    }
+
+    function resetValueChain(message) {
+      if (valueChainView) valueChainView.clear(message);
+      setText("interactionText", message || "The interaction graph will appear here.");
+    }
+
+    function renderValueChainResult(data) {
+      initValueChainView();
+      const visualization = window.EpersonaValueChainAdapter
+        ? window.EpersonaValueChainAdapter.build(data)
+        : null;
+      if (visualization && valueChainView) {
+        valueChainView.load(visualization);
+      } else {
+        resetValueChain("No interaction graph returned for visualization.");
+      }
+      setText("interactionText", data.interaction_graph_markdown || JSON.stringify(data.interaction_graph, null, 2));
+    }
+
     function handleServerEvent(eventName, data) {
       if (eventName === "run_id") {
         currentRunId = data;
@@ -515,7 +718,7 @@
         if (data.result_type === "multi_company_comparison") {
           setText("report", data.comparison_markdown || "");
           setText("comparison", JSON.stringify(data.comparison, null, 2));
-          setText("interactions", data.interaction_graph_markdown || JSON.stringify(data.interaction_graph, null, 2));
+          renderValueChainResult(data);
           setText("rounds", data.round_simulation_markdown || JSON.stringify(data.round_simulation, null, 2));
           setText("scenarios", data.scenario_branches_markdown || JSON.stringify(data.scenario_branches, null, 2));
           setText("quality", renderQuality(data.evidence_quality, data.company_results || []));
@@ -538,7 +741,7 @@
 
         setText("report", data.markdown_report || "");
         setText("comparison", "Select two or more companies to generate a multi-company comparison.");
-        setText("interactions", "Select two or more companies to generate an interaction graph.");
+        resetValueChain("Select two or more companies to generate an interaction graph.");
         setText("rounds", "Select two or more companies to generate a round-based market simulation.");
         setText("scenarios", "Select two or more companies to generate scenario branches.");
         setText("quality", renderQuality(data.evidence_quality, []));
@@ -609,7 +812,7 @@
       setText("monitor", "[monitor] Run started.\n");
       setText("report", "The Markdown report will appear here.");
       setText("comparison", "The multi-company comparison will appear here.");
-      setText("interactions", "The interaction graph will appear here.");
+      resetValueChain("The interaction graph will appear here.");
       setText("rounds", "The round-based market simulation will appear here.");
       setText("scenarios", "Scenario branches will appear here.");
       setText("quality", "Data quality diagnostics will appear here.");
@@ -903,6 +1106,7 @@
     }
 
     renderPresets();
+    initValueChainView();
     loadRuntimeDiagnostics();
     document.querySelectorAll(".tab").forEach((tab) => tab.onclick = () => selectTab(tab.dataset.tab));
     $("runBtn").onclick = run;

@@ -9,7 +9,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
-from urllib.parse import unquote
+from urllib.parse import unquote, urlparse
 
 from app.core.controller import AppController
 from app.utils.errors import SimulationCancelledError
@@ -210,6 +210,10 @@ class Handler(BaseHTTPRequestHandler):
             self._events(run_id)
             return
 
+        if not self.path.startswith("/api/"):
+            self._static_file()
+            return
+
         self.send_error(HTTPStatus.NOT_FOUND)
 
     def do_POST(self) -> None:
@@ -366,6 +370,24 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
+
+    def _static_file(self) -> None:
+        relative = unquote(urlparse(self.path).path).lstrip("/")
+        path = (WEB_ROOT / relative).resolve()
+        if WEB_ROOT.resolve() not in path.parents:
+            self.send_error(HTTPStatus.FORBIDDEN)
+            return
+        if not path.is_file():
+            self.send_error(HTTPStatus.NOT_FOUND)
+            return
+        content_types = {
+            ".js": "text/javascript; charset=utf-8",
+            ".css": "text/css; charset=utf-8",
+            ".html": "text/html; charset=utf-8",
+            ".svg": "image/svg+xml",
+            ".png": "image/png",
+        }
+        self._send_file(path, content_types.get(path.suffix.lower(), "application/octet-stream"))
 
     def _json(self, data: dict[str, Any]) -> None:
         body = json.dumps(data, ensure_ascii=False).encode("utf-8")
