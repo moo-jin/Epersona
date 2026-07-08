@@ -42,18 +42,26 @@
     let dragging = false;
     let dragStart = {x: 0, y: 0, cameraX: 0, cameraY: 0};
 
-    function resize() {
+    function syncCanvasSize() {
       const rect = canvas.getBoundingClientRect();
       const scale = window.devicePixelRatio || 1;
-      canvas.width = Math.max(1, Math.floor(rect.width * scale));
-      canvas.height = Math.max(1, Math.floor(rect.height * scale));
+      const width = Math.max(1, Math.floor(rect.width * scale));
+      const height = Math.max(1, Math.floor(rect.height * scale));
+      if (canvas.width !== width) canvas.width = width;
+      if (canvas.height !== height) canvas.height = height;
       ctx.setTransform(scale, 0, 0, scale, 0, 0);
+      return rect;
+    }
+
+    function resize() {
+      syncCanvasSize();
       fitView();
     }
 
     function fitView() {
       if (!data || !data.nodes.length) return;
-      const rect = canvas.getBoundingClientRect();
+      const rect = syncCanvasSize();
+      if (rect.width < 2 || rect.height < 2) return;
       const xs = data.nodes.map((node) => node.x);
       const ys = data.nodes.map((node) => node.y);
       const minX = Math.min(...xs) - 180;
@@ -145,6 +153,7 @@
       renderNodeDetail();
       renderRoundLog();
       fitView();
+      window.setTimeout(resize, 60);
       startAnimation();
     }
 
