@@ -1,0 +1,98 @@
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_value_chain_tab_exposes_canvas_controls() -> None:
+    html = (PROJECT_ROOT / "app" / "web" / "index.html").read_text(encoding="utf-8")
+
+    assert 'data-tab="interactions">Value Chain</button>' in html
+    assert 'id="valueChainCanvas"' in html
+    assert 'id="valueChainAutoBtn"' in html
+    assert 'id="valueChainResetBtn"' in html
+    assert 'id="valueChainLegend"' in html
+
+
+def test_value_chain_adapter_accepts_schema_variants() -> None:
+    if not shutil.which("node"):
+        pytest.skip("Node.js is required for frontend adapter smoke test.")
+
+    script = r"""
+const fs = require('fs');
+const vm = require('vm');
+const code = fs.readFileSync('app/web/value_chain_adapter.js', 'utf8');
+const context = { window: {} };
+vm.createContext(context);
+vm.runInContext(code, context);
+const result = {
+  interaction_graph: {
+    event_summary: 'HBM shortage reshapes AI accelerator value chain.',
+    confidence: 0.82,
+    nodes: [
+      { id: 'nvidia', name: 'NVIDIA', type: 'company', summary: 'GPU platform leader.' },
+      { id: 'skh', name: 'SK hynix', type: 'company', summary: 'HBM supplier.' },
+      { id: 'tsmc', name: 'TSMC', type: 'supplier', summary: 'Advanced foundry.' },
+      { id: 'cloud', name: 'Cloud Buyers', type: 'customer', summary: 'Hyperscaler demand.' }
+    ],
+    edges: [
+      { from: 'nvidia', to: 'skh', relationship: 'depends_on', strength: 'high', label: 'HBM access' },
+      { from: 'tsmc', to: 'nvidia', relationship: 'supplies_to', strength: 'medium', label: 'CoWoS supply' },
+      { from: 'cloud', to: 'nvidia', relationship: 'pressures', strength: 'high', label: 'delivery pressure' }
+    ],
+    bottleneck_nodes: ['skh']
+  },
+  round_simulation: {
+    rounds: [{
+      round_number: 1,
+      title: 'Allocation',
+      actions: [{
+        actor: 'NVIDIA',
+        action: 'prioritizes strategic buyers',
+        targets: ['Cloud Buyers'],
+        rationale: 'maximize platform lock-in'
+      }]
+    }]
+  },
+  scenario_branches: {
+    scenarios: [{
+      name: 'Tight supply persists',
+      probability: 'medium',
+      core_assumption: 'HBM remains scarce',
+      trigger_conditions: ['yield issue'],
+      market_implications: ['premium pricing'],
+      early_indicators: ['lead times']
+    }]
+  }
+};
+const viz = context.window.EpersonaValueChainAdapter.build(result);
+console.log(JSON.stringify({
+  nodes: viz.nodes.length,
+  edges: viz.edges.length,
+  roundTargets: viz.rounds[0].actions[0].targets.length,
+  scenarios: viz.scenarios.length,
+  legendNodeTypes: viz.legend.nodeTypes.length
+}));
+"""
+    completed = subprocess.run(
+        ["node", "-e", script],
+        cwd=PROJECT_ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+    smoke = json.loads(completed.stdout)
+
+    assert smoke == {
+        "nodes": 4,
+        "edges": 3,
+        "roundTargets": 1,
+        "scenarios": 1,
+        "legendNodeTypes": 7,
+    }
