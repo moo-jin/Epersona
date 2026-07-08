@@ -120,16 +120,26 @@ Rules:
    regulators/policy actors, and market segments as separate nodes when relevant.
 2. Assign every node a value_chain_stage:
    upstream, core, downstream, external, market, resource, or other.
-3. Assign every node an importance level: high for target companies, active bottlenecks,
+3. Assign selected target companies to the core stage even when they also play supplier or customer roles.
+   Use edges and summaries to explain their upstream/downstream role.
+4. Assign every node an importance level: high for target companies, active bottlenecks,
    or actors that materially change bargaining power; medium for supporting actors; low for context nodes.
-4. Represent dependencies, supply relationships, demand pressure, regulation, competition,
+5. Represent dependencies, supply relationships, demand pressure, regulation, competition,
    substitution, constraints, and leverage shifts as directed edges.
-5. Assign every edge a value_flow:
+6. Use these edge direction semantics exactly:
+   - depends_on: source is the dependent actor; target is the required supplier/resource/capability.
+   - supplies_to: source provides the resource/product/capability; target receives it.
+   - pressures: source applies demand, pricing, policy, or competitive pressure; target receives pressure.
+   - constrains: source is the bottleneck/constraint; target is the constrained actor or market.
+   - regulates: source is the regulator/policy actor; target is the regulated actor or market.
+   - enables: source enables; target benefits from or uses the enabling capability.
+   - partners_with or competes_with may be two_way only when the relationship is genuinely mutual.
+7. Assign every edge a value_flow:
    materials, capacity, demand, capital, policy, information, constraint, or other.
-6. Keep relationships grounded in the provided inputs. Use unknowns instead of inventing unsupported facts.
-7. Use stable, simple node ids and make RoundAction.affects easy to match to node labels later.
-8. Include bottleneck nodes, leverage shifts, unknowns, and confidence.
-9. Output valid structured JSON only.
+8. Keep relationships grounded in the provided inputs. Use unknowns instead of inventing unsupported facts.
+9. Use stable, simple node ids and make RoundAction.affects easy to match to node labels later.
+10. Include bottleneck nodes, leverage shifts, unknowns, and confidence.
+11. Output valid structured JSON only.
 """.strip()
 
 
@@ -522,6 +532,15 @@ class OpenAIClient:
                     "market segments",
                 ],
                 "node_id_guidance": "Use short stable ids; labels should be human readable and reusable by later rounds.",
+                "direction_rules": {
+                    "depends_on": "source depends on target",
+                    "supplies_to": "source supplies target",
+                    "pressures": "source pressures target",
+                    "constrains": "source constrains target",
+                    "regulates": "source regulates target",
+                    "enables": "source enables target",
+                },
+                "target_company_stage_guidance": "All selected companies should usually be core nodes; express supplier/customer roles through edges and summaries.",
             },
         }
         self._emit(monitor_callback, f"[interaction-graph 2/3] Selected model: {model}.\n")

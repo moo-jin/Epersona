@@ -274,10 +274,10 @@
   function buildRounds(roundSimulation, nodes) {
     return ((roundSimulation || {}).rounds || []).map((round, roundIndex) => {
       const actions = (round.actions || []).map((action) => {
-        const actorId = findNodeId(nodes, action.actor);
         const targets = (action.affects || action.targets || [])
           .map((item) => findNodeId(nodes, item))
           .filter(Boolean);
+        const actorId = findNodeId(nodes, action.actor) || targets[0] || "";
         return {
           actor: action.actor || "Unknown",
           actorId,

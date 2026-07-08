@@ -51,6 +51,11 @@ from app.utils.file_utils import (
 )
 
 
+INTERACTION_GRAPH_CONTRACT_VERSION = "value_chain_v3"
+ROUND_SIMULATION_CONTRACT_VERSION = "value_chain_v3"
+SCENARIO_BRANCH_CONTRACT_VERSION = "value_chain_v3"
+
+
 class AppController:
     def __init__(
         self,
@@ -364,6 +369,7 @@ class AppController:
 
         interaction_hash = payload_hash(
             {
+                "contract_version": INTERACTION_GRAPH_CONTRACT_VERSION,
                 "company_payloads": combined_payload,
                 "comparison": model_to_dict(comparison),
             }
@@ -392,6 +398,7 @@ class AppController:
 
         round_hash = payload_hash(
             {
+                "contract_version": ROUND_SIMULATION_CONTRACT_VERSION,
                 "company_payloads": combined_payload,
                 "comparison": model_to_dict(comparison),
                 "interaction_graph": model_to_dict(interaction_graph),
@@ -422,6 +429,7 @@ class AppController:
 
         scenario_hash = payload_hash(
             {
+                "contract_version": SCENARIO_BRANCH_CONTRACT_VERSION,
                 "comparison": model_to_dict(comparison),
                 "interaction_graph": model_to_dict(interaction_graph),
                 "round_simulation": model_to_dict(round_simulation),

@@ -52,10 +52,10 @@ const result = {
       round_number: 1,
       title: 'Allocation',
       actions: [{
-        actor: 'NVIDIA',
-        action: 'prioritizes strategic buyers',
+        actor: 'Market shock',
+        action: 'forces customers to pressure accelerator supply',
         targets: ['Cloud Buyers'],
-        rationale: 'maximize platform lock-in'
+        rationale: 'demand remains stronger than supply'
       }]
     }]
   },
@@ -75,6 +75,7 @@ console.log(JSON.stringify({
   nodes: viz.nodes.length,
   edges: viz.edges.length,
   roundTargets: viz.rounds[0].actions[0].targets.length,
+  fallbackActorId: viz.rounds[0].actions[0].actorId,
   scenarios: viz.scenarios.length,
   legendNodeTypes: viz.legend.nodeTypes.length,
   firstStage: viz.nodes[0].stage,
@@ -95,6 +96,7 @@ console.log(JSON.stringify({
         "nodes": 4,
         "edges": 3,
         "roundTargets": 1,
+        "fallbackActorId": "cloud",
         "scenarios": 1,
         "legendNodeTypes": 7,
         "firstStage": "core",
