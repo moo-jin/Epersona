@@ -24,7 +24,7 @@
 - 결과 탭
   - Report
   - Comparison
-  - Interactions
+  - Value Chain
   - Rounds
   - Scenarios
   - Quality
@@ -154,9 +154,110 @@ Web UI도 데스크톱 GUI와 같은 `AppController` 파이프라인을 사용�
 
 입력 영역의 `Runtime` 줄에서 현재 서버가 사용하는 Python, `openai` 패키지 설치 여부, API 키 설정 여부를 확인할 수 있습니다. conda `base`와 `.venv`가 동시에 표시되는 환경에서는 `python` 명령이 다른 Python을 가리킬 수 있으므로 위처럼 `.\.venv\Scripts\python.exe`를 직접 실행하는 방식을 권장합니다.
 
-Web UI에서는 기업 프리셋을 여러 개 선택할 수 있습니다. 두 개 이상 선택한 상태로 실행하면 각 기업의 단독 대응을 먼저 생성한 뒤 `Comparison` 탭에 기업 간 상대적 포지션, 장점, 취약점, 예상 첫 행동, 협상력, 공통 병목을 비교합니다. 이후 `Interactions` 탭에는 기업/공급사/고객/병목 관계 그래프, `Rounds` 탭에는 라운드별 시장 상호작용, `Scenarios` 탭에는 base/upside/downside/shock 시나리오 분기가 표시됩니다. `Quality` 탭은 evidence 수, relevance, missing URL, unknowns, 중복 출처를 바탕으로 로컬 데이터 품질 점수를 보여줍니다. `History` 탭은 로컬 실행 기록의 생성 시각, 기업, 이벤트, 결과 종류, 품질 점수, 캐시 hit 여부를 보여줍니다.
+Web UI에서는 기업 프리셋을 여러 개 선택할 수 있습니다. 두 개 이상 선택한 상태로 실행하면 각 기업의 단독 대응을 먼저 생성한 뒤 `Comparison` 탭에 기업 간 상대적 포지션, 장점, 취약점, 예상 첫 행동, 협상력, 공통 병목을 비교합니다. 이후 `Value Chain` 탭에는 기업/공급사/고객/병목/시장/규제 노드와 관계선이 캔버스로 표시되고, `Rounds` 탭에는 라운드별 시장 상호작용, `Scenarios` 탭에는 base/upside/downside/shock 시나리오 분기가 표시됩니다. `Quality` 탭은 evidence 수, relevance, missing URL, unknowns, 중복 출처를 바탕으로 로컬 데이터 품질 점수를 보여줍니다. `History` 탭은 로컬 실행 기록의 생성 시각, 기업, 이벤트, 결과 종류, 품질 점수, 캐시 hit 여부를 보여줍니다.
 
-## 6. exe 빌드
+## 6. Value Chain 시각화
+
+`Value Chain` 탭은 여러 기업을 선택했을 때만 생성됩니다. 단일 기업 분석에서는 기업 간 관계 그래프가 없기 때문에 이 탭에 `Select two or more companies...` 안내가 표시됩니다.
+
+Value Chain은 고정 HTML 데모가 아니라, 실행 결과로 생성된 구조화 JSON을 브라우저 캔버스가 렌더링하는 방식입니다.
+
+```text
+기업 + 이벤트 입력
+  ↓
+기업별 context bundle 생성
+  - macro_context
+  - behavior_framework
+  - company_profile
+  - event_context
+  ↓
+기업별 simulation_response 생성
+  ↓
+multi_company_comparison 생성
+  ↓
+interaction_graph 생성
+  ↓
+round_simulation 생성
+  ↓
+scenario_branches 생성
+  ↓
+value_chain_adapter.js가 캔버스용 데이터로 변환
+  ↓
+value_chain_canvas.js가 노드, 엣지, 라운드 애니메이션을 렌더링
+```
+
+핵심 데이터는 `interaction_graph`입니다.
+
+```text
+nodes:
+  id, label, node_type, value_chain_stage, importance, summary
+
+edges:
+  source, target, relationship, strength, value_flow, rationale
+
+metadata:
+  bottleneck_nodes, leverage_shifts, unknowns, confidence
+```
+
+`value_chain_stage`는 노드가 가치사슬에서 어디에 놓이는지를 의미합니다.
+
+```text
+upstream    공급사, 생산/패키징/테스트 생태계
+core        선택된 분석 대상 기업
+downstream  고객, 수요처
+external    규제, 정책, 거시 환경
+market      시장 세그먼트
+resource    병목 자원 또는 핵심 capacity
+other       위 범주로 분류하기 어려운 노드
+```
+
+`value_flow`는 엣지가 어떤 흐름을 나타내는지를 의미합니다.
+
+```text
+materials    물리적 제품/부품/소재 흐름
+capacity     생산, 패키징, 테스트, 출하 capacity
+demand       고객 수요 또는 수요 압박
+capital      투자, CAPEX, 계약 자금 흐름
+policy       규제, 수출통제, 정책 영향
+information  로드맵, 인증, 협상 정보
+constraint   병목 또는 제약
+other        기타 관계
+```
+
+엣지 방향은 다음 의미로 생성되도록 프롬프트에 고정되어 있습니다.
+
+```text
+depends_on   source가 target에 의존
+supplies_to  source가 target에 공급
+pressures    source가 target에 압박
+constrains   source가 target을 제약
+regulates    source가 target을 규제
+enables      source가 target을 가능하게 함
+```
+
+오른쪽 패널은 네 개의 내부 탭으로 나뉩니다.
+
+```text
+Overview   병목, leverage shift, unknowns, legend
+Scenario   Base/Upside/Downside/Shock 시나리오 상세
+Round      현재 라운드 액션 로그
+Node       클릭한 노드의 stage, importance, 관련 엣지
+```
+
+`Play Round`는 `round_simulation`의 다음 라운드를 재생합니다. 라운드는 기업과 시장 참여자가 서로 영향을 주고받는 순서를 표현합니다. 현재 기본 흐름은 대략 `초기 충격 → 기업 1차 대응 → 상대방 반응 → 병목/협상력 변화 → 안정화 또는 재편`입니다. 라운드 수는 스키마에서 고정하지 않고 AI가 생성하지만, 보통 4~5개 라운드가 생성됩니다.
+
+시나리오 버튼은 다음 의미입니다.
+
+```text
+Base      기준 경로
+Upside    긍정적 전개
+Downside  부정적 전개
+Shock     정책, 공급망, 지정학 등 외부 충격 경로
+```
+
+주의: 여러 기업을 선택한 전체 분석은 API 호출이 많을 수 있습니다. 비용을 줄이려면 같은 입력을 다시 확인할 때 `Bypass cache`를 끄고 실행합니다. 캐시가 있으면 기업별 context, simulation, comparison, graph, round, scenario 결과를 재사용할 수 있습니다.
+
+## 7. exe 빌드
 
 Windows 배포용 exe는 아래 명령으로 빌드합니다.
 
@@ -178,7 +279,7 @@ dist\CorporatePersonaSimulator.exe
 
 `dist/`와 `build/`는 빌드 산출물이므로 GitHub에는 올리지 않습니다. 팀원은 각자 clone 후 위 명령으로 빌드하면 됩니다.
 
-## 7. 테스트
+## 8. 테스트
 
 수정 후에는 최소한 아래 테스트를 실행합니다.
 
@@ -192,7 +293,7 @@ python -m pytest -q
 python -m compileall app tests
 ```
 
-## 8. 캐시와 결과 파일
+## 9. 캐시와 결과 파일
 
 캐시 위치:
 
@@ -235,7 +336,9 @@ scenario_branches    기본 24시간
 
 최종 시뮬레이션 캐시는 context bundle hash를 포함하므로, 중간 컨텍스트가 바뀌면 이전 최종 판단을 재사용하지 않습니다. Multi-company comparison 캐시는 기업별 context와 simulation hash를 포함하므로, 개별 기업 분석 결과가 바뀌면 비교 결과도 새로 생성됩니다.
 
-## 9. Git 작업 규칙
+Value Chain 관련 캐시는 프롬프트/스키마 계약 버전을 hash에 포함합니다. `interaction_graph`, `round_simulation`, `scenario_branches`의 생성 규칙이 바뀌면 이전 캐시와 섞이지 않도록 새 캐시 키가 만들어집니다.
+
+## 10. Git 작업 규칙
 
 팀원이 수정할 때 권장 흐름:
 
@@ -261,7 +364,7 @@ git push
 - `__pycache__/`
 - `.pytest_cache/`
 
-## 10. 자주 생기는 문제
+## 11. 자주 생기는 문제
 
 ### API 호출이 안 되는 것처럼 보일 때
 
@@ -286,7 +389,7 @@ git push
 
 Stop은 cooperative cancel 방식입니다. 단계 사이에서는 바로 멈추고, 스트리밍 중에는 다음 이벤트에서 멈춥니다. 단일 네트워크 요청이 이미 진행 중이면 timeout 또는 응답이 돌아온 뒤 중단 처리됩니다.
 
-## 11. 팀 개발 메모
+## 12. 팀 개발 메모
 
 - 핵심 실행 흐름은 `app/core/controller.py`의 `AppController.run_simulation()`입니다.
 - 컨텍스트 생성은 `app/core/prompt_builder.py`에서 관리합니다.
@@ -295,3 +398,4 @@ Stop은 cooperative cancel 방식입니다. 단계 사이에서는 바로 멈추
 - OpenAI Responses API 호출과 streaming 처리는 `app/services/openai_client.py`에 있습니다.
 - 데스크톱 UI 수정은 `app/gui/main_window.py`에서 합니다.
 - Web UI 수정은 `app/web/index.html`, 서버 수정은 `app/web_server.py`에서 합니다.
+- Value Chain 데이터 변환은 `app/web/value_chain_adapter.js`, 캔버스 렌더링은 `app/web/value_chain_canvas.js`에서 합니다.
