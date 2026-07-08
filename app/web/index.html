@@ -308,10 +308,46 @@
       min-height: 620px;
       border-left: 1px solid rgba(148, 163, 184, .22);
       background: rgba(8, 13, 24, .96);
-      padding: 16px;
-      overflow: auto;
+      display: grid;
+      grid-template-rows: auto auto minmax(0, 1fr);
+      overflow: hidden;
       font-size: 13px;
       line-height: 1.45;
+    }
+    #valueChainSummary {
+      padding: 16px 16px 8px;
+    }
+    .value-chain-panel-tabs {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 6px;
+      padding: 0 16px 10px;
+      border-bottom: 1px solid rgba(148, 163, 184, .18);
+    }
+    .value-chain-panel-tab {
+      border: 1px solid rgba(148, 163, 184, .22);
+      background: rgba(15, 23, 42, .62);
+      color: #cbd5e1;
+      border-radius: 8px;
+      padding: 7px 5px;
+      font-size: 11px;
+      font-weight: 700;
+    }
+    .value-chain-panel-tab.active {
+      border-color: #38bdf8;
+      color: #67e8f9;
+      background: rgba(14, 116, 144, .24);
+    }
+    .value-chain-panel-body {
+      min-height: 0;
+      overflow-y: auto;
+      padding: 14px 16px 16px;
+    }
+    .value-chain-panel-section {
+      display: none;
+    }
+    .value-chain-panel-section.active {
+      display: block;
     }
     .value-chain-panel p {
       color: #aab8c8;
@@ -373,7 +409,7 @@
     .value-chain-round-title {
       color: #f8fafc;
       font-weight: 800;
-      margin: 12px 0 8px;
+      margin: 0 0 8px;
     }
     .value-chain-log {
       display: flex;
@@ -530,11 +566,29 @@
           </div>
           <aside class="value-chain-panel">
             <div id="valueChainSummary">No value chain loaded.</div>
-            <div id="valueChainScenarios" class="value-chain-scenarios"></div>
-            <div id="valueChainLegend"></div>
-            <div id="valueChainDetail"></div>
-            <div id="valueChainRoundTitle" class="value-chain-round-title">No round loaded.</div>
-            <div id="valueChainRoundLog" class="value-chain-log"></div>
+            <div id="valueChainPanelTabs" class="value-chain-panel-tabs">
+              <button class="value-chain-panel-tab active" type="button" data-panel="overview">Overview</button>
+              <button class="value-chain-panel-tab" type="button" data-panel="scenario">Scenario</button>
+              <button class="value-chain-panel-tab" type="button" data-panel="round">Round</button>
+              <button class="value-chain-panel-tab" type="button" data-panel="node">Node</button>
+            </div>
+            <div class="value-chain-panel-body">
+              <section id="valueChainOverviewPanel" class="value-chain-panel-section active" data-panel-section="overview">
+                <div id="valueChainOverview"></div>
+                <div id="valueChainLegend"></div>
+              </section>
+              <section id="valueChainScenarioPanel" class="value-chain-panel-section" data-panel-section="scenario">
+                <div id="valueChainScenarios" class="value-chain-scenarios"></div>
+                <div id="valueChainScenarioDetail"></div>
+              </section>
+              <section id="valueChainRoundPanel" class="value-chain-panel-section" data-panel-section="round">
+                <div id="valueChainRoundTitle" class="value-chain-round-title">No round loaded.</div>
+                <div id="valueChainRoundLog" class="value-chain-log"></div>
+              </section>
+              <section id="valueChainNodePanel" class="value-chain-panel-section" data-panel-section="node">
+                <div id="valueChainDetail"></div>
+              </section>
+            </div>
           </aside>
         </div>
         <pre id="interactionText" class="interaction-text">The interaction graph will appear here.</pre>
@@ -696,12 +750,15 @@
         canvas: $("valueChainCanvas"),
         empty: $("valueChainEmpty"),
         detail: $("valueChainDetail"),
+        overview: $("valueChainOverview"),
+        scenarioDetail: $("valueChainScenarioDetail"),
         summary: $("valueChainSummary"),
         scenarioBar: $("valueChainScenarios"),
         legend: $("valueChainLegend"),
         roundTitle: $("valueChainRoundTitle"),
         roundLog: $("valueChainRoundLog"),
         autoButton: $("valueChainAutoBtn"),
+        panelTabs: $("valueChainPanelTabs"),
       });
       $("valueChainFitBtn").onclick = () => valueChainView.fitView();
       $("valueChainPlayBtn").onclick = () => valueChainView.nextRound();

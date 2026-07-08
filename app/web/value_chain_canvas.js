@@ -15,12 +15,15 @@
     const canvas = options.canvas;
     const empty = options.empty;
     const detail = options.detail;
+    const overview = options.overview;
+    const scenarioDetail = options.scenarioDetail;
     const summary = options.summary;
     const scenarioBar = options.scenarioBar;
     const legend = options.legend;
     const roundTitle = options.roundTitle;
     const roundLog = options.roundLog;
     const autoButton = options.autoButton;
+    const panelTabs = options.panelTabs;
     const ctx = canvas.getContext("2d");
     let data = null;
     let particles = [];
@@ -29,6 +32,7 @@
     let activeEdgeKeys = [];
     let selectedNodeId = "";
     let activeScenarioKey = "";
+    let activePanel = "overview";
     let currentRoundIndex = -1;
     let autoPlayTimer = null;
     let autoPlaying = false;
@@ -86,6 +90,19 @@
       return nodeById(side === "from" ? edge.from : edge.to);
     }
 
+    function setPanel(name) {
+      activePanel = name || "overview";
+      if (!panelTabs) return;
+      panelTabs.querySelectorAll("[data-panel]").forEach((button) => {
+        button.classList.toggle("active", button.dataset.panel === activePanel);
+      });
+      const root = panelTabs.closest(".value-chain-panel");
+      if (!root) return;
+      root.querySelectorAll("[data-panel-section]").forEach((section) => {
+        section.classList.toggle("active", section.dataset.panelSection === activePanel);
+      });
+    }
+
     function clear(message) {
       data = null;
       particles = [];
@@ -95,9 +112,12 @@
       selectedNodeId = "";
       currentRoundIndex = -1;
       stopAutoPlay();
+      setPanel("overview");
       empty.textContent = message || "Run a multi-company comparison to render an AI-generated value chain.";
       empty.style.display = "grid";
       detail.innerHTML = "<div class=\"value-chain-panel-title\">Node Detail</div><p>Select a node after rendering.</p>";
+      if (overview) overview.innerHTML = "<div class=\"value-chain-panel-title\">Overview</div><p>No value chain loaded.</p>";
+      if (scenarioDetail) scenarioDetail.innerHTML = "<div class=\"value-chain-panel-title\">Scenario</div><p>No scenario loaded.</p>";
       summary.innerHTML = "No value chain loaded.";
       scenarioBar.innerHTML = "";
       if (legend) legend.innerHTML = "";
@@ -115,11 +135,14 @@
       activeScenarioKey = "";
       currentRoundIndex = -1;
       stopAutoPlay();
+      setPanel("overview");
       empty.style.display = "none";
       renderSummary();
       renderScenarios();
       renderLegend();
-      renderDetail();
+      renderOverview();
+      renderScenarioDetail();
+      renderNodeDetail();
       renderRoundLog();
       fitView();
       startAnimation();
@@ -186,15 +209,26 @@
     function selectScenario(key) {
       activeScenarioKey = activeScenarioKey === key ? "" : key;
       renderScenarios();
-      renderDetail();
+      renderScenarioDetail();
+      setPanel("scenario");
     }
 
-    function renderDetail() {
+    function renderOverview() {
       if (!data) return;
-      const node = nodeById(selectedNodeId);
+      if (!overview) return;
+      overview.innerHTML = `
+        <div class="value-chain-panel-title">Overview</div>
+        ${listSection("Bottlenecks", data.bottlenecks)}
+        ${listSection("Leverage Shifts", data.leverageShifts)}
+        ${listSection("Unknowns", data.unknowns)}
+      `;
+    }
+
+    function renderScenarioDetail() {
+      if (!data || !scenarioDetail) return;
       const scenario = data.scenarios.find((item) => item.key === activeScenarioKey);
       if (scenario) {
-        detail.innerHTML = `
+        scenarioDetail.innerHTML = `
           <div class="value-chain-panel-title">${escapeHtml(scenario.name)}</div>
           <p><strong>Probability:</strong> ${escapeHtml(scenario.probability || "-")}</p>
           <p>${escapeHtml(scenario.coreAssumption)}</p>
@@ -204,12 +238,19 @@
         `;
         return;
       }
+      scenarioDetail.innerHTML = `
+        <div class="value-chain-panel-title">Scenario</div>
+        <p>Select Base, Upside, Downside, or Shock to inspect a branch.</p>
+      `;
+    }
+
+    function renderNodeDetail() {
+      if (!data) return;
+      const node = nodeById(selectedNodeId);
       if (!node) {
         detail.innerHTML = `
           <div class="value-chain-panel-title">Node Detail</div>
           <p>Select a node to inspect its AI-generated role and relationship context.</p>
-          ${listSection("Bottlenecks", data.bottlenecks)}
-          ${listSection("Leverage Shifts", data.leverageShifts)}
         `;
         return;
       }
@@ -282,6 +323,7 @@
       }
       focusActiveNodes();
       renderRoundLog();
+      setPanel("round");
     }
 
     function startAutoPlay() {
@@ -604,10 +646,16 @@
         return Math.sqrt(dx * dx + dy * dy) <= node.radius;
       });
       selectedNodeId = hit ? hit.id : "";
-      renderDetail();
+      renderNodeDetail();
+      if (hit) setPanel("node");
     });
 
     window.addEventListener("resize", resize);
+    if (panelTabs) {
+      panelTabs.querySelectorAll("[data-panel]").forEach((button) => {
+        button.onclick = () => setPanel(button.dataset.panel);
+      });
+    }
     resize();
     clear();
 

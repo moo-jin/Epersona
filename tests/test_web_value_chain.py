@@ -17,6 +17,10 @@ def test_value_chain_tab_exposes_canvas_controls() -> None:
     assert 'id="valueChainAutoBtn"' in html
     assert 'id="valueChainResetBtn"' in html
     assert 'id="valueChainLegend"' in html
+    assert 'id="valueChainPanelTabs"' in html
+    assert 'data-panel="scenario"' in html
+    assert 'id="valueChainScenarioDetail"' in html
+    assert 'id="valueChainOverview"' in html
 
 
 def test_value_chain_adapter_accepts_schema_variants() -> None:
