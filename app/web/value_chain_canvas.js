@@ -17,16 +17,21 @@
     const detail = options.detail;
     const summary = options.summary;
     const scenarioBar = options.scenarioBar;
+    const legend = options.legend;
     const roundTitle = options.roundTitle;
     const roundLog = options.roundLog;
+    const autoButton = options.autoButton;
     const ctx = canvas.getContext("2d");
     let data = null;
     let particles = [];
     let bubbles = [];
     let activeNodeIds = [];
+    let activeEdgeKeys = [];
     let selectedNodeId = "";
     let activeScenarioKey = "";
     let currentRoundIndex = -1;
+    let autoPlayTimer = null;
+    let autoPlaying = false;
     let animationStarted = false;
     let lastFrame = performance.now();
     let camera = {x: 0, y: 0, zoom: 1, targetX: 0, targetY: 0, targetZoom: 1};
@@ -86,13 +91,16 @@
       particles = [];
       bubbles = [];
       activeNodeIds = [];
+      activeEdgeKeys = [];
       selectedNodeId = "";
       currentRoundIndex = -1;
+      stopAutoPlay();
       empty.textContent = message || "Run a multi-company comparison to render an AI-generated value chain.";
       empty.style.display = "grid";
       detail.innerHTML = "<div class=\"value-chain-panel-title\">Node Detail</div><p>Select a node after rendering.</p>";
       summary.innerHTML = "No value chain loaded.";
       scenarioBar.innerHTML = "";
+      if (legend) legend.innerHTML = "";
       roundTitle.textContent = "No round loaded.";
       roundLog.innerHTML = "";
     }
@@ -102,12 +110,15 @@
       particles = [];
       bubbles = [];
       activeNodeIds = [];
+      activeEdgeKeys = [];
       selectedNodeId = "";
       activeScenarioKey = "";
       currentRoundIndex = -1;
+      stopAutoPlay();
       empty.style.display = "none";
       renderSummary();
       renderScenarios();
+      renderLegend();
       renderDetail();
       renderRoundLog();
       fitView();
@@ -125,6 +136,35 @@
           <span>${data.rounds.length} rounds</span>
           <span>${Math.round((data.confidence || 0) * 100)}% confidence</span>
         </div>
+      `;
+    }
+
+    function renderLegend() {
+      if (!legend) return;
+      if (!data || !data.legend) {
+        legend.innerHTML = "";
+        return;
+      }
+      const usedTypes = new Set(data.nodes.map((node) => node.type));
+      const usedRelationships = new Set(data.edges.map((edge) => edge.relationship));
+      const nodeItems = (data.legend.nodeTypes || []).filter((item) => usedTypes.has(item.key));
+      const relationshipItems = (data.legend.relationships || []).filter((item) => usedRelationships.has(item.key));
+      legend.innerHTML = `
+        <div class="value-chain-list-title">Legend</div>
+        <div class="value-chain-legend-row">
+          ${nodeItems.map((item) => legendItem(item)).join("")}
+        </div>
+        <div class="value-chain-legend-row">
+          ${relationshipItems.map((item) => legendItem(item)).join("")}
+        </div>
+      `;
+    }
+
+    function legendItem(item) {
+      return `
+        <span class="value-chain-legend-item">
+          <i style="background:${escapeHtml(item.color)}"></i>${escapeHtml(item.label)}
+        </span>
       `;
     }
 
@@ -215,6 +255,7 @@
       currentRoundIndex = typeof index === "number" ? index : (currentRoundIndex + 1) % data.rounds.length;
       const round = data.rounds[currentRoundIndex];
       activeNodeIds = [];
+      activeEdgeKeys = [];
       bubbles = [];
       for (const action of round.actions) {
         if (!action.actorId) continue;
@@ -230,16 +271,54 @@
           life: 7.5,
         });
         const targets = action.targets.length ? action.targets : connectedTargets(node.id);
-        targets.slice(0, 3).forEach((targetId) => launchParticles(node.id, targetId, node.color));
+        targets.slice(0, 3).forEach((targetId) => {
+          activeEdgeKeys.push(edgeKey(node.id, targetId));
+          launchParticles(node.id, targetId, node.color);
+        });
       }
       focusActiveNodes();
       renderRoundLog();
+    }
+
+    function startAutoPlay() {
+      if (!data || !data.rounds.length) return;
+      stopAutoPlay();
+      autoPlaying = true;
+      if (autoButton) autoButton.textContent = "Pause";
+      playRound(currentRoundIndex < 0 ? 0 : currentRoundIndex);
+      autoPlayTimer = window.setInterval(() => playRound(), 7600);
+    }
+
+    function stopAutoPlay() {
+      if (autoPlayTimer) window.clearInterval(autoPlayTimer);
+      autoPlayTimer = null;
+      autoPlaying = false;
+      if (autoButton) autoButton.textContent = "Auto Play";
+    }
+
+    function toggleAutoPlay() {
+      if (autoPlaying) {
+        stopAutoPlay();
+      } else {
+        startAutoPlay();
+      }
     }
 
     function connectedTargets(nodeId) {
       return data.edges
         .filter((edge) => edge.from === nodeId || edge.to === nodeId)
         .map((edge) => edge.from === nodeId ? edge.to : edge.from);
+    }
+
+    function edgeKey(a, b) {
+      return `${a}→${b}`;
+    }
+
+    function isActiveEdge(edge) {
+      return activeEdgeKeys.includes(edgeKey(edge.from, edge.to))
+        || activeEdgeKeys.includes(edgeKey(edge.to, edge.from))
+        || activeNodeIds.includes(edge.from)
+        || activeNodeIds.includes(edge.to);
     }
 
     function launchParticles(fromId, toId, color) {
@@ -328,7 +407,7 @@
         const from = edgeEndpoint(edge, "from");
         const to = edgeEndpoint(edge, "to");
         if (!from || !to) return;
-        const active = activeNodeIds.includes(from.id) || activeNodeIds.includes(to.id);
+        const active = isActiveEdge(edge);
         ctx.strokeStyle = active ? edge.color : "rgba(255,255,255,0.13)";
         ctx.lineWidth = active ? edge.width + 1.3 : edge.width;
         ctx.beginPath();
@@ -336,6 +415,7 @@
         ctx.moveTo(from.x, from.y);
         ctx.bezierCurveTo(from.x + dx * 0.5, from.y, from.x + dx * 0.5, to.y, to.x, to.y);
         ctx.stroke();
+        drawArrowHead(from, to, edge, active);
         if (camera.zoom > 0.65) {
           ctx.fillStyle = active ? edge.color : "rgba(255,255,255,0.42)";
           ctx.font = "9px Consolas, monospace";
@@ -343,6 +423,25 @@
           ctx.fillText(edge.label, (from.x + to.x) / 2, (from.y + to.y) / 2 - 8);
         }
       });
+    }
+
+    function drawArrowHead(from, to, edge, active) {
+      if (edge.direction === "two_way") return;
+      const angle = Math.atan2(to.y - from.y, to.x - from.x);
+      const size = active ? 10 : 7;
+      const tx = to.x - Math.cos(angle) * (to.radius + 6);
+      const ty = to.y - Math.sin(angle) * (to.radius + 6);
+      ctx.save();
+      ctx.translate(tx, ty);
+      ctx.rotate(angle);
+      ctx.fillStyle = active ? edge.color : "rgba(255,255,255,0.22)";
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(-size, -size * 0.55);
+      ctx.lineTo(-size, size * 0.55);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
     }
 
     function drawParticles() {
@@ -514,6 +613,17 @@
       playRound,
       fitView,
       nextRound: () => playRound(),
+      toggleAutoPlay,
+      resetPlayback: () => {
+        stopAutoPlay();
+        activeNodeIds = [];
+        activeEdgeKeys = [];
+        bubbles = [];
+        particles = [];
+        currentRoundIndex = -1;
+        renderRoundLog();
+        fitView();
+      },
     };
   }
 

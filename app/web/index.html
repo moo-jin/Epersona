@@ -334,7 +334,8 @@
       margin-top: 12px;
     }
     .value-chain-metrics,
-    .value-chain-scenarios {
+    .value-chain-scenarios,
+    .value-chain-legend-row {
       display: flex;
       flex-wrap: wrap;
       gap: 7px;
@@ -346,6 +347,28 @@
       padding: 4px 8px;
       color: #cbd5e1;
       font-size: 12px;
+    }
+    .value-chain-legend-row {
+      margin: 8px 0;
+    }
+    .value-chain-legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      color: #cbd5e1;
+      font-size: 11px;
+      line-height: 1.2;
+      border: 1px solid rgba(148, 163, 184, .18);
+      border-radius: 999px;
+      padding: 4px 7px;
+      background: rgba(15, 23, 42, .54);
+    }
+    .value-chain-legend-item i {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      display: inline-block;
+      box-shadow: 0 0 8px currentColor;
     }
     .value-chain-round-title {
       color: #f8fafc;
@@ -480,7 +503,7 @@
         <button class="tab active" data-tab="monitor">Monitor</button>
         <button class="tab" data-tab="report">Report</button>
         <button class="tab" data-tab="comparison">Comparison</button>
-        <button class="tab" data-tab="interactions">Interactions</button>
+        <button class="tab" data-tab="interactions">Value Chain</button>
         <button class="tab" data-tab="rounds">Rounds</button>
         <button class="tab" data-tab="scenarios">Scenarios</button>
         <button class="tab" data-tab="quality">Quality</button>
@@ -501,11 +524,14 @@
             <div class="value-chain-controls">
               <button id="valueChainFitBtn" type="button">Fit View</button>
               <button id="valueChainPlayBtn" type="button">Play Round</button>
+              <button id="valueChainAutoBtn" type="button">Auto Play</button>
+              <button id="valueChainResetBtn" type="button">Reset</button>
             </div>
           </div>
           <aside class="value-chain-panel">
             <div id="valueChainSummary">No value chain loaded.</div>
             <div id="valueChainScenarios" class="value-chain-scenarios"></div>
+            <div id="valueChainLegend"></div>
             <div id="valueChainDetail"></div>
             <div id="valueChainRoundTitle" class="value-chain-round-title">No round loaded.</div>
             <div id="valueChainRoundLog" class="value-chain-log"></div>
@@ -672,11 +698,15 @@
         detail: $("valueChainDetail"),
         summary: $("valueChainSummary"),
         scenarioBar: $("valueChainScenarios"),
+        legend: $("valueChainLegend"),
         roundTitle: $("valueChainRoundTitle"),
         roundLog: $("valueChainRoundLog"),
+        autoButton: $("valueChainAutoBtn"),
       });
       $("valueChainFitBtn").onclick = () => valueChainView.fitView();
       $("valueChainPlayBtn").onclick = () => valueChainView.nextRound();
+      $("valueChainAutoBtn").onclick = () => valueChainView.toggleAutoPlay();
+      $("valueChainResetBtn").onclick = () => valueChainView.resetPlayback();
     }
 
     function resetValueChain(message) {
