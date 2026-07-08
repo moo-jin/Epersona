@@ -134,11 +134,17 @@ class Formatter:
         )
 
     def interaction_graph_to_markdown(self, graph: InteractionGraph) -> str:
-        node_rows = ["| ID | Label | Type | Summary |", "| --- | --- | --- | --- |"]
-        node_rows.extend(f"| {node.id} | {node.label} | {node.node_type} | {node.summary} |" for node in graph.nodes)
-        edge_rows = ["| Source | Relationship | Target | Strength | Rationale |", "| --- | --- | --- | --- | --- |"]
+        node_rows = ["| ID | Label | Type | Stage | Importance | Summary |", "| --- | --- | --- | --- | --- | --- |"]
+        node_rows.extend(
+            f"| {node.id} | {node.label} | {node.node_type} | {node.value_chain_stage} | {node.importance} | {node.summary} |"
+            for node in graph.nodes
+        )
+        edge_rows = [
+            "| Source | Relationship | Target | Strength | Value Flow | Rationale |",
+            "| --- | --- | --- | --- | --- | --- |",
+        ]
         edge_rows.extend(
-            f"| {edge.source} | {edge.relationship} | {edge.target} | {edge.strength} | {edge.rationale} |"
+            f"| {edge.source} | {edge.relationship} | {edge.target} | {edge.strength} | {edge.value_flow} | {edge.rationale} |"
             for edge in graph.edges
         )
         return "\n\n".join(

@@ -217,8 +217,12 @@
       detail.innerHTML = `
         <div class="value-chain-panel-title">${escapeHtml(node.name)}</div>
         <p><strong>${escapeHtml(node.role)}</strong>${node.isBottleneck ? " · Bottleneck" : ""}</p>
+        <div class="value-chain-metrics">
+          <span>stage: ${escapeHtml(node.stage || "other")}</span>
+          <span>importance: ${escapeHtml(node.importance || "medium")}</span>
+        </div>
         <p>${escapeHtml(node.summary)}</p>
-        ${listSection("Related Edges", related.map((edge) => `${edge.from} ${edge.label} ${edge.to}`))}
+        ${listSection("Related Edges", related.map((edge) => `${edge.from} ${edge.label} ${edge.to} (${edge.valueFlow || "other"})`))}
       `;
     }
 

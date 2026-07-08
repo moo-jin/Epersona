@@ -35,15 +35,15 @@ const result = {
     event_summary: 'HBM shortage reshapes AI accelerator value chain.',
     confidence: 0.82,
     nodes: [
-      { id: 'nvidia', name: 'NVIDIA', type: 'company', summary: 'GPU platform leader.' },
-      { id: 'skh', name: 'SK hynix', type: 'company', summary: 'HBM supplier.' },
-      { id: 'tsmc', name: 'TSMC', type: 'supplier', summary: 'Advanced foundry.' },
-      { id: 'cloud', name: 'Cloud Buyers', type: 'customer', summary: 'Hyperscaler demand.' }
+      { id: 'nvidia', name: 'NVIDIA', type: 'company', value_chain_stage: 'core', importance: 'high', summary: 'GPU platform leader.' },
+      { id: 'skh', name: 'SK hynix', type: 'company', value_chain_stage: 'upstream', importance: 'high', summary: 'HBM supplier.' },
+      { id: 'tsmc', name: 'TSMC', type: 'supplier', value_chain_stage: 'upstream', importance: 'medium', summary: 'Advanced foundry.' },
+      { id: 'cloud', name: 'Cloud Buyers', type: 'customer', value_chain_stage: 'downstream', importance: 'medium', summary: 'Hyperscaler demand.' }
     ],
     edges: [
-      { from: 'nvidia', to: 'skh', relationship: 'depends_on', strength: 'high', label: 'HBM access' },
-      { from: 'tsmc', to: 'nvidia', relationship: 'supplies_to', strength: 'medium', label: 'CoWoS supply' },
-      { from: 'cloud', to: 'nvidia', relationship: 'pressures', strength: 'high', label: 'delivery pressure' }
+      { from: 'nvidia', to: 'skh', relationship: 'depends_on', strength: 'high', value_flow: 'capacity', label: 'HBM access' },
+      { from: 'tsmc', to: 'nvidia', relationship: 'supplies_to', strength: 'medium', value_flow: 'materials', label: 'CoWoS supply' },
+      { from: 'cloud', to: 'nvidia', relationship: 'pressures', strength: 'high', value_flow: 'demand', label: 'delivery pressure' }
     ],
     bottleneck_nodes: ['skh']
   },
@@ -76,7 +76,9 @@ console.log(JSON.stringify({
   edges: viz.edges.length,
   roundTargets: viz.rounds[0].actions[0].targets.length,
   scenarios: viz.scenarios.length,
-  legendNodeTypes: viz.legend.nodeTypes.length
+  legendNodeTypes: viz.legend.nodeTypes.length,
+  firstStage: viz.nodes[0].stage,
+  firstFlow: viz.edges[0].valueFlow
 }));
 """
     completed = subprocess.run(
@@ -95,4 +97,6 @@ console.log(JSON.stringify({
         "roundTargets": 1,
         "scenarios": 1,
         "legendNodeTypes": 7,
+        "firstStage": "core",
+        "firstFlow": "capacity",
     }

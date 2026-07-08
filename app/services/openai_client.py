@@ -109,17 +109,27 @@ Rules:
 
 
 INTERACTION_GRAPH_SYSTEM_INSTRUCTION = """
-You are an interaction graph builder for corporate strategy simulation.
+You are a value-chain interaction graph builder for corporate strategy simulation.
 
 Build a directed relationship graph from the provided company contexts, individual simulations,
-and multi-company comparison.
+and multi-company comparison. The graph must be usable as a value-chain visualization,
+not only as a generic relationship map.
 
 Rules:
-1. Represent companies, key suppliers, customers, regulators, resources, and market segments as nodes.
-2. Represent dependencies, competitive pressure, supply relationships, constraints, and leverage shifts as edges.
-3. Keep relationships grounded in the provided inputs.
-4. Include bottleneck nodes, leverage shifts, unknowns, and confidence.
-5. Output valid structured JSON only.
+1. Represent target companies, upstream suppliers, bottleneck resources/capacity, downstream customers,
+   regulators/policy actors, and market segments as separate nodes when relevant.
+2. Assign every node a value_chain_stage:
+   upstream, core, downstream, external, market, resource, or other.
+3. Assign every node an importance level: high for target companies, active bottlenecks,
+   or actors that materially change bargaining power; medium for supporting actors; low for context nodes.
+4. Represent dependencies, supply relationships, demand pressure, regulation, competition,
+   substitution, constraints, and leverage shifts as directed edges.
+5. Assign every edge a value_flow:
+   materials, capacity, demand, capital, policy, information, constraint, or other.
+6. Keep relationships grounded in the provided inputs. Use unknowns instead of inventing unsupported facts.
+7. Use stable, simple node ids and make RoundAction.affects easy to match to node labels later.
+8. Include bottleneck nodes, leverage shifts, unknowns, and confidence.
+9. Output valid structured JSON only.
 """.strip()
 
 
@@ -127,14 +137,18 @@ ROUND_SIMULATION_SYSTEM_INSTRUCTION = """
 You are a round-based market interaction simulator.
 
 Simulate plausible strategic interaction rounds among the companies and market actors.
-Use the provided comparison and interaction graph.
+Use the provided comparison and interaction graph. The output will drive an animated value-chain
+playback, so actions and affected parties must map cleanly to graph nodes.
 
 Rules:
 1. Round 0 should summarize the initial shock.
 2. Later rounds should show company actions, reactions, second-order effects, and changing bottlenecks.
 3. Do not claim certainty or invent new evidence.
 4. Keep actions tied to incentives, constraints, and dependencies.
-5. Output valid structured JSON only.
+5. For each action, set affects to node labels or ids from the interaction graph whenever possible.
+6. Each round should include at least one concrete action and one market effect.
+7. Updated bottlenecks should reference graph node labels/ids or specific bottleneck resources.
+8. Output valid structured JSON only.
 """.strip()
 
 
@@ -142,13 +156,16 @@ SCENARIO_BRANCH_SYSTEM_INSTRUCTION = """
 You are a scenario branching analyst.
 
 Create base, upside, downside, and policy/supply shock branches from the provided comparison,
-interaction graph, and round simulation.
+interaction graph, and round simulation. The branches will be used to compare alternate
+value-chain states.
 
 Rules:
 1. Each branch must identify assumptions, triggers, company impacts, market implications, and early indicators.
-2. Keep branches distinct and decision-useful.
-3. Do not claim certainty.
-4. Output valid structured JSON only.
+2. Describe how bargaining power, bottlenecks, supply/capacity flows, demand pressure,
+   or policy constraints change across the value chain.
+3. Keep branches distinct and decision-useful.
+4. Do not claim certainty.
+5. Output valid structured JSON only.
 """.strip()
 
 
@@ -492,6 +509,20 @@ class OpenAIClient:
             "output_language": self._language_instruction(language),
             "companies": company_payloads,
             "comparison": comparison.model_dump(mode="json"),
+            "graph_requirements": {
+                "purpose": "render an AI-generated value-chain canvas",
+                "required_node_stages": ["upstream", "core", "downstream", "external", "market", "resource", "other"],
+                "required_edge_value_flows": ["materials", "capacity", "demand", "capital", "policy", "information", "constraint", "other"],
+                "include_when_supported": [
+                    "target companies",
+                    "upstream suppliers",
+                    "scarce resources or capacity bottlenecks",
+                    "downstream customers or demand centers",
+                    "regulators or policy actors",
+                    "market segments",
+                ],
+                "node_id_guidance": "Use short stable ids; labels should be human readable and reusable by later rounds.",
+            },
         }
         self._emit(monitor_callback, f"[interaction-graph 2/3] Selected model: {model}.\n")
         self._check_cancel(cancel_event, monitor_callback, "before interaction graph API request")
@@ -530,6 +561,15 @@ class OpenAIClient:
             "companies": company_payloads,
             "comparison": comparison.model_dump(mode="json"),
             "interaction_graph": interaction_graph.model_dump(mode="json"),
+            "round_requirements": {
+                "purpose": "animate company and actor moves on the value-chain canvas",
+                "affects_guidance": "Use node labels or ids from interaction_graph whenever possible.",
+                "round_design": [
+                    "Round 0 captures the immediate shock.",
+                    "Later rounds should show reactions, counter-reactions, and bottleneck changes.",
+                    "Each action should clearly affect one or more graph nodes when supported.",
+                ],
+            },
         }
         self._emit(monitor_callback, f"[round-simulation 2/3] Selected model: {model}.\n")
         self._check_cancel(cancel_event, monitor_callback, "before round simulation API request")
@@ -568,6 +608,16 @@ class OpenAIClient:
             "comparison": comparison.model_dump(mode="json"),
             "interaction_graph": interaction_graph.model_dump(mode="json"),
             "round_simulation": round_simulation.model_dump(mode="json"),
+            "scenario_requirements": {
+                "purpose": "compare alternate value-chain states",
+                "must_discuss": [
+                    "bottleneck movement",
+                    "bargaining power shifts",
+                    "supply or capacity flow changes",
+                    "demand pressure changes",
+                    "policy or external constraints when relevant",
+                ],
+            },
         }
         self._emit(monitor_callback, f"[scenario-branches 2/3] Selected model: {model}.\n")
         self._check_cancel(cancel_event, monitor_callback, "before scenario branches API request")

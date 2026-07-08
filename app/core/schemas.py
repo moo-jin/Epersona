@@ -246,6 +246,8 @@ class InteractionNode(BaseModel):
     id: str = Field(..., min_length=1)
     label: str = Field(..., min_length=1)
     node_type: Literal["company", "customer", "supplier", "regulator", "market_segment", "resource", "other"]
+    value_chain_stage: Literal["upstream", "core", "downstream", "external", "market", "resource", "other"] = "other"
+    importance: Literal["low", "medium", "high"] = "medium"
     summary: str = Field(..., min_length=1)
 
 
@@ -268,6 +270,7 @@ class InteractionEdge(BaseModel):
     ]
     direction: Literal["one_way", "two_way"] = "one_way"
     strength: Literal["low", "medium", "high"]
+    value_flow: Literal["materials", "capacity", "demand", "capital", "policy", "information", "constraint", "other"] = "other"
     rationale: str = Field(..., min_length=1)
 
 

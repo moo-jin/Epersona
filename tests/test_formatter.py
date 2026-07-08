@@ -157,7 +157,14 @@ def sample_interaction_graph() -> InteractionGraph:
         event_summary="HBM shortage affects AI accelerator supply chains.",
         nodes=[
             InteractionNode(id="nvidia", label="NVIDIA", node_type="company", summary="AI accelerator vendor."),
-            InteractionNode(id="sk_hynix", label="SK hynix", node_type="company", summary="HBM supplier."),
+            InteractionNode(
+                id="sk_hynix",
+                label="SK hynix",
+                node_type="company",
+                value_chain_stage="upstream",
+                importance="high",
+                summary="HBM supplier.",
+            ),
         ],
         edges=[
             InteractionEdge(
@@ -165,6 +172,7 @@ def sample_interaction_graph() -> InteractionGraph:
                 target="sk_hynix",
                 relationship="depends_on",
                 strength="high",
+                value_flow="capacity",
                 rationale="NVIDIA depends on HBM supply.",
             )
         ],
@@ -258,6 +266,7 @@ def test_formatter_renders_interaction_rounds_and_scenarios() -> None:
 
     assert "# Interaction Graph" in graph_markdown
     assert "depends_on" in graph_markdown
+    assert "capacity" in graph_markdown
     assert "# Round-Based Market Simulation" in round_markdown
     assert "Initial shortage" in round_markdown
     assert "# Scenario Branches" in scenario_markdown

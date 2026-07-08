@@ -57,6 +57,16 @@
     other: {x: 40, y: 280},
   };
 
+  const STAGE_BUCKETS = {
+    upstream: {x: -430, y: 25},
+    resource: {x: -250, y: 225},
+    core: {x: 0, y: 0},
+    downstream: {x: 430, y: 25},
+    market: {x: 270, y: 225},
+    external: {x: 0, y: -255},
+    other: {x: 40, y: 280},
+  };
+
   function normalize(value) {
     return String(value || "")
       .toLowerCase()
@@ -82,8 +92,8 @@
     return 54;
   }
 
-  function arrangeBucket(items, bucketName) {
-    const bucket = BUCKETS[bucketName] || BUCKETS.other;
+  function arrangeBucket(items, bucketName, stageName) {
+    const bucket = STAGE_BUCKETS[stageName] || BUCKETS[bucketName] || BUCKETS.other;
     items.sort((a, b) => (b.degree || 0) - (a.degree || 0) || a.name.localeCompare(b.name));
     if (items.length === 1) {
       items[0].x = bucket.x;
@@ -98,6 +108,16 @@
       item.x = bucket.x + Math.sin(index * 1.7) * spread;
       item.y = bucket.y + offset * vertical;
     });
+  }
+
+  function stageForType(type) {
+    if (type === "supplier") return "upstream";
+    if (type === "resource") return "resource";
+    if (type === "company") return "core";
+    if (type === "customer") return "downstream";
+    if (type === "market_segment") return "market";
+    if (type === "regulator") return "external";
+    return "other";
   }
 
   function computeDegree(nodes, graphEdges) {
@@ -190,6 +210,7 @@
     const bottlenecks = new Set((graph.bottleneck_nodes || []).map(normalize));
     const nodes = (graph.nodes || []).map((node, index) => {
       const type = node.node_type || node.type || "other";
+      const stage = node.value_chain_stage || node.stage || stageForType(type);
       const isBottleneck = bottlenecks.has(normalize(node.id))
         || bottlenecks.has(normalize(node.label))
         || bottlenecks.has(normalize(node.name));
@@ -198,6 +219,8 @@
         name: String(node.label || node.name || node.id || `Node ${index + 1}`),
         role: titleCase(type),
         type,
+        stage,
+        importance: node.importance || "medium",
         color: NODE_COLORS[type] || NODE_COLORS.other,
         radius: radiusFor(type, isBottleneck),
         summary: String(node.summary || ""),
@@ -209,11 +232,14 @@
 
     const byType = {};
     for (const node of nodes) {
-      const key = node.type || "other";
+      const key = `${node.stage || "other"}:${node.type || "other"}`;
       byType[key] = byType[key] || [];
       byType[key].push(node);
     }
-    Object.keys(byType).forEach((type) => arrangeBucket(byType[type], type));
+    Object.keys(byType).forEach((key) => {
+      const [stage, type] = key.split(":");
+      arrangeBucket(byType[key], type, stage);
+    });
     return nodes;
   }
 
@@ -226,6 +252,7 @@
         relationship: edge.relationship || "other",
         direction: edge.direction || "one_way",
         strength: edge.strength || "medium",
+        value_flow: edge.value_flow || edge.valueFlow || "other",
         rationale: edge.rationale || "",
         label: edge.label || titleCase(edge.relationship || "other"),
       }))
@@ -237,6 +264,7 @@
         relationship: edge.relationship,
         direction: edge.direction || "one_way",
         strength: edge.strength || "medium",
+        valueFlow: edge.value_flow || edge.valueFlow || "other",
         color: EDGE_COLORS[edge.relationship] || EDGE_COLORS.other,
         width: strengthWidth(edge.strength),
         rationale: edge.rationale || "",
