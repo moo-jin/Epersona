@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 import threading
-from typing import Callable
+from typing import Any, Callable
 
-from app.core.schemas import BehaviorFramework, CompanyProfile, EventContext, MacroContext
+from app.core.schemas import BehaviorFramework, CompanyProfile, EventContext, EventEvidence, EventJudgment, MacroContext
 from app.services.openai_client import OpenAIClient
 
 
@@ -64,6 +64,7 @@ class PromptBuilder:
         company_name: str,
         event: str,
         language: str = "default",
+        reuse_reference: dict[str, Any] | None = None,
         monitor_callback: Callable[[str], None] | None = None,
         stream_api_output: bool = True,
         cancel_event: threading.Event | None = None,
@@ -71,6 +72,27 @@ class PromptBuilder:
         return self.openai_client.build_event_context(
             company_name=company_name,
             event=event,
+            language=language,
+            reuse_reference=reuse_reference,
+            monitor_callback=monitor_callback,
+            stream_api_output=stream_api_output,
+            cancel_event=cancel_event,
+        )
+
+    def build_event_judgment(
+        self,
+        company_name: str,
+        event: str,
+        evidence: EventEvidence,
+        language: str = "default",
+        monitor_callback: Callable[[str], None] | None = None,
+        stream_api_output: bool = True,
+        cancel_event: threading.Event | None = None,
+    ) -> EventJudgment:
+        return self.openai_client.build_event_judgment(
+            company_name=company_name,
+            event=event,
+            evidence=evidence,
             language=language,
             monitor_callback=monitor_callback,
             stream_api_output=stream_api_output,

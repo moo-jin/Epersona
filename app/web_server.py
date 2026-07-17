@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlparse
 
+from app.core.cache_reuse import evaluate_cache_reuse_shadow
 from app.core.controller import AppController
 from app.utils.errors import SimulationCancelledError
 from app.utils.file_utils import cache_entry_detail, delete_cache_entry, list_cache_entries, model_to_dict
@@ -96,6 +97,12 @@ class RunState:
                         "scenario_branches": model_to_dict(result.scenario_branches) if result.scenario_branches else None,
                         "scenario_branches_markdown": result.scenario_branches_markdown,
                         "evidence_quality": model_to_dict(result.evidence_quality),
+                        "reuse_shadow_report": (
+                            model_to_dict(result.reuse_shadow_report) if result.reuse_shadow_report else None
+                        ),
+                        "reuse_applications": [
+                            model_to_dict(application) for application in result.reuse_applications
+                        ],
                         "company_results": [
                             {
                                 "context_bundle": model_to_dict(company_result.context_bundle),
@@ -104,6 +111,11 @@ class RunState:
                                 "markdown_report": company_result.markdown_report,
                                 "evidence_quality": model_to_dict(company_result.evidence_quality),
                                 "cache_hit": company_result.cache_hit,
+                                "reuse_shadow_report": (
+                                    model_to_dict(company_result.reuse_shadow_report)
+                                    if company_result.reuse_shadow_report
+                                    else None
+                                ),
                             }
                             for company_result in result.company_results
                         ],
@@ -147,6 +159,12 @@ class RunState:
                     "markdown_report": result.markdown_report,
                     "evidence_quality": model_to_dict(result.evidence_quality),
                     "cache_hit": result.cache_hit,
+                    "reuse_shadow_report": (
+                        model_to_dict(result.reuse_shadow_report) if result.reuse_shadow_report else None
+                    ),
+                    "reuse_applications": [
+                        model_to_dict(application) for application in result.reuse_applications
+                    ],
                 },
             )
             append_run_history(
@@ -217,6 +235,10 @@ class Handler(BaseHTTPRequestHandler):
         self.send_error(HTTPStatus.NOT_FOUND)
 
     def do_POST(self) -> None:
+        if self.path == "/api/cache/reuse-preview":
+            self._cache_reuse_preview()
+            return
+
         if self.path == "/api/run-stream":
             self._run_stream()
             return
@@ -243,6 +265,26 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         self.send_error(HTTPStatus.NOT_FOUND)
+
+    def _cache_reuse_preview(self) -> None:
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            payload = json.loads(self.rfile.read(length).decode("utf-8"))
+            company_names = payload_company_names(payload)
+            event = str(payload.get("event", "")).strip()
+            if not company_names or not event:
+                self.send_error(HTTPStatus.BAD_REQUEST, "company_names and event are required")
+                return
+            report = evaluate_cache_reuse_shadow(
+                event=event,
+                companies=company_names,
+                mode=str(payload.get("mode", "fast")),
+                language=str(payload.get("language", "default")),
+                bypass_cache=bool(payload.get("bypass_cache", False)),
+            )
+            self._json({"report": model_to_dict(report)})
+        except Exception as exc:
+            self.send_error(HTTPStatus.BAD_REQUEST, str(exc))
 
     def _cache_path_parts(self, prefix: str) -> tuple[str, str]:
         rest = self.path.removeprefix(prefix).strip("/")

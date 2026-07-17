@@ -72,6 +72,7 @@
       color: var(--muted);
       font-size: 13px;
       margin-top: 5px;
+      overflow-wrap: anywhere;
     }
     .presets, .checks, .actions, .tabs {
       display: flex;
@@ -187,6 +188,7 @@
     }
     .cache-toolbar {
       display: flex;
+      flex-wrap: wrap;
       gap: 8px;
       align-items: center;
       margin-bottom: 10px;
@@ -195,6 +197,45 @@
       width: 220px;
       font: 14px var(--mono);
       padding: 8px 10px;
+    }
+    .cache-summary {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .cache-summary-item {
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: #f7f9fc;
+      padding: 7px 10px;
+      font-size: 13px;
+    }
+    .cache-summary-item strong {
+      margin-left: 4px;
+    }
+    .cache-shadow {
+      border-left: 3px solid #2a6f97;
+      margin: 10px 0 14px;
+      padding: 8px 10px;
+    }
+    .cache-shadow h3 {
+      font-size: 14px;
+      margin: 0 0 6px;
+    }
+    .cache-shadow-signature {
+      margin-bottom: 8px;
+      font: 12px var(--mono);
+      color: var(--muted);
+      overflow-wrap: anywhere;
+    }
+    .cache-badge.warm {
+      background: #fff1cc;
+      color: #755300;
+    }
+    .cache-badge.miss {
+      background: #f1f3f5;
+      color: #59636e;
     }
     .cache-table {
       width: 100%;
@@ -227,8 +268,19 @@
       color: #196127;
     }
     .cache-badge.expired {
+      background: #f1f3f5;
+      color: #59636e;
+    }
+    .cache-badge.invalid {
       background: #fde8e8;
       color: #8a1f1f;
+    }
+    .cache-table tr.archived td {
+      color: #66717d;
+      background: #fafbfc;
+    }
+    .cache-table tr.invalid td {
+      background: #fff7f7;
     }
     .cache-detail {
       height: 220px;
@@ -450,10 +502,43 @@
       display: block;
     }
     @media (max-width: 900px) {
+      main { width: calc(100vw - 20px); margin: 12px auto; }
+      fieldset { min-width: 0; padding: 14px 12px 16px; }
       .grid { grid-template-columns: 1fr; }
       .api-row { grid-template-columns: 1fr; }
+      .tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .tab { min-width: 0; width: 100%; }
+      .output { min-width: 0; max-width: 100%; }
+      .cache-panel { width: 100%; }
       .value-chain-shell { grid-template-columns: 1fr; }
       .value-chain-panel { border-left: 0; border-top: 1px solid rgba(148, 163, 184, .22); }
+      .cache-shadow .cache-table,
+      .cache-shadow .cache-table tbody,
+      .cache-shadow .cache-table tr,
+      .cache-shadow .cache-table td {
+        display: block;
+        width: 100%;
+      }
+      .cache-shadow .cache-table thead {
+        display: none;
+      }
+      .cache-shadow .cache-table tr {
+        border-bottom: 1px solid var(--line);
+        padding: 7px 0;
+      }
+      .cache-shadow .cache-table td {
+        border: 0;
+        display: grid;
+        grid-template-columns: 84px minmax(0, 1fr);
+        gap: 8px;
+        padding: 4px 0;
+        overflow-wrap: anywhere;
+      }
+      .cache-shadow .cache-table td::before {
+        content: attr(data-label);
+        color: var(--muted);
+        font-weight: 700;
+      }
     }
   </style>
 </head>
@@ -602,21 +687,37 @@
       <div id="cache" class="output cache-panel">
         <div class="cache-toolbar">
           <button id="refreshCacheBtn" type="button">Refresh Cache</button>
+          <button id="evaluateReuseBtn" type="button" class="secondary">Evaluate Request</button>
           <select id="cacheTypeFilter">
             <option value="">All cache types</option>
             <option value="macro_context">Macro context</option>
             <option value="behavior_framework">Behavior framework</option>
             <option value="company_profile">Company profile</option>
             <option value="event_context">Event context</option>
+            <option value="event_evidence">Event evidence</option>
+            <option value="event_judgment">Event judgment</option>
             <option value="prompt_bundle">Legacy prompt bundle</option>
             <option value="final_simulation">Final simulation</option>
             <option value="multi_company_comparison">Multi-company comparison</option>
             <option value="interaction_graph">Interaction graph</option>
+            <option value="base_value_chain">Base value chain</option>
+            <option value="event_graph_overlay">Event graph overlay</option>
             <option value="round_simulation">Round simulation</option>
             <option value="scenario_branches">Scenario branches</option>
           </select>
+          <select id="cacheStateFilter">
+            <option value="">Active and archived</option>
+            <option value="active">Active only</option>
+            <option value="archived">Archived only</option>
+            <option value="invalid">Invalid only</option>
+          </select>
           <span class="hint" id="cacheStatus">Cache entries have not been loaded.</span>
         </div>
+        <div id="cacheSummary" class="cache-summary"></div>
+        <section class="cache-shadow" aria-labelledby="cacheShadowTitle">
+          <h3 id="cacheShadowTitle">Semantic Reuse Policy</h3>
+          <div id="cacheShadowContent" class="hint">No request has been evaluated in this session.</div>
+        </section>
         <div id="cacheList"></div>
         <pre id="cacheDetail" class="cache-detail">Select View on a cache row to inspect the JSON payload.</pre>
       </div>
@@ -643,6 +744,8 @@
     let lastStatus = "Ready";
     let cacheEntries = [];
     let renderedCacheEntries = [];
+    let latestReuseShadowReport = null;
+    let latestReuseApplications = [];
     let historyEntries = [];
     let valueChainView = null;
     const API_BASE = window.location.protocol === "file:" ? "http://127.0.0.1:8765" : "";
@@ -686,7 +789,10 @@
     function selectTab(name) {
       document.querySelectorAll(".tab").forEach((tab) => tab.classList.toggle("active", tab.dataset.tab === name));
       document.querySelectorAll(".output").forEach((out) => out.classList.toggle("active", out.id === name));
-      if (name === "cache") loadCacheEntries();
+      if (name === "cache") {
+        loadCacheEntries();
+        if (!latestReuseShadowReport) loadReusePreview();
+      }
       if (name === "history") loadHistoryEntries();
       if (name === "interactions" && valueChainView) {
         setTimeout(() => valueChainView.fitView(), 40);
@@ -802,6 +908,9 @@
       }
 
       if (eventName === "result") {
+        latestReuseShadowReport = data.reuse_shadow_report || null;
+        latestReuseApplications = data.reuse_applications || [];
+        renderReuseShadowReport(latestReuseShadowReport, undefined, latestReuseApplications);
         if (data.result_type === "multi_company_comparison") {
           setText("report", data.comparison_markdown || "");
           setText("comparison", JSON.stringify(data.comparison, null, 2));
@@ -906,6 +1015,10 @@
       setText("prompt", "The context bundle will appear here.");
       setText("json", "The full JSON result will appear here.");
       setText("evidence", "Evidence summary will appear here.");
+      latestReuseShadowReport = null;
+      latestReuseApplications = [];
+      renderReuseShadowReport(null, "Evaluating the current request before cache writes...");
+      await loadReusePreview();
       selectTab("monitor");
       setRunning(true);
       setStatus("Starting...");
@@ -1023,6 +1136,64 @@
       return value.replaceAll("_", " ");
     }
 
+    function cacheEntryState(entry) {
+      if (["active", "archived", "invalid"].includes(entry.cache_state)) return entry.cache_state;
+      if (entry.label === "Unreadable cache file") return "invalid";
+      return entry.expired ? "archived" : "active";
+    }
+
+    function renderReuseShadowReport(
+      report,
+      emptyMessage = "No request has been evaluated in this session.",
+      applications = [],
+    ) {
+      if (!report || !report.signature) {
+        $("cacheShadowContent").innerHTML = `<span class="hint">${escapeHtml(emptyMessage)}</span>`;
+        return;
+      }
+      const signature = report.signature;
+      const decisions = report.decisions || [];
+      const rows = decisions.map((item) => `
+        <tr>
+          <td data-label="Cache">${escapeHtml(cacheTypeLabel(item.cache_type || ""))}</td>
+          <td data-label="Target">${escapeHtml(item.target || "-")}</td>
+          <td data-label="Decision"><span class="cache-badge ${item.decision === "hard" ? "" : item.decision === "warm" ? "warm" : "miss"}">${escapeHtml(item.decision || "miss")}</span></td>
+          <td data-label="Application">${escapeHtml((item.application || "recompute").replaceAll("_", " "))}</td>
+          <td data-label="Similarity">${Number(item.similarity || 0).toFixed(2)}<div class="hint">${escapeHtml(item.matched_label || "No match")}</div></td>
+          <td data-label="Reason">${escapeHtml(item.reason || "")}</td>
+        </tr>
+      `).join("");
+      const bypassNote = report.bypass_cache_requested
+        ? " Cache bypass was requested; these are policy projections only."
+        : report.semantic_reuse_enabled
+          ? " Semantic event-context reuse is enabled. Other analytical caches remain exact-only."
+          : " Semantic reuse is disabled; all analytical caches remain exact-only.";
+      const applicationRows = applications.map((item) => `
+        <li><strong>${escapeHtml((item.action || "").replaceAll("_", " "))}</strong> · ${escapeHtml(item.target || "-")} · ${escapeHtml(item.source_filename || "")}</li>
+      `).join("");
+      const applicationSummary = applicationRows
+        ? `<div class="cache-shadow-signature"><strong>Applied this run</strong><ul>${applicationRows}</ul></div>`
+        : "";
+      $("cacheShadowContent").innerHTML = `
+        <div class="cache-shadow-signature">
+          ${escapeHtml(signature.scenario_type || "unknown")} |
+          concepts: ${escapeHtml((signature.concepts || []).join(", ") || "none")} |
+          direction: ${escapeHtml((signature.directions || []).join(", ") || "unspecified")}
+        </div>
+        <div class="cache-summary">
+          <span class="cache-summary-item">Hard <strong>${Number(report.hard_count || 0)}</strong></span>
+          <span class="cache-summary-item">Warm <strong>${Number(report.warm_count || 0)}</strong></span>
+          <span class="cache-summary-item">Miss <strong>${Number(report.miss_count || 0)}</strong></span>
+          <span class="hint">${escapeHtml(bypassNote)}</span>
+        </div>
+        ${applicationSummary}
+        <table class="cache-table">
+          <thead><tr><th>Cache</th><th>Target</th><th>Decision</th><th>Application</th><th>Similarity</th><th>Reason</th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table>
+      `;
+    }
+
     function escapeHtml(value) {
       return String(value || "").replace(/[&<>"']/g, (char) => ({
         "&": "&amp;",
@@ -1034,27 +1205,51 @@
     }
 
     function renderCacheEntries() {
-      const filter = $("cacheTypeFilter").value;
-      const entries = filter ? cacheEntries.filter((entry) => entry.cache_type === filter) : cacheEntries;
+      const typeFilter = $("cacheTypeFilter").value;
+      const stateFilter = $("cacheStateFilter").value;
+      const activeCount = cacheEntries.filter((entry) => cacheEntryState(entry) === "active").length;
+      const archivedCount = cacheEntries.filter((entry) => cacheEntryState(entry) === "archived").length;
+      const invalidCount = cacheEntries.filter((entry) => cacheEntryState(entry) === "invalid").length;
+      const entries = cacheEntries.filter((entry) => (
+        (!typeFilter || entry.cache_type === typeFilter)
+        && (!stateFilter || cacheEntryState(entry) === stateFilter)
+      ));
       renderedCacheEntries = entries;
       $("cacheStatus").textContent = `${entries.length} shown / ${cacheEntries.length} total`;
+      $("cacheSummary").innerHTML = `
+        <span class="cache-summary-item">Active <strong>${activeCount}</strong></span>
+        <span class="cache-summary-item">Archived <strong>${archivedCount}</strong></span>
+        ${invalidCount ? `<span class="cache-summary-item">Invalid <strong>${invalidCount}</strong></span>` : ""}
+        <span class="hint">Active entries can be reused only when the request key matches. Archived entries remain on disk but are ignored by runs.</span>
+      `;
       if (!entries.length) {
         $("cacheList").innerHTML = "<div class=\"hint\">No cache entries found.</div>";
         return;
       }
-      const rows = entries.map((entry, index) => `
-        <tr>
+      const rows = entries.map((entry, index) => {
+        const state = cacheEntryState(entry);
+        const reason = entry.status_reason || (state === "active"
+          ? "TTL valid; reusable when the request cache key matches."
+          : state === "invalid"
+            ? "The cache file could not be read and will not be reused."
+            : "TTL expired; retained for inspection only.");
+        return `
+        <tr class="${escapeHtml(state)}">
           <td>${escapeHtml(cacheTypeLabel(entry.cache_type))}</td>
           <td><strong>${escapeHtml(entry.label || "-")}</strong><div class="hint">${escapeHtml(entry.summary || "")}</div></td>
           <td>${formatCacheDate(entry.created_at)}<div class="hint">age ${formatAge(entry.age_seconds || 0)}</div></td>
           <td>${formatCacheDate(entry.expires_at)}<div class="hint">${entry.ttl_hours}h TTL</div></td>
-          <td><span class="cache-badge ${entry.expired ? "expired" : ""}">${entry.expired ? "expired" : "fresh"}</span></td>
+          <td>
+            <span class="cache-badge ${state === "active" ? "" : state === "invalid" ? "invalid" : "expired"}">${escapeHtml(state)}</span>
+            <div class="hint">${escapeHtml(reason)}</div>
+          </td>
           <td>
             <button type="button" class="secondary cache-view" data-index="${index}">View</button>
             <button type="button" class="danger cache-delete" data-index="${index}">Delete</button>
           </td>
         </tr>
-      `).join("");
+      `;
+      }).join("");
       $("cacheList").innerHTML = `
         <table class="cache-table">
           <thead>
@@ -1093,6 +1288,28 @@
         renderCacheEntries();
       } catch (error) {
         $("cacheStatus").textContent = `Failed to load cache: ${error}`;
+      }
+    }
+
+    async function loadReusePreview() {
+      try {
+        const request = payload();
+        if (!request.event.trim() || !request.company_names.length) {
+          renderReuseShadowReport(null, "Enter an event and select at least one company.");
+          return;
+        }
+        const res = await fetch(`${API_BASE}/api/cache/reuse-preview`, {
+          method: "POST",
+          headers: {"Content-Type": "application/json"},
+          body: JSON.stringify(request),
+        });
+        if (!res.ok) throw new Error(await res.text());
+        const data = await res.json();
+        latestReuseShadowReport = data.report || null;
+        latestReuseApplications = [];
+        renderReuseShadowReport(latestReuseShadowReport, undefined, latestReuseApplications);
+      } catch (error) {
+        renderReuseShadowReport(null, `Failed to evaluate cache reuse: ${error}`);
       }
     }
 
@@ -1199,7 +1416,9 @@
     $("runBtn").onclick = run;
     $("stopBtn").onclick = stop;
     $("refreshCacheBtn").onclick = loadCacheEntries;
+    $("evaluateReuseBtn").onclick = loadReusePreview;
     $("cacheTypeFilter").onchange = renderCacheEntries;
+    $("cacheStateFilter").onchange = renderCacheEntries;
     $("refreshHistoryBtn").onclick = loadHistoryEntries;
     $("clearHistoryBtn").onclick = clearHistoryEntries;
   </script>

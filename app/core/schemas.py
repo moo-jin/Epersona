@@ -72,6 +72,54 @@ class EventContext(BaseModel):
     evidence_summary: list[EvidenceItem] = Field(default_factory=list)
     unknowns: list[str] = Field(default_factory=list)
 
+    def to_evidence(self) -> "EventEvidence":
+        return EventEvidence(
+            company_name=self.company_name,
+            event_summary=self.event_summary,
+            affected_segments=self.affected_segments,
+            evidence_summary=self.evidence_summary,
+        )
+
+    def to_judgment(self) -> "EventJudgment":
+        return EventJudgment(
+            company_name=self.company_name,
+            pressure_points=self.pressure_points,
+            likely_constraints=self.likely_constraints,
+            unknowns=self.unknowns,
+        )
+
+    @classmethod
+    def from_parts(cls, evidence: "EventEvidence", judgment: "EventJudgment") -> "EventContext":
+        if evidence.company_name.casefold() != judgment.company_name.casefold():
+            raise ValueError("event evidence and judgment must refer to the same company")
+        return cls(
+            company_name=evidence.company_name,
+            event_summary=evidence.event_summary,
+            affected_segments=evidence.affected_segments,
+            pressure_points=judgment.pressure_points,
+            likely_constraints=judgment.likely_constraints,
+            evidence_summary=evidence.evidence_summary,
+            unknowns=judgment.unknowns,
+        )
+
+
+class EventEvidence(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    company_name: str = Field(..., min_length=1)
+    event_summary: str = Field(..., min_length=1)
+    affected_segments: list[str] = Field(default_factory=list)
+    evidence_summary: list[EvidenceItem] = Field(default_factory=list)
+
+
+class EventJudgment(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    company_name: str = Field(..., min_length=1)
+    pressure_points: list[str] = Field(default_factory=list)
+    likely_constraints: list[str] = Field(default_factory=list)
+    unknowns: list[str] = Field(default_factory=list)
+
 
 class ContextBundle(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -147,6 +195,60 @@ class SimulationRequest(BaseModel):
     mode: Literal["fast", "high_quality"] = "fast"
     language: Literal["default", "english"] = "default"
     bypass_cache: bool = False
+
+
+class ScenarioSignature(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    version: str = "scenario_signature_v1"
+    original_event: str = Field(..., min_length=1)
+    normalized_event: str = Field(..., min_length=1)
+    scenario_type: str = Field(..., min_length=1)
+    concepts: list[str] = Field(default_factory=list)
+    entities: list[str] = Field(default_factory=list)
+    directions: list[str] = Field(default_factory=list)
+    time_horizon: str = "unspecified"
+    companies: list[str] = Field(default_factory=list)
+    mode: Literal["fast", "high_quality"] = "fast"
+    language: Literal["default", "english"] = "default"
+
+
+class CacheReuseDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    cache_type: str = Field(..., min_length=1)
+    target: str = Field(..., min_length=1)
+    decision: Literal["hard", "warm", "miss"]
+    application: Literal["full_reuse", "warm_reference", "exact_only", "recompute", "disabled"]
+    similarity: float = Field(..., ge=0.0, le=1.0)
+    matched_filename: str = ""
+    matched_label: str = ""
+    reason: str = Field(..., min_length=1)
+    reusable_parts: list[str] = Field(default_factory=list)
+    recompute_parts: list[str] = Field(default_factory=list)
+
+
+class CacheReuseShadowReport(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    evaluation_mode: Literal["shadow"] = "shadow"
+    bypass_cache_requested: bool = False
+    semantic_reuse_enabled: bool = False
+    signature: ScenarioSignature
+    decisions: list[CacheReuseDecision] = Field(default_factory=list)
+    hard_count: int = Field(..., ge=0)
+    warm_count: int = Field(..., ge=0)
+    miss_count: int = Field(..., ge=0)
+
+
+class CacheReuseApplication(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    cache_type: str = Field(..., min_length=1)
+    target: str = Field(..., min_length=1)
+    action: Literal["semantic_hard", "warm_reference"]
+    source_filename: str = Field(..., min_length=1)
+    reason: str = Field(..., min_length=1)
 
 
 class PressurePoint(BaseModel):
@@ -293,6 +395,100 @@ class InteractionGraph(BaseModel):
         return value
 
 
+class BaseValueChainEdge(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(..., min_length=1)
+    source: str = Field(..., min_length=1)
+    target: str = Field(..., min_length=1)
+    relationship: Literal[
+        "depends_on",
+        "supplies_to",
+        "competes_with",
+        "pressures",
+        "partners_with",
+        "substitutes_for",
+        "regulates",
+        "constrains",
+        "enables",
+        "other",
+    ]
+    direction: Literal["one_way", "two_way"] = "one_way"
+    strength: Literal["low", "medium", "high"]
+    value_flow: Literal["materials", "capacity", "demand", "capital", "policy", "information", "constraint", "other"] = "other"
+    rationale: str = Field(..., min_length=1)
+    evidence_summary: list[EvidenceItem] = Field(default_factory=list)
+    confidence: float = Field(..., ge=0.0, le=1.0)
+
+
+class BaseValueChainGraph(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    graph_scope: str = Field(..., min_length=1)
+    companies: list[str] = Field(default_factory=list)
+    nodes: list[InteractionNode] = Field(default_factory=list)
+    edges: list[BaseValueChainEdge] = Field(default_factory=list)
+    structural_bottleneck_nodes: list[str] = Field(default_factory=list)
+    unknowns: list[str] = Field(default_factory=list)
+    confidence: float = Field(..., ge=0.0, le=1.0)
+
+    @field_validator("companies", "nodes", "edges")
+    @classmethod
+    def require_non_empty_base_graph_lists(cls, value: list) -> list:
+        if not value:
+            raise ValueError("base value-chain graph companies, nodes, and edges must not be empty")
+        return value
+
+
+class GraphNodeImpact(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    node_id: str = Field(..., min_length=1)
+    direction: Literal["positive", "negative", "mixed", "neutral"]
+    severity: Literal["low", "medium", "high", "critical"] = "medium"
+    summary: str = Field(..., min_length=1)
+
+
+class GraphEdgeDelta(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    edge_id: str = Field(..., min_length=1)
+    strength_delta: int = Field(default=0, ge=-2, le=2)
+    status: Literal["active", "suspended"] = "active"
+    rationale: str = Field(..., min_length=1)
+
+
+class EventShockOverlay(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    event_summary: str = Field(..., min_length=1)
+    companies: list[str] = Field(default_factory=list)
+    base_graph_hash: str = Field(..., min_length=1)
+    node_impacts: list[GraphNodeImpact] = Field(default_factory=list)
+    edge_deltas: list[GraphEdgeDelta] = Field(default_factory=list)
+    added_nodes: list[InteractionNode] = Field(default_factory=list)
+    added_edges: list[BaseValueChainEdge] = Field(default_factory=list)
+    shock_bottleneck_nodes: list[str] = Field(default_factory=list)
+    leverage_shifts: list[str] = Field(default_factory=list)
+    unknowns: list[str] = Field(default_factory=list)
+    confidence: float = Field(..., ge=0.0, le=1.0)
+
+    @field_validator("companies")
+    @classmethod
+    def require_overlay_companies(cls, value: list[str]) -> list[str]:
+        if not value:
+            raise ValueError("event shock overlay companies must not be empty")
+        return value
+
+
+class LayeredGraphArtifacts(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    base_graph: BaseValueChainGraph
+    event_overlay: EventShockOverlay
+    resolved_graph: InteractionGraph
+
+
 class RoundAction(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -388,6 +584,8 @@ class SimulationRunResult(BaseModel):
     markdown_report: str
     evidence_quality: EvidenceQualityReport
     cache_hit: bool = False
+    reuse_shadow_report: CacheReuseShadowReport | None = None
+    reuse_applications: list[CacheReuseApplication] = Field(default_factory=list)
 
 
 class MultiCompanyRunResult(BaseModel):
@@ -404,3 +602,5 @@ class MultiCompanyRunResult(BaseModel):
     scenario_branches_markdown: str = ""
     evidence_quality: EvidenceQualityReport
     cache_hit: bool = False
+    reuse_shadow_report: CacheReuseShadowReport | None = None
+    reuse_applications: list[CacheReuseApplication] = Field(default_factory=list)

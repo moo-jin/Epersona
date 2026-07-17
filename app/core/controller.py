@@ -7,15 +7,27 @@ from typing import Callable
 
 from dotenv import load_dotenv
 
+from app.core.cache_reuse import (
+    build_warm_event_reference,
+    cache_request_metadata,
+    classify_scenario_type,
+    evaluate_cache_reuse_shadow,
+    find_reuse_decision,
+    load_semantic_event_evidence,
+)
 from app.core.comparator import ComparisonSynthesizer
 from app.core.evidence_quality import combine_quality_reports, evaluate_context_bundle_quality
 from app.core.formatter import Formatter
 from app.core.prompt_builder import PromptBuilder
 from app.core.schemas import (
     BehaviorFramework,
+    CacheReuseApplication,
+    CacheReuseShadowReport,
     CompanyProfile,
     ContextBundle,
     EventContext,
+    EventEvidence,
+    EventJudgment,
     InteractionGraph,
     MacroContext,
     MultiCompanyComparison,
@@ -34,6 +46,8 @@ from app.utils.file_utils import (
     COMPANY_PROFILE_CACHE_DIR,
     COMPARISON_CACHE_DIR,
     EVENT_CONTEXT_CACHE_DIR,
+    EVENT_EVIDENCE_CACHE_DIR,
+    EVENT_JUDGMENT_CACHE_DIR,
     INTERACTION_GRAPH_CACHE_DIR,
     MACRO_CONTEXT_CACHE_DIR,
     PROMPT_CACHE_DIR,
@@ -85,6 +99,8 @@ class AppController:
         self.behavior_framework_ttl_hours = int(os.getenv("BEHAVIOR_FRAMEWORK_TTL_HOURS", "720"))
         self.company_profile_ttl_hours = int(os.getenv("COMPANY_PROFILE_TTL_HOURS", "168"))
         self.event_context_ttl_hours = int(os.getenv("EVENT_CONTEXT_TTL_HOURS", "24"))
+        self.event_evidence_ttl_hours = int(os.getenv("EVENT_EVIDENCE_TTL_HOURS", "24"))
+        self.event_judgment_ttl_hours = int(os.getenv("EVENT_JUDGMENT_TTL_HOURS", "24"))
         self.uses_web_search = bool(openai_client.web_search_tool)
 
     def run_simulation(
@@ -98,6 +114,7 @@ class AppController:
         monitor_callback: Callable[[str], None] | None = None,
         stream_api_output: bool = True,
         cancel_event: threading.Event | None = None,
+        reuse_shadow_report: CacheReuseShadowReport | None = None,
     ) -> SimulationRunResult:
         def check_cancel(stage: str) -> None:
             if cancel_event and cancel_event.is_set():
@@ -117,6 +134,16 @@ class AppController:
         if not company_name or not event:
             raise InputValidationError("Enter both company name and event.")
 
+        reuse_shadow_report = reuse_shadow_report or evaluate_cache_reuse_shadow(
+            event=event,
+            companies=[company_name],
+            mode=mode,
+            language=language,
+            bypass_cache=bypass_cache,
+        )
+        request_metadata = cache_request_metadata(reuse_shadow_report.signature)
+        reuse_applications: list[CacheReuseApplication] = []
+
         check_cancel("input validation")
         status("Step 0/3: checking layered context cache...")
         scenario_type = self._scenario_type(event)
@@ -124,17 +151,21 @@ class AppController:
         behavior_cache_path = BEHAVIOR_FRAMEWORK_CACHE_DIR / f"{cache_key(scenario_type, language)}.json"
         company_cache_path = COMPANY_PROFILE_CACHE_DIR / f"{cache_key(company_name, language)}.json"
         event_cache_path = EVENT_CONTEXT_CACHE_DIR / f"{cache_key(company_name, event, language)}.json"
+        event_evidence_cache_path = EVENT_EVIDENCE_CACHE_DIR / f"{cache_key(company_name, event, language)}.json"
 
         if monitor_callback:
             monitor_callback(f"[cache] macro_context={macro_cache_path}\n")
             monitor_callback(f"[cache] behavior_framework={behavior_cache_path}\n")
             monitor_callback(f"[cache] company_profile={company_cache_path}\n")
             monitor_callback(f"[cache] event_context={event_cache_path}\n")
+            monitor_callback(f"[cache] event_evidence={event_evidence_cache_path}\n")
 
         macro_context = None
         behavior_framework = None
         company_profile = None
         event_context = None
+        event_evidence: EventEvidence | None = None
+        event_judgment: EventJudgment | None = None
 
         if not bypass_cache:
             macro_context = read_cache(macro_cache_path, MacroContext, self.macro_context_ttl_hours)
@@ -144,12 +175,28 @@ class AppController:
                 self.behavior_framework_ttl_hours,
             )
             company_profile = read_cache(company_cache_path, CompanyProfile, self.company_profile_ttl_hours)
-            event_context = read_cache(event_cache_path, EventContext, self.event_context_ttl_hours)
+            event_evidence = read_cache(
+                event_evidence_cache_path,
+                EventEvidence,
+                self.event_evidence_ttl_hours,
+            )
+            if event_evidence is None:
+                event_context = read_cache(event_cache_path, EventContext, self.event_context_ttl_hours)
+                if event_context is not None:
+                    event_evidence = event_context.to_evidence()
+                    event_judgment = event_context.to_judgment()
+            if event_evidence is not None and event_evidence.company_name.casefold() != company_name.casefold():
+                if monitor_callback:
+                    monitor_callback("[cache] event evidence company mismatch; treating cache as miss.\n")
+                event_context = None
+                event_evidence = None
+                event_judgment = None
             if monitor_callback:
                 monitor_callback(f"[cache] macro context hit={macro_context is not None}\n")
                 monitor_callback(f"[cache] behavior framework hit={behavior_framework is not None}\n")
                 monitor_callback(f"[cache] company profile hit={company_profile is not None}\n")
-                monitor_callback(f"[cache] event context hit={event_context is not None}\n")
+                monitor_callback(f"[cache] event evidence hit={event_evidence is not None}\n")
+                monitor_callback(f"[cache] legacy event context hit={event_context is not None}\n")
         elif monitor_callback:
             monitor_callback("[cache] bypass enabled; layered context cache will not be read.\n")
 
@@ -163,7 +210,7 @@ class AppController:
                 stream_api_output=stream_api_output,
                 cancel_event=cancel_event,
             )
-            write_cache(macro_cache_path, macro_context)
+            write_cache(macro_cache_path, macro_context, metadata=request_metadata)
         else:
             status("Step 1/3: loaded macro context from cache.")
 
@@ -177,7 +224,7 @@ class AppController:
                 stream_api_output=stream_api_output,
                 cancel_event=cancel_event,
             )
-            write_cache(behavior_cache_path, behavior_framework)
+            write_cache(behavior_cache_path, behavior_framework, metadata=request_metadata)
         else:
             status("Step 1/3: loaded behavior framework from cache.")
 
@@ -191,24 +238,135 @@ class AppController:
                 stream_api_output=stream_api_output,
                 cancel_event=cancel_event,
             )
-            write_cache(company_cache_path, company_profile)
+            write_cache(company_cache_path, company_profile, metadata=request_metadata)
         else:
             status("Step 1/3: loaded company profile from cache.")
 
         check_cancel("after company profile")
-        if event_context is None:
-            status(f"Step 1/3: refreshing event context {research_mode}...")
-            event_context = self.prompt_builder.build_event_context(
+        warm_event_reference = None
+        evidence_was_generated = False
+        judgment_was_generated = False
+        legacy_event_context_loaded = event_context is not None
+        event_reuse_decision = find_reuse_decision(
+            reuse_shadow_report,
+            "event_evidence",
+            company_name,
+        )
+        if event_evidence is None and not bypass_cache and event_reuse_decision:
+            if event_reuse_decision.application == "full_reuse":
+                candidate = load_semantic_event_evidence(event_reuse_decision)
+                if candidate and candidate.company_name.casefold() == company_name.casefold():
+                    event_evidence = candidate
+                    evidence_was_generated = True
+                    reuse_applications.append(
+                        CacheReuseApplication(
+                            cache_type="event_evidence",
+                            target=company_name,
+                            action="semantic_hard",
+                            source_filename=event_reuse_decision.matched_filename,
+                            reason=f"Evidence reused; event judgment remains independently keyed. {event_reuse_decision.reason}",
+                        )
+                    )
+                    status("Step 1/3: loaded semantically equivalent event evidence from cache.")
+                    if monitor_callback:
+                        monitor_callback(
+                            "[cache-reuse] event evidence semantic hard applied "
+                            f"from {event_reuse_decision.matched_filename}.\n"
+                        )
+            elif event_reuse_decision.application == "warm_reference":
+                warm_event_reference = build_warm_event_reference(event_reuse_decision)
+
+        if event_evidence is None:
+            status(f"Step 1/3: refreshing event evidence and initial judgment {research_mode}...")
+            generated_context = self.prompt_builder.build_event_context(
                 company_name=company_name,
                 event=event,
+                language=language,
+                reuse_reference=warm_event_reference,
+                monitor_callback=monitor_callback,
+                stream_api_output=stream_api_output,
+                cancel_event=cancel_event,
+            )
+            event_evidence = generated_context.to_evidence().model_copy(update={"company_name": company_name})
+            event_judgment = generated_context.to_judgment().model_copy(update={"company_name": company_name})
+            evidence_was_generated = True
+            judgment_was_generated = True
+            if warm_event_reference and event_reuse_decision:
+                reuse_applications.append(
+                    CacheReuseApplication(
+                        cache_type="event_evidence",
+                        target=company_name,
+                        action="warm_reference",
+                        source_filename=event_reuse_decision.matched_filename,
+                        reason=f"Prior evidence informed fresh evidence and judgment generation. {event_reuse_decision.reason}",
+                    )
+                )
+                if monitor_callback:
+                    monitor_callback(
+                        "[cache-reuse] event evidence warm reference applied "
+                        f"from {event_reuse_decision.matched_filename}; evidence and judgment regenerated.\n"
+                    )
+
+        if event_evidence is None:
+            raise RuntimeError("event evidence was not produced")
+        if evidence_was_generated or legacy_event_context_loaded:
+            write_cache(
+                event_evidence_cache_path,
+                event_evidence,
+                metadata={**request_metadata, "artifact_role": "evidence"},
+            )
+
+        evidence_hash = payload_hash(model_to_dict(event_evidence))
+        event_judgment_cache_path = EVENT_JUDGMENT_CACHE_DIR / (
+            f"{cache_key(company_name, event, language, evidence_hash)}.json"
+        )
+        if monitor_callback:
+            monitor_callback(f"[cache] event_evidence_hash={evidence_hash}\n")
+            monitor_callback(f"[cache] event_judgment={event_judgment_cache_path}\n")
+
+        if event_judgment is None and not bypass_cache:
+            event_judgment = read_cache(
+                event_judgment_cache_path,
+                EventJudgment,
+                self.event_judgment_ttl_hours,
+            )
+            if event_judgment is not None and event_judgment.company_name.casefold() != company_name.casefold():
+                if monitor_callback:
+                    monitor_callback("[cache] event judgment company mismatch; treating cache as miss.\n")
+                event_judgment = None
+            if monitor_callback:
+                monitor_callback(f"[cache] event judgment hit={event_judgment is not None}\n")
+
+        if event_judgment is None:
+            status("Step 1/3: generating evidence-grounded event judgment...")
+            event_judgment = self.prompt_builder.build_event_judgment(
+                company_name=company_name,
+                event=event,
+                evidence=event_evidence,
                 language=language,
                 monitor_callback=monitor_callback,
                 stream_api_output=stream_api_output,
                 cancel_event=cancel_event,
             )
-            write_cache(event_cache_path, event_context)
-        else:
-            status("Step 1/3: loaded event context from cache.")
+            event_judgment = event_judgment.model_copy(update={"company_name": company_name})
+            judgment_was_generated = True
+
+        if judgment_was_generated or legacy_event_context_loaded:
+            write_cache(
+                event_judgment_cache_path,
+                event_judgment,
+                metadata={
+                    **request_metadata,
+                    "artifact_role": "judgment",
+                    "event_evidence_hash": evidence_hash,
+                },
+            )
+
+        event_context = EventContext.from_parts(event_evidence, event_judgment)
+        if legacy_event_context_loaded:
+            status("Step 1/3: migrated legacy event context into evidence and judgment caches.")
+        elif not evidence_was_generated and not judgment_was_generated:
+            status("Step 1/3: loaded event evidence and judgment from exact caches.")
 
         context_bundle = ContextBundle(
             company_name=company_name,
@@ -220,7 +378,7 @@ class AppController:
         )
         prompt_bundle = PromptBundle.from_context_bundle(context_bundle)
         legacy_prompt_cache_path = PROMPT_CACHE_DIR / f"{cache_key(company_name, event, language)}.json"
-        write_cache(legacy_prompt_cache_path, prompt_bundle)
+        write_cache(legacy_prompt_cache_path, prompt_bundle, metadata=request_metadata)
 
         context_hash = payload_hash(model_to_dict(context_bundle))
         simulation_cache_path = SIMULATION_CACHE_DIR / f"{cache_key(company_name, event, mode, language, context_hash)}.json"
@@ -252,7 +410,7 @@ class AppController:
             check_cancel("after simulation")
             if monitor_callback:
                 monitor_callback("[cache] writing simulation cache.\n")
-            write_cache(simulation_cache_path, simulation)
+            write_cache(simulation_cache_path, simulation, metadata=request_metadata)
         else:
             status("Step 2/3: loaded simulation from cache.")
 
@@ -266,6 +424,8 @@ class AppController:
             markdown_report=markdown_report,
             evidence_quality=evaluate_context_bundle_quality(context_bundle),
             cache_hit=cache_hit,
+            reuse_shadow_report=reuse_shadow_report,
+            reuse_applications=reuse_applications,
         )
 
     def run_multi_company_comparison(
@@ -300,6 +460,25 @@ class AppController:
         if not event:
             raise InputValidationError("Enter an event.")
 
+        reuse_shadow_report = evaluate_cache_reuse_shadow(
+            event=event,
+            companies=companies,
+            mode=mode,
+            language=language,
+            bypass_cache=bypass_cache,
+        )
+        company_shadow_reports = {
+            company: evaluate_cache_reuse_shadow(
+                event=event,
+                companies=[company],
+                mode=mode,
+                language=language,
+                bypass_cache=bypass_cache,
+            )
+            for company in companies
+        }
+        request_metadata = cache_request_metadata(reuse_shadow_report.signature)
+
         status(f"Multi-company comparison: analyzing {len(companies)} companies...")
         company_results: list[SimulationRunResult] = []
         for index, company_name in enumerate(companies, start=1):
@@ -316,6 +495,7 @@ class AppController:
                     monitor_callback=monitor_callback,
                     stream_api_output=stream_api_output,
                     cancel_event=cancel_event,
+                    reuse_shadow_report=company_shadow_reports[company_name],
                 )
             )
 
@@ -363,7 +543,7 @@ class AppController:
                 stream_api_output=stream_api_output,
                 cancel_event=cancel_event,
             )
-            write_cache(comparison_cache_path, comparison)
+            write_cache(comparison_cache_path, comparison, metadata=request_metadata)
         else:
             status("Loaded multi-company comparison from cache.")
 
@@ -394,7 +574,7 @@ class AppController:
                 stream_api_output=stream_api_output,
                 cancel_event=cancel_event,
             )
-            write_cache(interaction_cache_path, interaction_graph)
+            write_cache(interaction_cache_path, interaction_graph, metadata=request_metadata)
 
         round_hash = payload_hash(
             {
@@ -425,7 +605,7 @@ class AppController:
                 stream_api_output=stream_api_output,
                 cancel_event=cancel_event,
             )
-            write_cache(round_cache_path, round_simulation)
+            write_cache(round_cache_path, round_simulation, metadata=request_metadata)
 
         scenario_hash = payload_hash(
             {
@@ -456,7 +636,7 @@ class AppController:
                 stream_api_output=stream_api_output,
                 cancel_event=cancel_event,
             )
-            write_cache(scenario_cache_path, scenario_branches)
+            write_cache(scenario_cache_path, scenario_branches, metadata=request_metadata)
 
         status("Formatting multi-company comparison...")
         return MultiCompanyRunResult(
@@ -471,6 +651,12 @@ class AppController:
             scenario_branches_markdown=self.formatter.scenario_branches_to_markdown(scenario_branches),
             evidence_quality=combine_quality_reports([result.evidence_quality for result in company_results]),
             cache_hit=cache_hit,
+            reuse_shadow_report=reuse_shadow_report,
+            reuse_applications=[
+                application
+                for result in company_results
+                for application in result.reuse_applications
+            ],
         )
 
     @staticmethod
@@ -487,18 +673,7 @@ class AppController:
 
     @staticmethod
     def _scenario_type(event: str) -> str:
-        lowered = event.casefold()
-        if any(term in lowered for term in ("supply", "shortage", "capacity", "logistics", "inventory")):
-            return "supply constraint"
-        if any(term in lowered for term in ("regulation", "export control", "ban", "tariff", "policy", "antitrust")):
-            return "regulatory shock"
-        if any(term in lowered for term in ("demand", "slowdown", "boom", "surge", "capex")):
-            return "demand shock"
-        if any(term in lowered for term in ("competitor", "price war", "new product", "market share")):
-            return "competitive pressure"
-        if any(term in lowered for term in ("earnings", "margin", "cash flow", "debt", "profit")):
-            return "financial pressure"
-        return "general corporate event response"
+        return classify_scenario_type(event)
 
     def save_markdown(self, result: SimulationRunResult, path: Path | None = None) -> Path:
         target = path or default_output_path(result.simulation.company, "md")

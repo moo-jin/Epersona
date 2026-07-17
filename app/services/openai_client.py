@@ -15,6 +15,8 @@ from app.core.schemas import (
     CompanyProfile,
     ContextBundle,
     EventContext,
+    EventEvidence,
+    EventJudgment,
     InteractionGraph,
     MacroContext,
     MultiCompanyComparison,
@@ -70,6 +72,19 @@ Build a compact context for how a specific event affects a specific company.
 Focus on affected segments, pressure points, constraints, evidence, and unknowns.
 
 Do not generate final strategic recommendations.
+When a prior cache reference is provided, treat it only as potentially reusable evidence.
+Recompute the event summary, pressure points, likely constraints, and unknowns for the current event.
+Do not copy a prior judgment merely because its wording is similar.
+Output valid structured JSON only.
+""".strip()
+
+
+EVENT_JUDGMENT_SYSTEM_INSTRUCTION = """
+You are an event impact analyst for a corporate strategy simulation system.
+
+Use only the supplied event evidence to assess company-specific pressure points, likely constraints,
+and remaining unknowns. Do not perform new research, invent evidence, or produce final strategic
+recommendations. Keep factual evidence separate from analytical judgment.
 Output valid structured JSON only.
 """.strip()
 
@@ -338,6 +353,7 @@ class OpenAIClient:
         company_name: str,
         event: str,
         language: str = "default",
+        reuse_reference: dict[str, Any] | None = None,
         monitor_callback: Callable[[str], None] | None = None,
         stream_api_output: bool = True,
         cancel_event: threading.Event | None = None,
@@ -357,6 +373,8 @@ class OpenAIClient:
                 "unknowns that are not verified",
             ],
         }
+        if reuse_reference:
+            user_payload["prior_cache_reference"] = reuse_reference
         tools = [{"type": self.web_search_tool}] if self.web_search_tool else None
         self._emit(
             monitor_callback,
@@ -375,6 +393,41 @@ class OpenAIClient:
             monitor_callback=monitor_callback,
             stream_api_output=stream_api_output,
             completion_label="[event 4/4] Event context validated and ready.\n",
+            cancel_event=cancel_event,
+        )
+
+    def build_event_judgment(
+        self,
+        company_name: str,
+        event: str,
+        evidence: EventEvidence,
+        language: str = "default",
+        monitor_callback: Callable[[str], None] | None = None,
+        stream_api_output: bool = True,
+        cancel_event: threading.Event | None = None,
+    ) -> EventJudgment:
+        self._check_cancel(cancel_event, monitor_callback, "event judgment start")
+        self._emit(monitor_callback, "[event-judgment 1/3] Preparing evidence-grounded judgment request.\n")
+        user_payload = {
+            "company_name": company_name,
+            "event": event,
+            "output_language": self._language_instruction(language),
+            "event_evidence": evidence.model_dump(mode="json"),
+            "judgment_items": ["pressure points", "likely constraints", "remaining unknowns"],
+        }
+        self._emit(monitor_callback, "[event-judgment 2/3] Sending request without web search.\n")
+        return self._structured_response(
+            model=self.default_model,
+            schema_model=EventJudgment,
+            schema_name="event_judgment",
+            messages=[
+                {"role": "system", "content": EVENT_JUDGMENT_SYSTEM_INSTRUCTION},
+                {"role": "user", "content": json.dumps(user_payload, ensure_ascii=False)},
+            ],
+            tools=None,
+            monitor_callback=monitor_callback,
+            stream_api_output=stream_api_output,
+            completion_label="[event-judgment 3/3] Event judgment validated and ready.\n",
             cancel_event=cancel_event,
         )
 

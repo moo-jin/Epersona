@@ -104,6 +104,9 @@ MACRO_CONTEXT_TTL_HOURS=24
 BEHAVIOR_FRAMEWORK_TTL_HOURS=720
 COMPANY_PROFILE_TTL_HOURS=168
 EVENT_CONTEXT_TTL_HOURS=24
+EVENT_EVIDENCE_TTL_HOURS=24
+EVENT_JUDGMENT_TTL_HOURS=24
+SEMANTIC_CACHE_REUSE=true
 COMPARISON_TTL_HOURS=24
 INTERACTION_GRAPH_TTL_HOURS=24
 ROUND_SIMULATION_TTL_HOURS=24
@@ -169,7 +172,9 @@ Value Chain은 고정 HTML 데모가 아니라, 실행 결과로 생성된 구�
   - macro_context
   - behavior_framework
   - company_profile
-  - event_context
+  - event_evidence
+  - event_judgment
+  - event_context (두 캐시를 결합한 호환 출력)
   ↓
 기업별 simulation_response 생성
   ↓
@@ -234,6 +239,23 @@ constrains   source가 target을 제약
 regulates    source가 target을 규제
 enables      source가 target을 가능하게 함
 ```
+
+### 계층형 그래프 기반 기능
+
+기존 `interaction_graph` 생성과 UI는 그대로 유지됩니다. 별도 기능 기반으로 다음 스키마와 병합 어댑터가 추가되어 있으며, 아직 기본 분석 파이프라인에서 AI 생성이나 화면 렌더링을 대체하지 않습니다.
+
+```text
+BaseValueChainGraph
+  이벤트와 무관한 기업, 공급자, 고객, 자원, 구조적 관계와 병목
+
+EventShockOverlay
+  특정 이벤트의 노드 영향, 엣지 강도 변화, 임시 노드/엣지, 충격 병목과 협상력 변화
+
+resolve_layered_graph(Base, Overlay)
+  두 계층을 결정론적으로 합쳐 기존 InteractionGraph를 생성
+```
+
+병합 시 Base는 변경하지 않습니다. Overlay가 참조하는 Base hash, 기업 집합, 노드/엣지 ID를 검증하고, 중복 ID나 존재하지 않는 참조가 있으면 결과를 만들지 않습니다. 이 구조를 사용하면 향후 기존 UI와 Round 시뮬레이션에는 호환 `InteractionGraph`를 계속 제공하면서 Base와 이벤트 충격을 독립적으로 생성할 수 있습니다.
 
 오른쪽 패널은 네 개의 내부 탭으로 나뉩니다.
 
@@ -303,9 +325,13 @@ cache\macro_contexts
 cache\behavior_frameworks
 cache\company_profiles
 cache\event_contexts
+cache\event_evidence
+cache\event_judgments
 cache\simulations
 cache\comparisons
 cache\interaction_graphs
+cache\base_value_chains
+cache\event_graph_overlays
 cache\round_simulations
 cache\scenario_branches
 ```
@@ -318,7 +344,41 @@ outputs
 
 캐시 JSON, 저장 결과, 로컬 실행 기록, 빌드 파일은 GitHub에 올리지 않습니다. 같은 입력을 다시 분석할 때 캐시가 사용될 수 있으며, 새 API 호출을 강제로 하고 싶으면 GUI에서 `Bypass cache and analyze again`을 선택합니다.
 
-Web UI의 `Cache` 탭에서는 현재 저장된 캐시 목록, 생성 시각, 만료 시각, TTL, fresh/expired 상태를 확인할 수 있습니다. `View`로 캐시 JSON을 확인하고, `Delete`로 특정 캐시 파일만 삭제할 수 있습니다.
+Web UI의 `Cache` 탭에서는 현재 저장된 캐시 목록, 생성 시각, 만료 시각, TTL과 재사용 상태를 확인할 수 있습니다. `Active`는 요청 키가 일치하면 재사용할 수 있는 캐시이고, `Archived`는 TTL이 지나 실행에서는 사용하지 않지만 검토를 위해 디스크에 남아 있는 캐시입니다. `View`로 캐시 JSON을 확인하고, `Delete`로 특정 캐시 파일만 삭제할 수 있습니다.
+
+캐시는 임시 파일을 완전히 기록한 뒤 원본 경로로 교체하는 방식으로 저장됩니다. 중단된 쓰기나 잘못된 JSON, 스키마 불일치 파일은 실행에서 자동으로 `miss` 처리되며 Cache 탭에서는 `Invalid`로 확인할 수 있습니다.
+
+`Semantic Reuse Policy`는 현재 질문을 구조화한 `ScenarioSignature`를 기존 활성 캐시와 비교해 캐시별 예상 결정과 실제 적용 결과를 표시합니다.
+
+```text
+hard  해당 캐시 계층의 결과를 그대로 재사용할 수 있는 후보
+warm  기존 사실과 근거만 참고하고 전략 판단은 다시 생성해야 하는 후보
+miss  안전하게 재사용할 후보가 없음
+```
+
+Cache 탭을 열거나 `Evaluate Request`를 누르면 AI 호출 없이 판정 미리보기를 만들고, 유사도와 매칭 파일, 적용 계획, 재계산 사유를 함께 표시합니다. 실제 실행 후에는 `Applied this run`에서 이번 요청에 적용된 semantic hard 또는 warm reference를 확인할 수 있습니다.
+
+의미 기반 재사용은 현재 이벤트의 자료 계층인 `event_evidence`에만 적용됩니다. 외부 API와 최종 시뮬레이션은 기존 `event_context` 모양을 계속 사용하지만, 내부 저장은 자료와 판단으로 분리됩니다.
+
+```text
+event_evidence hard
+  같은 기업의 활성 Evidence를 스키마 검증한 뒤 전체 재사용하여 웹 조사를 생략
+  새 이벤트에 정확히 대응하는 event_judgment가 없으면 판단만 별도 생성
+
+event_evidence warm
+  affected_segments와 evidence_summary만 이전 캐시에서 참고
+  event_summary와 새로운 Evidence, pressure_points, likely_constraints, unknowns는 AI가 다시 생성
+
+event_judgment
+  pressure_points, likely_constraints, unknowns를 저장
+  회사, 이벤트, 언어, Evidence 내용 hash가 모두 같을 때만 정확 재사용
+
+final_simulation 이후
+  기존 exact cache key와 dependency hash가 일치할 때만 전체 재사용
+  의미가 비슷하다는 이유로 전략 판단, 그래프, 라운드, 시나리오 결과를 복사하지 않음
+```
+
+`SEMANTIC_CACHE_REUSE=false`로 설정하면 의미 기반 Hard/Warm 적용을 즉시 끌 수 있습니다. GUI에서 `Bypass cache`를 선택한 실행에서도 의미 기반 재사용은 적용되지 않습니다. 새로 생성되는 캐시에는 요청 서명과 기업 집합, 실행 모드, 출력 언어가 metadata로 저장됩니다. 기존 캐시는 가능한 경우 payload에서 사건과 기업을 추론하므로, metadata가 없는 오래된 캐시는 보수적으로 `miss`가 될 수 있습니다.
 
 컨텍스트 캐시는 자료 성격별로 TTL을 다르게 둡니다.
 
@@ -326,17 +386,23 @@ Web UI의 `Cache` 탭에서는 현재 저장된 캐시 목록, 생성 시각, �
 macro_context        기본 24시간
 behavior_framework   기본 720시간
 company_profile      기본 168시간
-event_context        기본 24시간
+event_evidence       기본 24시간
+event_judgment       기본 24시간
+event_context        기본 24시간 (기존 파일 호환용)
 final_simulation     기본 24시간
 multi_company_comparison 기본 24시간
 interaction_graph    기본 24시간
+base_value_chain     기본 168시간
+event_graph_overlay  기본 24시간
 round_simulation     기본 24시간
 scenario_branches    기본 24시간
 ```
 
 최종 시뮬레이션 캐시는 context bundle hash를 포함하므로, 중간 컨텍스트가 바뀌면 이전 최종 판단을 재사용하지 않습니다. Multi-company comparison 캐시는 기업별 context와 simulation hash를 포함하므로, 개별 기업 분석 결과가 바뀌면 비교 결과도 새로 생성됩니다.
 
-Value Chain 관련 캐시는 프롬프트/스키마 계약 버전을 hash에 포함합니다. `interaction_graph`, `round_simulation`, `scenario_branches`의 생성 규칙이 바뀌면 이전 캐시와 섞이지 않도록 새 캐시 키가 만들어집니다.
+완전히 새로운 이벤트는 기존처럼 한 번의 종합 이벤트 호출로 Evidence와 초기 Judgment를 만든 뒤 각각 저장합니다. Evidence만 남아 있고 Judgment가 만료되거나 삭제된 경우에는 웹 조사 없이 Judgment만 다시 생성합니다. 기존 `cache\event_contexts` 파일은 정확히 일치하는 요청에서 발견되면 AI를 호출하지 않고 두 신규 캐시로 자동 분해됩니다.
+
+Value Chain 관련 캐시는 프롬프트/스키마 계약 버전을 hash에 포함합니다. `interaction_graph`, `base_value_chain`, `event_graph_overlay`, `round_simulation`, `scenario_branches`의 생성 규칙이 바뀌면 이전 캐시와 섞이지 않도록 새 캐시 키가 만들어집니다. Base 캐시는 기업 집합, 언어, company profile hash에 종속되고 Overlay 캐시는 Base hash, Event Evidence/Judgment hash, 기업별 simulation과 comparison hash에 종속됩니다.
 
 ## 10. Git 작업 규칙
 
