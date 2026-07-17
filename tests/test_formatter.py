@@ -248,6 +248,27 @@ def test_formatter_includes_core_sections_and_evidence() -> None:
     assert "Overall Confidence" in markdown
 
 
+def test_formatter_places_executive_answer_at_top_when_present() -> None:
+    formatter = Formatter()
+    context_bundle = sample_context_bundle()
+
+    without_answer = formatter.to_markdown(sample_simulation(), context_bundle)
+    assert "## Executive Answer" not in without_answer
+
+    simulation = sample_simulation().model_copy(
+        update={"executive_answer": "NVIDIA will most likely prioritize supply contracts."}
+    )
+    markdown = formatter.to_markdown(simulation, context_bundle)
+    assert "## Executive Answer" in markdown
+    assert markdown.index("## Executive Answer") < markdown.index("## 1. Company")
+
+    comparison = sample_comparison().model_copy(
+        update={"executive_answer": "SK hynix holds the stronger position in this event."}
+    )
+    comparison_markdown = formatter.comparison_to_markdown(comparison)
+    assert comparison_markdown.index("## Executive Answer") < comparison_markdown.index("## Event Summary")
+
+
 def test_formatter_renders_multi_company_comparison() -> None:
     markdown = Formatter().comparison_to_markdown(sample_comparison())
 

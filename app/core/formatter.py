@@ -58,6 +58,11 @@ class Formatter:
         return "\n\n".join(
             [
                 "# Corporate Response Simulation Report",
+                *(
+                    [f"## Executive Answer\n{simulation.executive_answer}"]
+                    if simulation.executive_answer
+                    else []
+                ),
                 f"## 1. Company\n{simulation.company}",
                 f"## 2. Event Summary\n{simulation.event_summary}",
                 f"## 3. Core Assumption\n{simulation.core_assumption}",
@@ -121,6 +126,11 @@ class Formatter:
         return "\n\n".join(
             [
                 "# Multi-Company Scenario Comparison",
+                *(
+                    [f"## Executive Answer\n{comparison.executive_answer}"]
+                    if comparison.executive_answer
+                    else []
+                ),
                 f"## Event Summary\n{comparison.event_summary}",
                 "## Company Positions\n" + "\n".join(rows),
                 "## Shared Pressure Points\n" + _bullet_list(comparison.shared_pressure_points),

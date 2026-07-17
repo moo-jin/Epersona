@@ -103,7 +103,10 @@ Rules:
 5. Do not claim certainty.
 6. Include unknowns and confidence.
 7. Keep macro conditions, general behavior logic, company profile, and event context distinct.
-8. Output valid structured JSON only.
+8. executive_answer: after completing the analysis fields, write 3-5 plain-language sentences that
+   directly answer what the company will most likely do and what the reader should watch next.
+   No headings, no hedging boilerplate; use the requested output language.
+9. Output valid structured JSON only.
 """.strip()
 
 
@@ -119,7 +122,10 @@ Rules:
 3. Identify shared pressure points, divergent incentives, likely tensions, potential coalitions, and key bottlenecks.
 4. Do not claim certainty.
 5. Include unknowns and confidence.
-6. Output valid structured JSON only.
+6. executive_answer: after completing the analysis fields, write 3-5 plain-language sentences that
+   directly answer how the companies' responses will differ and who is best positioned, so a reader
+   gets the conclusion without reading the tables. Use the requested output language.
+7. Output valid structured JSON only.
 """.strip()
 
 

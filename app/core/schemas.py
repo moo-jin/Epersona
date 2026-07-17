@@ -284,6 +284,8 @@ class SimulationResponse(BaseModel):
     second_order_effects: list[str] = Field(default_factory=list)
     unknowns: list[str] = Field(default_factory=list)
     overall_confidence: float = Field(..., ge=0.0, le=1.0)
+    # Direct plain-language answer for the reader; defaulted so pre-existing caches stay valid.
+    executive_answer: str = ""
 
     @field_validator(
         "pressure_points",
@@ -326,6 +328,7 @@ class MultiCompanyComparison(BaseModel):
     key_bottlenecks: list[str] = Field(default_factory=list)
     unknowns: list[str] = Field(default_factory=list)
     overall_confidence: float = Field(..., ge=0.0, le=1.0)
+    executive_answer: str = ""
 
     @field_validator(
         "companies",
