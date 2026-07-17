@@ -12,6 +12,7 @@ from typing import Any
 from urllib.parse import unquote, urlparse
 
 from app.core.cache_reuse import evaluate_cache_reuse_shadow
+from app.core.company_suggest import suggest_companies
 from app.core.controller import AppController
 from app.utils.errors import SimulationCancelledError
 from app.utils.file_utils import cache_entry_detail, delete_cache_entry, list_cache_entries, model_to_dict
@@ -239,6 +240,10 @@ class Handler(BaseHTTPRequestHandler):
             self._cache_reuse_preview()
             return
 
+        if self.path == "/api/suggest-companies":
+            self._suggest_companies()
+            return
+
         if self.path == "/api/run-stream":
             self._run_stream()
             return
@@ -283,6 +288,15 @@ class Handler(BaseHTTPRequestHandler):
                 bypass_cache=bool(payload.get("bypass_cache", False)),
             )
             self._json({"report": model_to_dict(report)})
+        except Exception as exc:
+            self.send_error(HTTPStatus.BAD_REQUEST, str(exc))
+
+    def _suggest_companies(self) -> None:
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            payload = json.loads(self.rfile.read(length).decode("utf-8"))
+            event = str(payload.get("event", "")).strip()
+            self._json({"suggestions": suggest_companies(event) if event else []})
         except Exception as exc:
             self.send_error(HTTPStatus.BAD_REQUEST, str(exc))
 

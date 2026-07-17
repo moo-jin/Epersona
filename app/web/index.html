@@ -565,6 +565,7 @@
         <div>
           <textarea id="event">HBM supply shortage worsens while AI GPU demand from cloud providers remains strong.</textarea>
           <div class="hint">Describe the market event, risk, regulation, supply issue, or leadership change.</div>
+          <div class="hint" id="companySuggestions" style="display:none"></div>
         </div>
 
         <div><label>Run options</label></div>
@@ -819,6 +820,49 @@
           renderPresets();
         };
         root.appendChild(button);
+      }
+    }
+
+    let suggestTimer = null;
+    async function refreshCompanySuggestions() {
+      const box = $("companySuggestions");
+      const event = $("event").value.trim();
+      if (!event) {
+        box.style.display = "none";
+        box.innerHTML = "";
+        return;
+      }
+      try {
+        const response = await fetch("/api/suggest-companies", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ event }),
+        });
+        if (!response.ok) return;
+        const data = await response.json();
+        const missing = (data.suggestions || []).filter((name) => !selectedCompanies.includes(name));
+        if (!missing.length) {
+          box.style.display = "none";
+          box.innerHTML = "";
+          return;
+        }
+        box.innerHTML = "Mentioned in this event: ";
+        for (const name of missing) {
+          const chip = document.createElement("button");
+          chip.type = "button";
+          chip.className = "secondary";
+          chip.textContent = `+ ${name}`;
+          chip.onclick = () => {
+            if (!companies.includes(name)) companies.push(name);
+            if (!selectedCompanies.includes(name)) selectedCompanies = [...selectedCompanies, name];
+            renderPresets();
+            refreshCompanySuggestions();
+          };
+          box.appendChild(chip);
+        }
+        box.style.display = "";
+      } catch (error) {
+        /* suggestions are best-effort; the presets remain the primary input */
       }
     }
 
@@ -1412,6 +1456,11 @@
     renderPresets();
     initValueChainView();
     loadRuntimeDiagnostics();
+    $("event").addEventListener("input", () => {
+      clearTimeout(suggestTimer);
+      suggestTimer = setTimeout(refreshCompanySuggestions, 400);
+    });
+    refreshCompanySuggestions();
     document.querySelectorAll(".tab").forEach((tab) => tab.onclick = () => selectTab(tab.dataset.tab));
     $("runBtn").onclick = run;
     $("stopBtn").onclick = stop;
