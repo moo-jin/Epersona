@@ -488,6 +488,7 @@
           <label><input type="radio" name="mode" value="high_quality"> High-quality</label>
           <label><input id="bypassCache" type="checkbox"> Bypass cache</label>
           <label><input id="english" type="checkbox"> Force English output</label>
+          <label><input id="autoSelect" type="checkbox"> Auto-select companies (AI picks 5-8 from the event)</label>
         </div>
 
         <div><label>API options</label></div>
@@ -559,6 +560,7 @@
             <div id="valueChainEmpty" class="value-chain-empty">Run a multi-company comparison to render an AI-generated value chain.</div>
             <div class="value-chain-controls">
               <button id="valueChainFitBtn" type="button">Fit View</button>
+              <button id="valueChainFilterBtn" type="button">Companies Only</button>
               <button id="valueChainPlayBtn" type="button">Play Round</button>
               <button id="valueChainAutoBtn" type="button">Auto Play</button>
               <button id="valueChainResetBtn" type="button">Reset</button>
@@ -614,6 +616,8 @@
             <option value="interaction_graph">Interaction graph</option>
             <option value="round_simulation">Round simulation</option>
             <option value="scenario_branches">Scenario branches</option>
+            <option value="classification">Classification</option>
+            <option value="consensus_simulation">Consensus simulation</option>
           </select>
           <span class="hint" id="cacheStatus">Cache entries have not been loaded.</span>
         </div>
@@ -717,9 +721,11 @@
     }
 
     function payload() {
+      const autoSelect = $("autoSelect").checked;
       return {
-        company_name: selectedCompanies[0],
-        company_names: selectedCompanies,
+        company_name: autoSelect ? "" : selectedCompanies[0],
+        company_names: autoSelect ? [] : selectedCompanies,
+        auto_select: autoSelect,
         event: $("event").value,
         mode: document.querySelector("input[name=mode]:checked").value,
         language: $("english").checked ? "english" : "default",
@@ -738,6 +744,11 @@
     }
 
     function updateRunEstimate() {
+      const autoSelectInput = document.getElementById("autoSelect");
+      if (autoSelectInput && autoSelectInput.checked) {
+        $("runEstimate").textContent = "Auto-select mode. AI picks 5-8 companies from the event; presets are ignored. Expect roughly 40-70 uncached AI calls (rounds dominate).";
+        return;
+      }
       const count = selectedCompanies.length;
       const calls = estimatedUncachedCalls();
       const mode = count > 1 ? "Comparison mode" : "Single-company mode";
@@ -761,6 +772,10 @@
         panelTabs: $("valueChainPanelTabs"),
       });
       $("valueChainFitBtn").onclick = () => valueChainView.fitView();
+      $("valueChainFilterBtn").onclick = () => {
+        const on = valueChainView.toggleCompaniesOnly();
+        $("valueChainFilterBtn").textContent = on ? "Show All Nodes" : "Companies Only";
+      };
       $("valueChainPlayBtn").onclick = () => valueChainView.nextRound();
       $("valueChainAutoBtn").onclick = () => valueChainView.toggleAutoPlay();
       $("valueChainResetBtn").onclick = () => valueChainView.resetPlayback();
@@ -912,7 +927,15 @@
       currentRunId = null;
       streamAbortController = new AbortController();
       const calls = estimatedUncachedCalls();
-      if (selectedCompanies.length > 2 && !$("bypassCache").checked) {
+      if ($("autoSelect").checked) {
+        const ok = confirm("Auto-select mode: the AI will pick 5-8 companies from the event and run a full multi-company simulation (roughly 40-70 AI calls uncached).\n\nContinue?");
+        if (!ok) {
+          streamAbortController = null;
+          setRunning(false);
+          setStatus("Ready");
+          return;
+        }
+      } else if (selectedCompanies.length > 2 && !$("bypassCache").checked) {
         const ok = confirm(`This comparison may require up to ${calls} uncached AI calls before cache reuse.\n\nContinue?`);
         if (!ok) {
           streamAbortController = null;
@@ -1200,6 +1223,14 @@
     $("stopBtn").onclick = stop;
     $("refreshCacheBtn").onclick = loadCacheEntries;
     $("cacheTypeFilter").onchange = renderCacheEntries;
+    $("autoSelect").onchange = () => {
+      const on = $("autoSelect").checked;
+      const presets = $("presets");
+      presets.style.opacity = on ? "0.35" : "1";
+      presets.style.pointerEvents = on ? "none" : "auto";
+      $("company").value = on ? "(AI auto-selects 5-8 companies from the event)" : selectedCompanies.join(", ");
+      updateRunEstimate();
+    };
     $("refreshHistoryBtn").onclick = loadHistoryEntries;
     $("clearHistoryBtn").onclick = clearHistoryEntries;
   </script>

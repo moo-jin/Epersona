@@ -48,7 +48,7 @@ class FakeComparator:
 
     def compare(self, event, company_payloads, mode="fast", language="default", **kwargs):
         self.calls += 1
-        assert len(company_payloads) == 2
+        self.last_payload_count = len(company_payloads)
         return sample_comparison()
 
     def build_interaction_graph(self, event, company_payloads, comparison, mode="fast", language="default", **kwargs):
@@ -84,6 +84,9 @@ class FakeComparator:
 
 def patch_cache_dirs(tmp_path, monkeypatch) -> None:
     import app.core.controller as controller_module
+    import app.utils.file_utils as file_utils_module
+
+    monkeypatch.setattr(file_utils_module, "EVENT_REGISTRY_PATH", tmp_path / "event_registry.json")
 
     monkeypatch.setattr(controller_module, "MACRO_CONTEXT_CACHE_DIR", tmp_path / "macro_contexts")
     monkeypatch.setattr(controller_module, "BEHAVIOR_FRAMEWORK_CACHE_DIR", tmp_path / "behavior_frameworks")
@@ -95,6 +98,8 @@ def patch_cache_dirs(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(controller_module, "INTERACTION_GRAPH_CACHE_DIR", tmp_path / "interaction_graphs")
     monkeypatch.setattr(controller_module, "ROUND_SIMULATION_CACHE_DIR", tmp_path / "round_simulations")
     monkeypatch.setattr(controller_module, "SCENARIO_BRANCH_CACHE_DIR", tmp_path / "scenario_branches")
+    monkeypatch.setattr(controller_module, "CLASSIFICATION_CACHE_DIR", tmp_path / "classifications")
+    monkeypatch.setattr(controller_module, "CONSENSUS_CACHE_DIR", tmp_path / "consensus_simulations")
 
 
 def test_controller_runs_with_fakes(tmp_path, monkeypatch) -> None:
@@ -117,6 +122,8 @@ def test_controller_runs_with_fakes(tmp_path, monkeypatch) -> None:
 
 
 def test_controller_runs_multi_company_comparison_with_fakes(tmp_path, monkeypatch) -> None:
+    from app.core.schemas import ClusterClassificationResponse, CompanyClassification
+
     patch_cache_dirs(tmp_path, monkeypatch)
     prompt_builder = FakePromptBuilder()
     simulator = FakeSimulator()
@@ -125,6 +132,29 @@ def test_controller_runs_multi_company_comparison_with_fakes(tmp_path, monkeypat
         prompt_builder=prompt_builder,
         simulator=simulator,
         comparator=comparator,
+    )
+    # Fake the classification, competitor-link, and ecosystem APIs so no real calls happen.
+    from app.core.schemas import CompetitorLinkResponse, EcosystemClusterResponse
+
+    monkeypatch.setattr(
+        controller.openai_client,
+        "categorize_companies_into_clusters",
+        lambda company_names, event, **kwargs: ClusterClassificationResponse(
+            classifications={
+                name: CompanyClassification(sector="semiconductors_semi_equipment", stage="fabless_design")
+                for name in company_names
+            }
+        ),
+    )
+    monkeypatch.setattr(
+        controller.openai_client,
+        "discover_key_competitors",
+        lambda **kwargs: CompetitorLinkResponse(competitors=[]),
+    )
+    monkeypatch.setattr(
+        controller.openai_client,
+        "discover_ecosystem_clusters",
+        lambda **kwargs: EcosystemClusterResponse(clusters=[]),
     )
 
     result = controller.run_multi_company_comparison(

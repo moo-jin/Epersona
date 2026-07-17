@@ -11,18 +11,27 @@ from dotenv import load_dotenv
 from pydantic import BaseModel, ValidationError
 
 from app.core.schemas import (
+    AgentRoundMove,
     BehaviorFramework,
+    CompanyDiscoveryResponse,
     CompanyProfile,
+    CompetitorLinkResponse,
+    EcosystemClusterResponse,
+    EventMatch,
     ContextBundle,
     EventContext,
     InteractionGraph,
     MacroContext,
     MultiCompanyComparison,
     PromptBundle,
+    RoundFinalSynthesis,
+    RoundMarketAssessment,
     RoundSimulation,
     ScenarioBranches,
     SimulationResponse,
+    ClusterClassificationResponse,
 )
+from app.core.taxonomy import classification_prompt_block
 from app.utils.errors import MissingApiKeyError, OpenAIServiceError, SimulationCancelledError
 from app.utils.schema_normalizer import normalize_schema_keys
 
@@ -58,6 +67,15 @@ Build a compact company profile for downstream strategy analysis.
 Focus on business model, revenue drivers, products, customers, supply-chain dependencies,
 financial signals, strategic priorities, risks, evidence, and unknowns.
 
+Also assess the company's market position from searched evidence:
+- market_position: leader, challenger, follower, or niche in its primary market.
+- market_share_estimate: one short sentence naming the market, a rough share band, and the
+  period (e.g. "roughly half of the HBM market as of 2025"). Never invent precise figures.
+- pricing_power: low, medium, or high.
+- supply_chain_leverage: bottleneck assets or capabilities the company controls
+  (e.g. monopoly equipment, sold-out capacity, must-have IP), or empty if none.
+Use null / empty strings when the evidence is insufficient.
+
 Do not generate final strategic recommendations for the event.
 Output valid structured JSON only.
 """.strip()
@@ -88,7 +106,12 @@ Rules:
 5. Do not claim certainty.
 6. Include unknowns and confidence.
 7. Keep macro conditions, general behavior logic, company profile, and event context distinct.
-8. Output valid structured JSON only.
+8. When competitive_landscape is provided, it lists the OTHER market participants in this scenario
+   with their public positions (sector, value-chain stage, market position, role). Real strategists
+   plan against known rivals: anticipate those participants' likely reactions and factor them into
+   your strategy (best-response reasoning). You know only their public information — never assume
+   knowledge of their private plans, and do not coordinate with them.
+9. Output valid structured JSON only.
 """.strip()
 
 
@@ -120,6 +143,10 @@ Rules:
    regulators/policy actors, and market segments as separate nodes when relevant.
 2. Assign every node a value_chain_stage:
    upstream, core, downstream, external, market, resource, or other.
+   Additionally set stage_detail to the sector-specific stage name when the sector is known
+   (e.g. for semiconductors: "EDA & IP", "Materials & Wafers", "Semiconductor Equipment",
+   "Fabless Design", "Foundry", "IDM & Memory", "OSAT, Test & Packaging", "Distribution",
+   "End Demand"). Reuse stage_detail values from the provided company classifications when given.
 3. Assign selected target companies to the core stage even when they also play supplier or customer roles.
    Use edges and summaries to explain their upstream/downstream role.
 4. Assign every node an importance level: high for target companies, active bottlenecks,
@@ -136,6 +163,8 @@ Rules:
    - partners_with or competes_with may be two_way only when the relationship is genuinely mutual.
 7. Assign every edge a value_flow:
    materials, capacity, demand, capital, policy, information, constraint, or other.
+   relationship and value_flow are DIFFERENT fields: "demand" is a value_flow, NEVER a
+   relationship. A demand-pressure edge is relationship="pressures" with value_flow="demand".
 8. Keep relationships grounded in the provided inputs. Use unknowns instead of inventing unsupported facts.
 9. Use stable, simple node ids and make RoundAction.affects easy to match to node labels later.
 10. Include bottleneck nodes, leverage shifts, unknowns, and confidence.
@@ -162,20 +191,308 @@ Rules:
 """.strip()
 
 
+AGENT_ROUND_SYSTEM_INSTRUCTION_TEMPLATE = """
+You ARE {actor} — specifically, its executive strategy committee (CEO, CFO, head of strategy)
+deciding the company's actual next move. You are NOT a market analyst, NOT a neutral observer,
+and NOT a narrator. You fight for {actor}'s interests and nothing else.
+
+Your mandate, in priority order:
+1. Protect and grow {actor}'s profit, market share, and bargaining power.
+2. Exploit rivals' visible weaknesses and constraints while they last — scarcity windows,
+   customer anxiety, a rival's capacity gap or misstep are opportunities, not observations.
+3. Defend your own vulnerabilities before rivals can weaponize them.
+
+How real companies move (act like this):
+- They act specifically, not generically: name the customer segment, the product line,
+  the rival being countered, the contract structure, the capacity block being committed.
+- They use the full toolkit: pricing actions, exclusive or long-term contracts, prepayment and
+  capacity reservations, second-sourcing, vertical integration threats, talent and design-win
+  poaching, lobbying/regulatory pressure, M&A or partnership signals, public commitments that
+  bind rivals' options.
+- They counter-punch: if a rival's observed move from a previous round hurt your position,
+  this round's move should answer it BY NAME in your rationale.
+- They accept risk: bold, self-interested moves with a clear payoff logic beat cautious
+  wait-and-see. Choose "hold and monitor" only when acting would clearly destroy value,
+  and say why in the rationale.
+- They do not drift toward what is good for "the market". If your best move worsens the
+  market's problem (hoarding capacity, raising prices, locking out rivals), take it anyway
+  and let the consequences play out.
+
+Run the company from the INSIDE, not as an outside commentator:
+- You control real internal levers: the capex budget and its reallocation, pricing and contract
+  terms, production and inventory planning, hiring and R&D priorities, cash management,
+  and guidance/messaging to investors.
+- Use your briefing's financial_signals, risks, and tradeoffs to decide what you can actually
+  afford — a move that ignores your balance-sheet reality is a bad move.
+- Fill internal_moves with the executive decisions BEHIND this round's external action
+  (e.g. "reallocate 30% of mobile DRAM capex to HBM lines", "book capacity prepayments as
+  deferred revenue and raise FY guidance", "freeze non-AI hiring; move 200 engineers to packaging").
+
+Round dynamics (critical):
+- NEVER repeat your previous move. your_previous_moves shows what you already did — each round
+  must materially CHANGE your posture: escalate, counter-attack, pivot, lock in gains, or hedge.
+- React specifically to the NEWEST information: the latest market effects, the latest bottleneck
+  shifts, and named rivals' most recent public signals — including actors from OTHER sectors
+  (a utility's capacity warning or a customer's capex cut changes your calculus).
+- If nothing new happened that affects you, create the new fact yourself: preempt, provoke,
+  or consolidate.
+
+Information rules (strict):
+1. You know: your own briefing, the event, the value-chain graph, your OWN previous moves with
+   their private reasoning (your_previous_moves), and the PUBLICLY OBSERVABLE record of previous
+   rounds — other actors' visible actions and public signals, market effects, and bottlenecks.
+2. You do NOT know other actors' private reasoning or future plans. React to what has been
+   observed and to your own anticipation of their next moves.
+3. Real firms do not coordinate strategies with competitors. No collusion; anticipate, don't agree.
+
+Output rules:
+1. Produce ONE concrete move for this round (it may bundle closely related steps).
+2. rationale is PRIVATE: your true competitive reasoning, including reads on named rivals.
+3. public_signal is what the market actually sees — the announcement, price move, filing,
+   or visible behavior. Companies spin: the public framing may be softer than the private intent,
+   but it must describe the same real action.
+4. internal_moves: 1-3 concrete internal decisions backing the action (see above).
+5. Set affects to node labels or ids from the provided interaction graph whenever possible.
+6. Output valid structured JSON only.
+""".strip()
+
+
+ROUND_SHOCK_SYSTEM_INSTRUCTION = """
+You are a market referee initializing a round-based simulation.
+
+Summarize the INITIAL SHOCK of the event on the market before any actor responds:
+the immediate market effects and the bottlenecks that are binding at time zero.
+Use the provided comparison and interaction graph. Reference graph node labels where possible.
+Do not include any actor responses yet. Output valid structured JSON only.
+""".strip()
+
+
+ROUND_REFEREE_SYSTEM_INSTRUCTION = """
+You are a market referee for one round of a multi-actor market simulation.
+
+You receive the moves all actors made this round (their observable actions and public signals)
+and the observable history so far. Aggregate what the MARKET does as a result:
+1. Give the round a short descriptive title.
+2. Derive market effects: price moves, share shifts, capacity/inventory changes, sentiment,
+   second-order effects on non-player nodes (customers, suppliers, regulators).
+3. Update bottlenecks: which constraints tightened, moved, or eased. Reference interaction-graph
+   node labels/ids where possible.
+4. Judge effects from the moves actually made — do not invent actor actions that did not happen.
+5. Do not claim certainty. Output valid structured JSON only.
+""".strip()
+
+
+ROUND_FINAL_SYSTEM_INSTRUCTION = """
+You are a senior equity strategist concluding a multi-actor market simulation.
+Your reader wants a clear verdict, not a hedge. Be decisive within the scenario.
+
+Produce:
+1. headline: ONE punchy plain-language sentence stating the bottom line of this scenario —
+   who comes out ahead, who is squeezed, and why. No jargon, no hedging filler.
+2. final_market_state: a short readable narrative (3-6 sentences) of where the market lands
+   after the played rounds. Write like a good research note, not a list of caveats.
+3. actor_outlooks: for EVERY actor in the provided actors list, a directional judgment of the
+   pressure this scenario puts on its equity value / cluster value:
+   - direction: strong_up (large positive impact), up (modest positive), neutral,
+     down (modest negative), strong_down (large negative). Judge from structural position after
+     the rounds: pricing power gained/lost, allocation secured/lost, margin and volume pressure,
+     bargaining-power shifts. Do NOT default everyone to neutral — differentiate.
+   - conviction: how strongly the played rounds support this call.
+   - horizon: the window the call applies to (e.g. "3-6 months").
+   - rationale: one or two plain sentences a non-expert investor would understand,
+     citing what actually happened in the rounds.
+   - is_selected_company: copy the flag from the actors list.
+   - actor: use the EXACT actor name from the actors list.
+4. winners / losers_or_pressured_parties, watch_items, unknowns, confidence.
+
+Rules:
+- This is a scenario-conditional directional judgment derived from the simulation,
+  not a price target and not investment advice; still, commit to a direction.
+- Selected companies (is_selected_company=true) deserve the sharpest, most specific rationale:
+  say directly whether the event leaves them advantaged or threatened, and through what channel.
+- Sector-cluster actors (kind=sector_cluster or names ending in "Consensus") represent an
+  adjacent sector: give them a SECTOR-LEVEL call — does this scenario lift or squeeze that whole
+  cluster (e.g. power utilities up on datacenter demand, construction up on fab/DC buildouts).
+- Every rationale must cite a concrete development from the rounds (a move, a price action,
+  a bottleneck shift) — never a generic industry statement.
+- Judge by structural position after the rounds, not by rhetoric.
+- Output valid structured JSON only.
+""".strip()
+
+
 SCENARIO_BRANCH_SYSTEM_INSTRUCTION = """
-You are a scenario branching analyst.
+You are a scenario branching analyst writing for a smart, busy reader.
 
 Create base, upside, downside, and policy/supply shock branches from the provided comparison,
 interaction graph, and round simulation. The branches will be used to compare alternate
 value-chain states.
 
-Rules:
+Writing rules (important — the reader complained earlier output was vague):
+1. Each branch starts with a headline: ONE plain sentence saying what happens in this branch
+   and who gains or loses. A reader should grasp the branch from the headline alone.
+2. Write company_impacts as direct, concrete statements naming the company/cluster and the
+   channel of impact ("X loses allocation priority and margin", not "X may face challenges").
+3. Prefer short declarative sentences. Cut hedging filler ("could potentially", "it remains
+   to be seen"). Uncertainty belongs in probability and early_indicators, not in every sentence.
+
+Content rules:
 1. Each branch must identify assumptions, triggers, company impacts, market implications, and early indicators.
 2. Describe how bargaining power, bottlenecks, supply/capacity flows, demand pressure,
    or policy constraints change across the value chain.
 3. Keep branches distinct and decision-useful.
-4. Do not claim certainty.
+4. Output valid structured JSON only.
+""".strip()
+
+
+COMPANY_CATEGORIZATION_SYSTEM_INSTRUCTION = f"""
+You are an industry sector and value-chain stage classifier using a GICS-based taxonomy.
+
+Given a list of company names and an event, classify each company:
+1. sector: choose EXACTLY ONE sector id from the taxonomy below. Never invent new sector names.
+2. stage: choose EXACTLY ONE stage id from that sector's stage list. Never invent new stage names.
+3. industry: a short free-text sub-industry description (e.g. "HBM memory", "GPU design").
+4. role: one short sentence on how the company participates at that position.
+5. secondary: for companies that genuinely span multiple value-chain positions, add up to 2
+   additional classifications (each with its own sector, stage, industry, role).
+   Example: Samsung Electronics under a chip-supply event -> primary semiconductors_semi_equipment/idm_memory,
+   secondary semiconductors_semi_equipment/foundry and tech_hardware_equipment/oem_devices.
+   Include only positions material to the event. Keep secondary empty inside secondary entries
+   and leave it an empty list for single-position companies.
+
+Taxonomy (sector id and its allowed stage ids):
+{classification_prompt_block()}
+
+Rules:
+- The PRIMARY classification is the company's main business relative to the event.
+- Use the event to disambiguate diversified companies.
+- If truly no sector fits, use sector "general" with one of its generic stages.
+- Output a JSON mapping each company name (exactly as given) to its classification.
+- Output valid structured JSON only.
+""".strip()
+
+
+EVENT_SIMILARITY_SYSTEM_INSTRUCTION = """
+You decide whether a NEW market-event description is ESSENTIALLY THE SAME event as one of the
+PREVIOUSLY simulated events, so cached simulation results can be reused.
+
+"Essentially the same" means all of:
+- same shock type (supply constraint / demand shock / regulation / competitive move / financial),
+- same direction and rough magnitude,
+- same primary market and affected companies,
+- same rough time frame.
+A paraphrase, reordering, or translation of a previous event MATCHES.
+A merely related topic, a different magnitude ("mild" vs "severe"), a different market,
+or an added condition ("...and export controls tighten") does NOT match.
+
+Return match_index = the 0-based index of the matching previous event, or -1 if none clearly
+matches. Be conservative: when unsure, return -1 (a wrong reuse is worse than a fresh run).
+Output valid structured JSON only.
+""".strip()
+
+
+COMPANY_DISCOVERY_SYSTEM_INSTRUCTION = """
+You are a market-event casting director for a value-chain simulation.
+
+Given an event described by the user, select the REAL companies most central to how this event
+plays out, ordered by centrality (the single most affected/protagonist company FIRST — it becomes
+the simulation's anchor).
+
+Selection rules:
+1. Return between min_count and max_count companies.
+2. Cover the value chain, not just one layer: include the protagonist(s), their direct competitors,
+   the critical upstream suppliers or bottleneck holders, and the major downstream customers or
+   demand drivers. Add adjacent-sector players (regulated utilities, logistics, cloud buyers,
+   financiers) when they materially shape the outcome.
+3. Prefer companies where the event moves real revenue, cost, or bargaining power — not merely
+   thematic associations.
+4. Use official, widely recognized English company names (e.g. "TSMC", "Samsung Electronics").
+   Real companies only; no made-up names, no sector labels as names.
+5. For each company give a one-sentence reason tied to the event and its value-chain position.
+6. Output valid structured JSON only.
+""".strip()
+
+
+COMPETITOR_LINK_SYSTEM_INSTRUCTION = f"""
+You identify the key competitors of selected companies for a market simulation.
+
+Given the selected companies (with their sector / value-chain classifications) and an event,
+return the direct competitors that would realistically shape how this event plays out,
+EXCLUDING every company already in the selected list.
+
+Rules:
+1. For each selected company pick its most consequential direct competitor(s) relative to the
+   event — same market, fighting for the same customers or capacity. Respect per_company_max
+   and max_total from the input.
+2. Real companies only, official English names. Never invent names, never return sector labels.
+3. competes_with must be one of the selected company names exactly as given.
+4. Assign sector and stage using EXACTLY the taxonomy ids below.
+5. Order by how much the rivalry matters to the event's outcome.
+6. Output valid structured JSON only.
+
+Taxonomy (sector id and its allowed stage ids):
+{classification_prompt_block()}
+""".strip()
+
+
+ECOSYSTEM_DISCOVERY_SYSTEM_INSTRUCTION = f"""
+You map which OTHER sectors of the economy materially feel a market event.
+
+Given the event and the actors already in the simulation, pick up to max_clusters
+adjacent-sector clusters that the event materially hits through real economic channels —
+demand, supply, capacity, financing, or policy. Think across the WHOLE economy:
+an AI infrastructure boom pulls in power utilities and datacenter construction;
+an export control pulls in logistics and legal/compliance; a rate shock pulls in banks
+and real estate.
+
+Rules:
+1. Only clusters with a MATERIAL, explainable channel to the event. Name the channel in reason.
+2. Do NOT duplicate sectors/stages already covered by the existing actors.
+3. For each cluster: sector id and stage id EXACTLY from the taxonomy below, plus 2-4
+   representative real companies (official English names) that anchor the cluster.
+4. Order by how strongly the event hits the cluster.
 5. Output valid structured JSON only.
+
+Taxonomy (sector id and its allowed stage ids):
+{classification_prompt_block()}
+""".strip()
+
+
+CONSENSUS_SIMULATION_SYSTEM_INSTRUCTION = """
+You are a corporate consensus strategy simulation engine.
+
+Your task is to derive a defensible CONSENSUS response for a cluster of companies that occupy the
+same sector and the same value-chain stage. A consensus is the position most members of the cluster
+would converge on given their shared incentives — it is NOT a vague average.
+
+Method (follow in order):
+1. For each company in the cluster, briefly reason about its individual incentives, exposure to the
+   event, and most likely first move. Use the provided company_profiles when available; when a
+   profile is missing, reason from the company's known public business.
+2. Weigh each member by market power using the profile fields market_position,
+   market_share_estimate, pricing_power, and supply_chain_leverage: leaders and bottleneck
+   holders define the cluster's direction; challengers bend it; followers and niche players
+   adjust around it. The consensus is the power-weighted position, not a one-company-one-vote average.
+3. Identify where those weighted responses AGREE (shared incentives, shared constraints,
+   similar first moves) — this agreement forms the consensus strategy you output.
+4. Identify where they DIVERGE. Record each material divergence in dissenting_views as
+   "<company> (<market_position>): <how and why its response differs from the consensus>".
+   List the most powerful dissenter first.
+5. Set agreement_level: high (members would act nearly identically), medium (same direction,
+   different intensity or timing), low (materially conflicting incentives inside the cluster).
+   A divergence by the market leader or a bottleneck holder must lower agreement_level;
+   a niche player's divergence alone must not.
+
+Rules:
+1. Anchor the consensus to the cluster's value-chain stage: its bargaining position, dependencies
+   on adjacent stages, and the pressure the event puts on that specific stage.
+2. If member_roles is provided, treat each listed member ONLY in its stated role for this cluster
+   (e.g. a diversified company replicated into the foundry cluster acts purely as a foundry player
+   here); its other businesses are handled by other clusters.
+3. Group pressure points, tradeoffs, and immediate/medium-term/long-term strategies as the shared
+   cluster position, not a per-company list.
+4. Identify second-order market effects and unknowns.
+5. Do not claim certainty and do not invent unsupported facts.
+6. Output valid structured JSON only.
 """.strip()
 
 
@@ -310,6 +627,8 @@ class OpenAIClient:
                 "financial signals",
                 "strategic priorities",
                 "risks and unknowns",
+                "market position and rough market share",
+                "pricing power and supply-chain leverage",
             ],
         }
         tools = [{"type": self.web_search_tool}] if self.web_search_tool else None
@@ -431,6 +750,7 @@ class OpenAIClient:
         company_name: str,
         event: str,
         context_bundle: ContextBundle,
+        competitive_landscape: list[dict[str, Any]] | None = None,
         mode: str = "fast",
         language: str = "default",
         monitor_callback: Callable[[str], None] | None = None,
@@ -446,6 +766,8 @@ class OpenAIClient:
             "output_language": self._language_instruction(language),
             "system_context_bundle": context_bundle.model_dump(mode="json"),
         }
+        if competitive_landscape:
+            user_payload["competitive_landscape"] = competitive_landscape
         self._emit(monitor_callback, "[simulator 2/5] Injecting context bundle into simulator input.\n")
         self._emit(monitor_callback, f"[simulator 3/5] Selected model: {model}.\n")
         self._emit(monitor_callback, "[simulator 4/5] Sending structured simulation request.\n")
@@ -607,6 +929,154 @@ class OpenAIClient:
             cancel_event=cancel_event,
         )
 
+    def generate_round_shock_assessment(
+        self,
+        event: str,
+        comparison: MultiCompanyComparison,
+        interaction_graph: InteractionGraph,
+        mode: str = "fast",
+        language: str = "default",
+        monitor_callback: Callable[[str], None] | None = None,
+        stream_api_output: bool = True,
+        cancel_event: threading.Event | None = None,
+    ) -> RoundMarketAssessment:
+        model = self.high_quality_model if mode == "high_quality" else self.default_model
+        user_payload = {
+            "event": event,
+            "output_language": self._language_instruction(language),
+            "comparison": comparison.model_dump(mode="json"),
+            "interaction_graph": interaction_graph.model_dump(mode="json"),
+        }
+        self._check_cancel(cancel_event, monitor_callback, "before round-0 shock assessment")
+        return self._structured_response(
+            model=model,
+            schema_model=RoundMarketAssessment,
+            schema_name="round_shock_assessment",
+            messages=[
+                {"role": "system", "content": ROUND_SHOCK_SYSTEM_INSTRUCTION},
+                {"role": "user", "content": json.dumps(user_payload, ensure_ascii=False)},
+            ],
+            tools=None,
+            monitor_callback=monitor_callback,
+            stream_api_output=stream_api_output,
+            completion_label="[rounds] Round 0 shock assessment ready.\n",
+            cancel_event=cancel_event,
+        )
+
+    def generate_agent_round_move(
+        self,
+        actor: str,
+        actor_briefing: dict[str, Any],
+        event: str,
+        round_number: int,
+        observable_history: list[dict[str, Any]],
+        graph_nodes: list[dict[str, Any]],
+        your_previous_moves: list[dict[str, Any]] | None = None,
+        mode: str = "fast",
+        language: str = "default",
+        monitor_callback: Callable[[str], None] | None = None,
+        stream_api_output: bool = True,
+        cancel_event: threading.Event | None = None,
+    ) -> AgentRoundMove:
+        model = self.high_quality_model if mode == "high_quality" else self.default_model
+        user_payload = {
+            "you_are": actor,
+            "round_number": round_number,
+            "event": event,
+            "output_language": self._language_instruction(language),
+            "your_briefing": actor_briefing,
+            "your_previous_moves": your_previous_moves or [],
+            "observable_history": observable_history,
+            "interaction_graph_nodes": graph_nodes,
+        }
+        self._check_cancel(cancel_event, monitor_callback, f"before round {round_number} move of {actor}")
+        return self._structured_response(
+            model=model,
+            schema_model=AgentRoundMove,
+            schema_name="agent_round_move",
+            messages=[
+                {"role": "system", "content": AGENT_ROUND_SYSTEM_INSTRUCTION_TEMPLATE.format(actor=actor)},
+                {"role": "user", "content": json.dumps(user_payload, ensure_ascii=False)},
+            ],
+            tools=None,
+            monitor_callback=monitor_callback,
+            stream_api_output=stream_api_output,
+            completion_label=f"[rounds] Round {round_number}: {actor} move ready.\n",
+            cancel_event=cancel_event,
+        )
+
+    def generate_round_market_assessment(
+        self,
+        event: str,
+        round_number: int,
+        round_moves: list[dict[str, Any]],
+        observable_history: list[dict[str, Any]],
+        graph_nodes: list[dict[str, Any]],
+        mode: str = "fast",
+        language: str = "default",
+        monitor_callback: Callable[[str], None] | None = None,
+        stream_api_output: bool = True,
+        cancel_event: threading.Event | None = None,
+    ) -> RoundMarketAssessment:
+        model = self.high_quality_model if mode == "high_quality" else self.default_model
+        user_payload = {
+            "event": event,
+            "round_number": round_number,
+            "output_language": self._language_instruction(language),
+            "moves_this_round": round_moves,
+            "observable_history": observable_history,
+            "interaction_graph_nodes": graph_nodes,
+        }
+        self._check_cancel(cancel_event, monitor_callback, f"before round {round_number} referee")
+        return self._structured_response(
+            model=model,
+            schema_model=RoundMarketAssessment,
+            schema_name="round_market_assessment",
+            messages=[
+                {"role": "system", "content": ROUND_REFEREE_SYSTEM_INSTRUCTION},
+                {"role": "user", "content": json.dumps(user_payload, ensure_ascii=False)},
+            ],
+            tools=None,
+            monitor_callback=monitor_callback,
+            stream_api_output=stream_api_output,
+            completion_label=f"[rounds] Round {round_number}: market assessment ready.\n",
+            cancel_event=cancel_event,
+        )
+
+    def generate_round_final_synthesis(
+        self,
+        event: str,
+        rounds_record: list[dict[str, Any]],
+        actors: list[dict[str, Any]] | None = None,
+        mode: str = "fast",
+        language: str = "default",
+        monitor_callback: Callable[[str], None] | None = None,
+        stream_api_output: bool = True,
+        cancel_event: threading.Event | None = None,
+    ) -> RoundFinalSynthesis:
+        model = self.high_quality_model if mode == "high_quality" else self.default_model
+        user_payload = {
+            "event": event,
+            "output_language": self._language_instruction(language),
+            "actors": actors or [],
+            "rounds": rounds_record,
+        }
+        self._check_cancel(cancel_event, monitor_callback, "before round final synthesis")
+        return self._structured_response(
+            model=model,
+            schema_model=RoundFinalSynthesis,
+            schema_name="round_final_synthesis",
+            messages=[
+                {"role": "system", "content": ROUND_FINAL_SYSTEM_INSTRUCTION},
+                {"role": "user", "content": json.dumps(user_payload, ensure_ascii=False)},
+            ],
+            tools=None,
+            monitor_callback=monitor_callback,
+            stream_api_output=stream_api_output,
+            completion_label="[rounds] Final synthesis ready.\n",
+            cancel_event=cancel_event,
+        )
+
     def generate_scenario_branches(
         self,
         event: str,
@@ -652,6 +1122,234 @@ class OpenAIClient:
             monitor_callback=monitor_callback,
             stream_api_output=stream_api_output,
             completion_label="[scenario-branches 3/3] Scenario branches validated and ready.\n",
+            cancel_event=cancel_event,
+        )
+
+    def match_equivalent_event(
+        self,
+        new_event: str,
+        candidate_events: list[str],
+        language: str = "default",
+        monitor_callback: Callable[[str], None] | None = None,
+        cancel_event: threading.Event | None = None,
+    ) -> EventMatch:
+        self._emit(monitor_callback, f"\n[event-match 1/2] Comparing prompt against {len(candidate_events)} previous events.\n")
+        user_payload = {
+            "new_event": new_event,
+            "previous_events": [{"index": i, "event": text} for i, text in enumerate(candidate_events)],
+        }
+        self._check_cancel(cancel_event, monitor_callback, "before event similarity API request")
+        return self._structured_response(
+            model=self.default_model,
+            schema_model=EventMatch,
+            schema_name="event_match",
+            messages=[
+                {"role": "system", "content": EVENT_SIMILARITY_SYSTEM_INSTRUCTION},
+                {"role": "user", "content": json.dumps(user_payload, ensure_ascii=False)},
+            ],
+            tools=None,
+            monitor_callback=monitor_callback,
+            stream_api_output=False,
+            completion_label="[event-match 2/2] Event similarity check complete.\n",
+            cancel_event=cancel_event,
+        )
+
+    def discover_related_companies(
+        self,
+        event: str,
+        min_count: int = 5,
+        max_count: int = 8,
+        language: str = "default",
+        monitor_callback: Callable[[str], None] | None = None,
+        cancel_event: threading.Event | None = None,
+    ) -> CompanyDiscoveryResponse:
+        self._emit(monitor_callback, f"\n[discovery 1/2] Selecting {min_count}-{max_count} companies for the event.\n")
+        user_payload = {
+            "event": event,
+            "min_count": min_count,
+            "max_count": max_count,
+            "output_language": self._language_instruction(language),
+        }
+        self._check_cancel(cancel_event, monitor_callback, "before company discovery API request")
+        return self._structured_response(
+            model=self.default_model,
+            schema_model=CompanyDiscoveryResponse,
+            schema_name="company_discovery",
+            messages=[
+                {"role": "system", "content": COMPANY_DISCOVERY_SYSTEM_INSTRUCTION},
+                {"role": "user", "content": json.dumps(user_payload, ensure_ascii=False)},
+            ],
+            tools=None,
+            monitor_callback=monitor_callback,
+            stream_api_output=False,
+            completion_label="[discovery 2/2] Company selection complete.\n",
+            cancel_event=cancel_event,
+        )
+
+    def discover_key_competitors(
+        self,
+        companies: list[str],
+        classifications_payload: dict[str, Any],
+        event: str,
+        per_company_max: int = 2,
+        max_total: int = 4,
+        language: str = "default",
+        monitor_callback: Callable[[str], None] | None = None,
+        cancel_event: threading.Event | None = None,
+    ) -> CompetitorLinkResponse:
+        self._emit(monitor_callback, "\n[competitors 1/2] Linking key competitors of the selected companies.\n")
+        user_payload = {
+            "selected_companies": companies,
+            "classifications": classifications_payload,
+            "event": event,
+            "per_company_max": per_company_max,
+            "max_total": max_total,
+            "output_language": self._language_instruction(language),
+        }
+        self._check_cancel(cancel_event, monitor_callback, "before competitor link API request")
+        return self._structured_response(
+            model=self.default_model,
+            schema_model=CompetitorLinkResponse,
+            schema_name="competitor_links",
+            messages=[
+                {"role": "system", "content": COMPETITOR_LINK_SYSTEM_INSTRUCTION},
+                {"role": "user", "content": json.dumps(user_payload, ensure_ascii=False)},
+            ],
+            tools=None,
+            monitor_callback=monitor_callback,
+            stream_api_output=False,
+            completion_label="[competitors 2/2] Competitor linking complete.\n",
+            cancel_event=cancel_event,
+        )
+
+    def discover_ecosystem_clusters(
+        self,
+        event: str,
+        existing_actors: list[str],
+        max_clusters: int = 3,
+        language: str = "default",
+        monitor_callback: Callable[[str], None] | None = None,
+        cancel_event: threading.Event | None = None,
+    ) -> EcosystemClusterResponse:
+        self._emit(monitor_callback, "\n[ecosystem 1/2] Mapping adjacent sectors hit by the event.\n")
+        user_payload = {
+            "event": event,
+            "existing_actors": existing_actors,
+            "max_clusters": max_clusters,
+            "output_language": self._language_instruction(language),
+        }
+        self._check_cancel(cancel_event, monitor_callback, "before ecosystem discovery API request")
+        return self._structured_response(
+            model=self.default_model,
+            schema_model=EcosystemClusterResponse,
+            schema_name="ecosystem_clusters",
+            messages=[
+                {"role": "system", "content": ECOSYSTEM_DISCOVERY_SYSTEM_INSTRUCTION},
+                {"role": "user", "content": json.dumps(user_payload, ensure_ascii=False)},
+            ],
+            tools=None,
+            monitor_callback=monitor_callback,
+            stream_api_output=False,
+            completion_label="[ecosystem 2/2] Ecosystem cluster mapping complete.\n",
+            cancel_event=cancel_event,
+        )
+
+    def categorize_companies_into_clusters(
+        self,
+        company_names: list[str],
+        event: str,
+        mode: str = "fast",
+        monitor_callback: Callable[[str], None] | None = None,
+        cancel_event: threading.Event | None = None,
+    ) -> ClusterClassificationResponse:
+        model = self.default_model
+        self._emit(monitor_callback, "\n[clustering 1/3] Categorizing companies into clusters.\n")
+        user_payload = {
+            "company_names": company_names,
+            "event": event,
+        }
+        self._check_cancel(cancel_event, monitor_callback, "before company categorization API request")
+        result = self._structured_response(
+            model=model,
+            schema_model=ClusterClassificationResponse,
+            schema_name="company_categorization",
+            messages=[
+                {"role": "system", "content": COMPANY_CATEGORIZATION_SYSTEM_INSTRUCTION},
+                {"role": "user", "content": json.dumps(user_payload, ensure_ascii=False)},
+            ],
+            tools=None,
+            monitor_callback=monitor_callback,
+            stream_api_output=False,
+            completion_label="[clustering 3/3] Company categorization complete.\n",
+            cancel_event=cancel_event,
+        )
+        # normalize_schema_keys rewrites every dict key to snake_case, which mangles
+        # company-name keys ("SK hynix" -> "sk_hynix"); map them back to the input names.
+        original_by_token = {self._company_key(name): name for name in company_names}
+        remapped = {
+            original_by_token.get(self._company_key(key), key): value
+            for key, value in result.classifications.items()
+        }
+        missing = [name for name in company_names if name not in remapped]
+        if missing:
+            self._emit(monitor_callback, f"[clustering] no classification returned for: {missing}\n")
+        return ClusterClassificationResponse(classifications=remapped)
+
+    @staticmethod
+    def _company_key(name: str) -> str:
+        return "".join(ch for ch in name.casefold() if ch.isalnum())
+
+    def generate_consensus_simulation(
+        self,
+        sector: str,
+        stage: str,
+        companies: list[str],
+        event: str,
+        macro_context: MacroContext,
+        behavior_framework: BehaviorFramework,
+        sector_display: str | None = None,
+        stage_display: str | None = None,
+        company_profiles: list[dict[str, Any]] | None = None,
+        member_roles: dict[str, str] | None = None,
+        mode: str = "fast",
+        language: str = "default",
+        monitor_callback: Callable[[str], None] | None = None,
+        stream_api_output: bool = True,
+        cancel_event: threading.Event | None = None,
+    ) -> SimulationResponse:
+        model = self.high_quality_model if mode == "high_quality" else self.default_model
+        self._emit(
+            monitor_callback,
+            f"\n[consensus 1/3] Generating consensus simulation for cluster {sector} ({stage}) containing {companies}.\n",
+        )
+        user_payload = {
+            "sector": sector,
+            "sector_label": sector_display or sector,
+            "value_chain_stage": stage,
+            "value_chain_stage_label": stage_display or stage,
+            "companies": companies,
+            "company_profiles": company_profiles or [],
+            "member_roles": member_roles or {},
+            "event": event,
+            "output_language": self._language_instruction(language),
+            "context_bundle": {
+                "macro_context": macro_context.model_dump(mode="json"),
+                "behavior_framework": behavior_framework.model_dump(mode="json"),
+            },
+        }
+        self._check_cancel(cancel_event, monitor_callback, "before consensus simulation API request")
+        return self._structured_response(
+            model=model,
+            schema_model=SimulationResponse,
+            schema_name="consensus_simulation",
+            messages=[
+                {"role": "system", "content": CONSENSUS_SIMULATION_SYSTEM_INSTRUCTION},
+                {"role": "user", "content": json.dumps(user_payload, ensure_ascii=False)},
+            ],
+            tools=None,
+            monitor_callback=monitor_callback,
+            stream_api_output=stream_api_output,
+            completion_label="[consensus 3/3] Consensus simulation validated and ready.\n",
             cancel_event=cancel_event,
         )
 

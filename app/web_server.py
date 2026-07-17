@@ -68,6 +68,16 @@ class RunState:
             )
             self.emit("monitor", "[worker] Controller ready.\n")
             company_names = payload_company_names(self.payload)
+            if bool(self.payload.get("auto_select")) or not company_names:
+                self.emit("status", "Auto-selecting the companies most central to this event...")
+                company_names = controller.discover_companies(
+                    event=self.payload["event"],
+                    language=self.payload.get("language", "default"),
+                    monitor_callback=lambda message: self.emit("monitor", message),
+                    cancel_event=self.cancel_event,
+                )
+                self.emit("status", f"Auto-selected companies: {', '.join(company_names)}")
+                self.emit("monitor", f"[discovery] Running with: {', '.join(company_names)}\n")
             if len(company_names) > 1:
                 result = controller.run_multi_company_comparison(
                     company_names=company_names,
@@ -275,8 +285,9 @@ class Handler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "0"))
             payload = json.loads(self.rfile.read(length).decode("utf-8"))
             company_names = payload_company_names(payload)
-            if not any(company_names) or not payload.get("event"):
-                self.send_error(HTTPStatus.BAD_REQUEST, "company_names and event are required")
+            auto_select = bool(payload.get("auto_select"))
+            if (not any(company_names) and not auto_select) or not payload.get("event"):
+                self.send_error(HTTPStatus.BAD_REQUEST, "company_names (or auto_select) and event are required")
                 return
 
             state = RunState(payload)
@@ -301,8 +312,9 @@ class Handler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "0"))
             payload = json.loads(self.rfile.read(length).decode("utf-8"))
             company_names = payload_company_names(payload)
-            if not any(company_names) or not payload.get("event"):
-                self.send_error(HTTPStatus.BAD_REQUEST, "company_names and event are required")
+            auto_select = bool(payload.get("auto_select"))
+            if (not any(company_names) and not auto_select) or not payload.get("event"):
+                self.send_error(HTTPStatus.BAD_REQUEST, "company_names (or auto_select) and event are required")
                 return
 
             state = RunState(payload)

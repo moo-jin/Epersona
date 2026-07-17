@@ -26,6 +26,7 @@
     const panelTabs = options.panelTabs;
     const ctx = canvas.getContext("2d");
     let data = null;
+    let companiesOnly = false;
     let particles = [];
     let bubbles = [];
     let activeNodeIds = [];
@@ -62,8 +63,10 @@
       if (!data || !data.nodes.length) return;
       const rect = syncCanvasSize();
       if (rect.width < 2 || rect.height < 2) return;
-      const xs = data.nodes.map((node) => node.x);
-      const ys = data.nodes.map((node) => node.y);
+      const shown = visibleNodes();
+      if (!shown.length) return;
+      const xs = shown.map((node) => node.x);
+      const ys = shown.map((node) => node.y);
       const minX = Math.min(...xs) - 180;
       const maxX = Math.max(...xs) + 180;
       const minY = Math.min(...ys) - 160;
@@ -92,6 +95,16 @@
 
     function nodeById(id) {
       return data && data.nodes.find((node) => node.id === id);
+    }
+
+    function isNodeVisible(node) {
+      if (!companiesOnly) return true;
+      // Companies-only view keeps company/cluster actors plus active bottlenecks.
+      return node.type === "company" || node.isBottleneck;
+    }
+
+    function visibleNodes() {
+      return data ? data.nodes.filter(isNodeVisible) : [];
     }
 
     function edgeEndpoint(edge, side) {
@@ -159,9 +172,13 @@
 
     function renderSummary() {
       if (!data) return;
+      const headline = data.verdict && data.verdict.headline
+        ? `<p style="color:#facc15;font-weight:700;margin-top:6px">${escapeHtml(data.verdict.headline)}</p>`
+        : "";
       summary.innerHTML = `
         <div class="value-chain-panel-title">AI Value Chain</div>
         <p>${escapeHtml(data.eventSummary || "No event summary returned.")}</p>
+        ${headline}
         <div class="value-chain-metrics">
           <span>${data.nodes.length} nodes</span>
           <span>${data.edges.length} edges</span>
@@ -225,8 +242,23 @@
     function renderOverview() {
       if (!data) return;
       if (!overview) return;
+      const outlooks = (data.verdict && data.verdict.outlooks) || [];
+      const outlookHtml = outlooks.length
+        ? `
+        <div class="value-chain-list-title">Actor Outlooks</div>
+        <ul>${outlooks.map((item) => `
+          <li>
+            <span style="color:${escapeHtml(item.color)};font-weight:700">${escapeHtml(item.arrow)}</span>
+            <strong>${escapeHtml(item.actor)}</strong>${item.isSelected ? " ★" : ""}
+            <span class="value-chain-muted">(${escapeHtml(item.conviction)}${item.horizon ? `, ${escapeHtml(item.horizon)}` : ""})</span><br>
+            ${escapeHtml(item.rationale)}
+          </li>`).join("")}
+        </ul>
+        <div class="value-chain-muted" style="font-size:11px">Scenario-based directional view, not investment advice.</div>`
+        : "";
       overview.innerHTML = `
         <div class="value-chain-panel-title">Overview</div>
+        ${outlookHtml}
         ${listSection("Bottlenecks", data.bottlenecks)}
         ${listSection("Leverage Shifts", data.leverageShifts)}
         ${listSection("Unknowns", data.unknowns)}
@@ -264,11 +296,17 @@
         return;
       }
       const related = data.edges.filter((edge) => edge.from === node.id || edge.to === node.id);
+      const outlookHtml = node.outlook
+        ? `<p><span style="color:${escapeHtml(node.outlook.color)};font-weight:700">${escapeHtml(node.outlook.arrow)} ${escapeHtml(node.outlook.label)}</span>
+           <span class="value-chain-muted">(${escapeHtml(node.outlook.conviction)}${node.outlook.horizon ? `, ${escapeHtml(node.outlook.horizon)}` : ""})</span><br>
+           ${escapeHtml(node.outlook.rationale)}</p>`
+        : "";
       detail.innerHTML = `
         <div class="value-chain-panel-title">${escapeHtml(node.name)}</div>
         <p><strong>${escapeHtml(node.role)}</strong>${node.isBottleneck ? " · Bottleneck" : ""}</p>
+        ${outlookHtml}
         <div class="value-chain-metrics">
-          <span>stage: ${escapeHtml(node.stage || "other")}</span>
+          <span>stage: ${escapeHtml(node.stageDetail || node.stage || "other")}</span>
           <span>importance: ${escapeHtml(node.importance || "medium")}</span>
         </div>
         <p>${escapeHtml(node.summary)}</p>
@@ -462,6 +500,7 @@
         const from = edgeEndpoint(edge, "from");
         const to = edgeEndpoint(edge, "to");
         if (!from || !to) return;
+        if (!isNodeVisible(from) || !isNodeVisible(to)) return;
         const active = isActiveEdge(edge);
         ctx.strokeStyle = active ? edge.color : "rgba(255,255,255,0.13)";
         ctx.lineWidth = active ? edge.width + 1.3 : edge.width;
@@ -515,16 +554,19 @@
     }
 
     function drawNodes() {
-      data.nodes.forEach((node) => {
+      visibleNodes().forEach((node) => {
         const active = activeNodeIds.includes(node.id);
         const selected = selectedNodeId === node.id;
+        const outlook = node.outlook;
         ctx.save();
         ctx.translate(node.x, node.y);
-        ctx.shadowColor = node.color;
-        ctx.shadowBlur = node.isBottleneck || active || selected ? 24 : 0;
+        ctx.shadowColor = outlook ? outlook.color : node.color;
+        ctx.shadowBlur = outlook ? 26 : node.isBottleneck || active || selected ? 24 : 0;
         ctx.fillStyle = "rgba(12,17,27,0.96)";
-        ctx.strokeStyle = node.isBottleneck || active || selected ? node.color : "rgba(255,255,255,0.22)";
-        ctx.lineWidth = node.isBottleneck || selected ? 4 : active ? 3 : 1.4;
+        ctx.strokeStyle = outlook
+          ? outlook.color
+          : node.isBottleneck || active || selected ? node.color : "rgba(255,255,255,0.22)";
+        ctx.lineWidth = outlook ? 4.5 : node.isBottleneck || selected ? 4 : active ? 3 : 1.4;
         ctx.beginPath();
         ctx.arc(0, 0, node.radius, 0, Math.PI * 2);
         ctx.fill();
@@ -543,6 +585,11 @@
         ctx.fillStyle = node.color;
         ctx.font = "bold 8px Consolas, monospace";
         ctx.fillText(node.role.toUpperCase(), 0, 16);
+        if (outlook) {
+          ctx.fillStyle = outlook.color;
+          ctx.font = "bold 13px Segoe UI, Arial";
+          ctx.fillText(outlook.arrow, 0, node.isBottleneck ? node.radius + 22 : -node.radius - 12);
+        }
         if (node.isBottleneck) {
           ctx.fillStyle = "#fca5a5";
           ctx.font = "bold 9px Consolas, monospace";
@@ -649,7 +696,7 @@
     canvas.addEventListener("click", (event) => {
       if (!data || dragging) return;
       const point = worldPoint(event.clientX, event.clientY);
-      const hit = [...data.nodes].reverse().find((node) => {
+      const hit = [...visibleNodes()].reverse().find((node) => {
         const dx = point.x - node.x;
         const dy = point.y - node.y;
         return Math.sqrt(dx * dx + dy * dy) <= node.radius;
@@ -673,6 +720,11 @@
       clear,
       playRound,
       fitView,
+      toggleCompaniesOnly: () => {
+        companiesOnly = !companiesOnly;
+        fitView();
+        return companiesOnly;
+      },
       nextRound: () => playRound(),
       toggleAutoPlay,
       resetPlayback: () => {

@@ -25,14 +25,21 @@ from app.core.schemas import (
     ScenarioBranches,
     SimulationResponse,
     SimulationRunResult,
+    ClusterClassificationResponse,
+    CompanyClassification,
+    CompetitorLinkResponse,
+    EcosystemClusterResponse,
 )
 from app.core.simulator import Simulator
+from app.core.taxonomy import sector_label, stage_label
 from app.services.openai_client import OpenAIClient
 from app.utils.errors import InputValidationError, SimulationCancelledError
 from app.utils.file_utils import (
     BEHAVIOR_FRAMEWORK_CACHE_DIR,
+    CLASSIFICATION_CACHE_DIR,
     COMPANY_PROFILE_CACHE_DIR,
     COMPARISON_CACHE_DIR,
+    CONSENSUS_CACHE_DIR,
     EVENT_CONTEXT_CACHE_DIR,
     INTERACTION_GRAPH_CACHE_DIR,
     MACRO_CONTEXT_CACHE_DIR,
@@ -40,9 +47,11 @@ from app.utils.file_utils import (
     ROUND_SIMULATION_CACHE_DIR,
     SCENARIO_BRANCH_CACHE_DIR,
     SIMULATION_CACHE_DIR,
+    append_event_registry,
     cache_key,
     default_output_path,
     ensure_app_dirs,
+    load_event_registry,
     model_to_dict,
     payload_hash,
     read_cache,
@@ -51,9 +60,9 @@ from app.utils.file_utils import (
 )
 
 
-INTERACTION_GRAPH_CONTRACT_VERSION = "value_chain_v3"
-ROUND_SIMULATION_CONTRACT_VERSION = "value_chain_v3"
-SCENARIO_BRANCH_CONTRACT_VERSION = "value_chain_v3"
+INTERACTION_GRAPH_CONTRACT_VERSION = "value_chain_v4"
+ROUND_SIMULATION_CONTRACT_VERSION = "value_chain_v7"
+SCENARIO_BRANCH_CONTRACT_VERSION = "value_chain_v7"
 
 
 class AppController:
@@ -76,6 +85,7 @@ class AppController:
             web_search_tool=web_search_tool,
             timeout_seconds=timeout_seconds,
         )
+        self.openai_client = openai_client
         self.prompt_builder = prompt_builder or PromptBuilder(openai_client=openai_client)
         self.simulator = simulator or Simulator(openai_client=openai_client)
         self.comparator = comparator or ComparisonSynthesizer(openai_client=openai_client)
@@ -85,7 +95,90 @@ class AppController:
         self.behavior_framework_ttl_hours = int(os.getenv("BEHAVIOR_FRAMEWORK_TTL_HOURS", "720"))
         self.company_profile_ttl_hours = int(os.getenv("COMPANY_PROFILE_TTL_HOURS", "168"))
         self.event_context_ttl_hours = int(os.getenv("EVENT_CONTEXT_TTL_HOURS", "24"))
+        self.discovery_min_companies = max(2, int(os.getenv("DISCOVERY_MIN_COMPANIES", "5")))
+        self.discovery_max_companies = max(
+            self.discovery_min_companies, int(os.getenv("DISCOVERY_MAX_COMPANIES", "8"))
+        )
+        self.competitor_link_max = max(0, int(os.getenv("COMPETITOR_LINK_MAX", "4")))
+        self.competitor_link_per_company = max(1, int(os.getenv("COMPETITOR_LINK_PER_COMPANY", "2")))
+        self.ecosystem_cluster_max = max(0, int(os.getenv("ECOSYSTEM_CLUSTER_MAX", "3")))
+        self.event_similarity_enabled = os.getenv("EVENT_SIMILARITY", "1").strip().lower() not in {"0", "false", "no"}
+        self.event_similarity_candidates = max(1, int(os.getenv("EVENT_SIMILARITY_CANDIDATES", "20")))
         self.uses_web_search = bool(openai_client.web_search_tool)
+
+    def resolve_canonical_event(
+        self,
+        event: str,
+        monitor_callback: Callable[[str], None] | None = None,
+        cancel_event: threading.Event | None = None,
+    ) -> str:
+        """Map a new event prompt to an essentially-identical previous event when one exists.
+
+        Cache keys hash the event string, so substituting the canonical phrasing lets a
+        paraphrased/translated prompt reuse the entire cached pipeline for that event.
+        """
+        event = event.strip()
+        if not event or not self.event_similarity_enabled:
+            return event
+        entries = load_event_registry()
+        normalized = " ".join(event.casefold().split())
+        for entry in entries:
+            if " ".join(str(entry["event"]).casefold().split()) == normalized:
+                return str(entry["event"])
+        candidates = [str(entry["event"]) for entry in entries][-self.event_similarity_candidates :]
+        if candidates:
+            try:
+                match = self.openai_client.match_equivalent_event(
+                    new_event=event,
+                    candidate_events=candidates,
+                    monitor_callback=monitor_callback,
+                    cancel_event=cancel_event,
+                )
+                if 0 <= match.match_index < len(candidates):
+                    canonical = candidates[match.match_index]
+                    if monitor_callback:
+                        monitor_callback(
+                            f"[event-match] Prompt is equivalent to a previous event; reusing its cache.\n"
+                            f"[event-match]   new      : {event}\n"
+                            f"[event-match]   canonical: {canonical}\n"
+                            f"[event-match]   reason   : {match.reason}\n"
+                        )
+                    return canonical
+            except SimulationCancelledError:
+                raise
+            except Exception as exc:
+                if monitor_callback:
+                    monitor_callback(f"[event-match] Similarity check failed, treating as new event: {exc}\n")
+        append_event_registry(event)
+        return event
+
+    def discover_companies(
+        self,
+        event: str,
+        language: str = "default",
+        monitor_callback: Callable[[str], None] | None = None,
+        cancel_event: threading.Event | None = None,
+    ) -> list[str]:
+        """Pick the 5-8 real companies most central to the event, protagonist first."""
+        event = event.strip()
+        if not event:
+            raise InputValidationError("Enter an event to auto-select companies.")
+        response = self.openai_client.discover_related_companies(
+            event=event,
+            min_count=self.discovery_min_companies,
+            max_count=self.discovery_max_companies,
+            language=language,
+            monitor_callback=monitor_callback,
+            cancel_event=cancel_event,
+        )
+        names = self._normalize_company_names([item.name for item in response.companies])
+        names = names[: self.discovery_max_companies]
+        if monitor_callback:
+            for item in response.companies:
+                monitor_callback(f"[discovery] {item.name}: {item.reason} ({item.position})\n")
+        if len(names) < 2:
+            raise InputValidationError("Company discovery returned fewer than two companies.")
+        return names
 
     def run_simulation(
         self,
@@ -94,6 +187,7 @@ class AppController:
         mode: str = "fast",
         language: str = "default",
         bypass_cache: bool = False,
+        competitive_landscape: list[dict] | None = None,
         status_callback: Callable[[str], None] | None = None,
         monitor_callback: Callable[[str], None] | None = None,
         stream_api_output: bool = True,
@@ -118,6 +212,12 @@ class AppController:
             raise InputValidationError("Enter both company name and event.")
 
         check_cancel("input validation")
+        canonical_event = self.resolve_canonical_event(
+            event, monitor_callback=monitor_callback, cancel_event=cancel_event
+        )
+        if canonical_event != event:
+            status("Prompt matches a previous event; reusing its cached pipeline.")
+            event = canonical_event
         status("Step 0/3: checking layered context cache...")
         scenario_type = self._scenario_type(event)
         macro_cache_path = MACRO_CONTEXT_CACHE_DIR / f"{cache_key('global_corporate_markets', language)}.json"
@@ -222,7 +322,15 @@ class AppController:
         legacy_prompt_cache_path = PROMPT_CACHE_DIR / f"{cache_key(company_name, event, language)}.json"
         write_cache(legacy_prompt_cache_path, prompt_bundle)
 
-        context_hash = payload_hash(model_to_dict(context_bundle))
+        if competitive_landscape:
+            context_hash = payload_hash(
+                {
+                    "context_bundle": model_to_dict(context_bundle),
+                    "competitive_landscape": competitive_landscape,
+                }
+            )
+        else:
+            context_hash = payload_hash(model_to_dict(context_bundle))
         simulation_cache_path = SIMULATION_CACHE_DIR / f"{cache_key(company_name, event, mode, language, context_hash)}.json"
         if monitor_callback:
             monitor_callback(f"[cache] context_hash={context_hash}\n")
@@ -243,6 +351,7 @@ class AppController:
                 company_name=company_name,
                 event=event,
                 context_bundle=context_bundle,
+                competitive_landscape=competitive_landscape,
                 mode=mode,
                 language=language,
                 monitor_callback=monitor_callback,
@@ -266,6 +375,151 @@ class AppController:
             markdown_report=markdown_report,
             evidence_quality=evaluate_context_bundle_quality(context_bundle),
             cache_hit=cache_hit,
+        )
+
+    def run_consensus_simulation(
+        self,
+        sector: str,
+        stage: str,
+        companies: list[str],
+        event: str,
+        macro_context: MacroContext,
+        behavior_framework: BehaviorFramework,
+        member_roles: dict[str, str] | None = None,
+        bypass_cache: bool = False,
+        mode: str = "fast",
+        language: str = "default",
+        status_callback: Callable[[str], None] | None = None,
+        monitor_callback: Callable[[str], None] | None = None,
+        stream_api_output: bool = True,
+        cancel_event: threading.Event | None = None,
+    ) -> SimulationRunResult:
+        def check_cancel(stage_name: str) -> None:
+            if cancel_event and cancel_event.is_set():
+                if monitor_callback:
+                    monitor_callback(f"\n[cancel] Stop requested at {stage_name}.\n")
+                raise SimulationCancelledError("Simulation stopped by user.")
+
+        sector_display = sector_label(sector)
+        stage_display = stage_label(sector, stage) if stage != "all" else "All Stages"
+        if len(companies) == 1:
+            # Single-company consensus: an individual voice (e.g. a linked competitor),
+            # named after the company itself so graph nodes and outlooks match it.
+            company_name = companies[0]
+        elif stage != "all":
+            company_name = f"{sector_display} — {stage_display} Consensus"
+        else:
+            company_name = f"{sector_display} Consensus"
+
+        # 1. Collect cached company profiles so the consensus reflects the actual members
+        company_profiles: list[dict] = []
+        for member in companies:
+            member_cache_path = COMPANY_PROFILE_CACHE_DIR / f"{cache_key(member, language)}.json"
+            cached_profile = read_cache(member_cache_path, CompanyProfile, self.company_profile_ttl_hours)
+            if cached_profile is not None:
+                company_profiles.append(
+                    {
+                        "company_name": cached_profile.company_name,
+                        "business_model": cached_profile.business_model,
+                        "revenue_drivers": cached_profile.revenue_drivers,
+                        "major_customers": cached_profile.major_customers,
+                        "supply_chain_dependencies": cached_profile.supply_chain_dependencies,
+                        "strategic_priorities": cached_profile.strategic_priorities,
+                        "market_position": cached_profile.market_position,
+                        "market_share_estimate": cached_profile.market_share_estimate,
+                        "pricing_power": cached_profile.pricing_power,
+                        "supply_chain_leverage": cached_profile.supply_chain_leverage,
+                    }
+                )
+        if monitor_callback:
+            monitor_callback(
+                f"[consensus] cached profiles available for {len(company_profiles)}/{len(companies)} members.\n"
+            )
+
+        # 2. Generate consensus simulation response from LLM (cached on stable inputs)
+        consensus_hash = payload_hash(
+            {
+                "macro_context": model_to_dict(macro_context),
+                "behavior_framework": model_to_dict(behavior_framework),
+                "company_profiles": company_profiles,
+                "member_roles": member_roles or {},
+            }
+        )
+        consensus_cache_path = CONSENSUS_CACHE_DIR / (
+            f"{cache_key(sector, stage, '|'.join(sorted(companies)), event, mode, language, consensus_hash)}.json"
+        )
+        consensus_response = None
+        if not bypass_cache:
+            consensus_response = read_cache(consensus_cache_path, SimulationResponse, self.cache_ttl_hours)
+            if monitor_callback:
+                monitor_callback(f"[cache] consensus hit={consensus_response is not None}\n")
+        check_cancel("before consensus simulation")
+        if consensus_response is None:
+            consensus_response = self.openai_client.generate_consensus_simulation(
+                sector=sector,
+                stage=stage,
+                companies=companies,
+                event=event,
+                macro_context=macro_context,
+                behavior_framework=behavior_framework,
+                sector_display=sector_display,
+                stage_display=stage_display,
+                company_profiles=company_profiles,
+                member_roles=member_roles,
+                mode=mode,
+                language=language,
+                monitor_callback=monitor_callback,
+                stream_api_output=stream_api_output,
+                cancel_event=cancel_event,
+            )
+            # Force the actor name so graph nodes and outlooks always match it.
+            consensus_response = consensus_response.model_copy(update={"company": company_name})
+            write_cache(consensus_cache_path, consensus_response)
+        check_cancel("after consensus simulation")
+
+        # 3. Build synthetic context bundle
+        profile = CompanyProfile(
+            company_name=company_name,
+            business_model=(
+                f"Consensus profile for the {stage_display} stage of {sector_display}: "
+                f"{', '.join(companies)}."
+            ),
+            revenue_drivers=[f"Aggregate demand in {sector_display}"],
+            major_products=[f"Products of {', '.join(companies)}"],
+            major_customers=["Market customers"],
+            supply_chain_dependencies=["Upstream dependencies"],
+            financial_signals=["Aggregate sector trends"],
+            strategic_priorities=[f"Defend market share in {sector_display}"],
+            risks=["Market risks"]
+        )
+        
+        event_ctx = EventContext(
+            company_name=company_name,
+            event_summary=f"Consensus impact on {company_name} due to {event}",
+            affected_segments=["All segments"],
+            pressure_points=[pt.name for pt in consensus_response.pressure_points],
+            likely_constraints=["Supply and capacity limits"]
+        )
+        
+        context_bundle = ContextBundle(
+            company_name=company_name,
+            event=event,
+            macro_context=macro_context,
+            behavior_framework=behavior_framework,
+            company_profile=profile,
+            event_context=event_ctx,
+        )
+        
+        prompt_bundle = PromptBundle.from_context_bundle(context_bundle)
+        markdown_report = self.formatter.to_markdown(consensus_response, context_bundle)
+        
+        return SimulationRunResult(
+            context_bundle=context_bundle,
+            prompt_bundle=prompt_bundle,
+            simulation=consensus_response,
+            markdown_report=markdown_report,
+            evidence_quality=evaluate_context_bundle_quality(context_bundle),
+            cache_hit=False,
         )
 
     def run_multi_company_comparison(
@@ -300,11 +554,222 @@ class AppController:
         if not event:
             raise InputValidationError("Enter an event.")
 
-        status(f"Multi-company comparison: analyzing {len(companies)} companies...")
+        canonical_event = self.resolve_canonical_event(
+            event, monitor_callback=monitor_callback, cancel_event=cancel_event
+        )
+        if canonical_event != event:
+            status("Prompt matches a previous event; reusing its cached pipeline.")
+            event = canonical_event
+
+        status(f"Multi-company comparison: analyzing {len(companies)} companies with hierarchical clustering...")
+        # Get dynamic classifications from LLM (cached: classification free-text feeds
+        # downstream hashes, so reuse keeps the whole pipeline cache-stable)
+        status("Clustering companies by sector and stage...")
+        classification_cache_path = CLASSIFICATION_CACHE_DIR / (
+            f"{cache_key('|'.join(sorted(companies)), event, language)}.json"
+        )
+        classification_resp = None
+        if not bypass_cache:
+            classification_resp = read_cache(
+                classification_cache_path, ClusterClassificationResponse, self.cache_ttl_hours
+            )
+            if monitor_callback:
+                monitor_callback(f"[cache] classification hit={classification_resp is not None}\n")
+        if classification_resp is not None:
+            classifications = classification_resp.classifications
+        else:
+            try:
+                classification_resp = self.openai_client.categorize_companies_into_clusters(
+                    companies, event, mode=mode, monitor_callback=monitor_callback, cancel_event=cancel_event
+                )
+                classifications = classification_resp.classifications
+                write_cache(classification_cache_path, classification_resp)
+            except Exception as exc:
+                if monitor_callback:
+                    monitor_callback(f"[clustering] Dynamic clustering failed, falling back to default classification: {exc}\n")
+                # Fallback if classification fails
+                classifications = {
+                    c: CompanyClassification(sector="general", stage="core")
+                    for c in companies
+                }
+
+        # Every selected (or auto-selected) company speaks with its own voice: it is
+        # ALWAYS an individual agent, never merged into a cluster consensus. Consensus
+        # is reserved for auto-linked entities around them (key competitors below).
+        selected_keys = {c.casefold() for c in companies}
+
+        # Auto-link the key competitors of the selected companies. Each linked
+        # competitor joins the simulation as its own single-company consensus actor.
+        competitors: list = []
+        if self.competitor_link_max > 0:
+            competitor_cache_path = CLASSIFICATION_CACHE_DIR / (
+                f"{cache_key('competitors', '|'.join(sorted(companies)), event, language)}.json"
+            )
+            competitor_resp = None
+            if not bypass_cache:
+                competitor_resp = read_cache(
+                    competitor_cache_path, CompetitorLinkResponse, self.cache_ttl_hours
+                )
+                if monitor_callback:
+                    monitor_callback(f"[cache] competitor links hit={competitor_resp is not None}\n")
+            if competitor_resp is None:
+                try:
+                    status("Linking key competitors of the selected companies...")
+                    competitor_resp = self.openai_client.discover_key_competitors(
+                        companies=companies,
+                        classifications_payload={
+                            name: {
+                                "sector": cls.sector,
+                                "stage": cls.stage,
+                                "industry": cls.industry,
+                            }
+                            for name, cls in classifications.items()
+                        },
+                        event=event,
+                        per_company_max=self.competitor_link_per_company,
+                        max_total=self.competitor_link_max,
+                        language=language,
+                        monitor_callback=monitor_callback,
+                        cancel_event=cancel_event,
+                    )
+                    write_cache(competitor_cache_path, competitor_resp)
+                except SimulationCancelledError:
+                    raise
+                except Exception as exc:
+                    if monitor_callback:
+                        monitor_callback(f"[competitors] Competitor linking failed, continuing without: {exc}\n")
+                    competitor_resp = CompetitorLinkResponse(competitors=[])
+            seen_competitors: set[str] = set()
+            for item in competitor_resp.competitors:
+                key = item.name.casefold()
+                if key in selected_keys or key in seen_competitors:
+                    continue
+                seen_competitors.add(key)
+                competitors.append(item)
+                if len(competitors) >= self.competitor_link_max:
+                    break
+            if monitor_callback:
+                for item in competitors:
+                    monitor_callback(
+                        f"[competitors] {item.name} (vs {item.competes_with}, {item.sector}/{item.stage}): {item.reason}\n"
+                    )
+
+        # Auto-map adjacent-sector ecosystem clusters (e.g. power utilities and datacenter
+        # construction for an AI infrastructure event). Each joins the simulation as a
+        # sector-level consensus actor so cross-sector signals flow into the rounds.
+        actor_names_so_far = companies + [item.name for item in competitors]
+        ecosystem_clusters: list = []
+        if self.ecosystem_cluster_max > 0:
+            ecosystem_cache_path = CLASSIFICATION_CACHE_DIR / (
+                f"{cache_key('ecosystem', '|'.join(sorted(companies)), event, language)}.json"
+            )
+            ecosystem_resp = None
+            if not bypass_cache:
+                ecosystem_resp = read_cache(
+                    ecosystem_cache_path, EcosystemClusterResponse, self.cache_ttl_hours
+                )
+                if monitor_callback:
+                    monitor_callback(f"[cache] ecosystem clusters hit={ecosystem_resp is not None}\n")
+            if ecosystem_resp is None:
+                try:
+                    status("Mapping adjacent sectors affected by the event...")
+                    ecosystem_resp = self.openai_client.discover_ecosystem_clusters(
+                        event=event,
+                        existing_actors=actor_names_so_far,
+                        max_clusters=self.ecosystem_cluster_max,
+                        language=language,
+                        monitor_callback=monitor_callback,
+                        cancel_event=cancel_event,
+                    )
+                    write_cache(ecosystem_cache_path, ecosystem_resp)
+                except SimulationCancelledError:
+                    raise
+                except Exception as exc:
+                    if monitor_callback:
+                        monitor_callback(f"[ecosystem] Ecosystem mapping failed, continuing without: {exc}\n")
+                    ecosystem_resp = EcosystemClusterResponse(clusters=[])
+            existing_keys = {name.casefold() for name in actor_names_so_far}
+            for cluster in ecosystem_resp.clusters:
+                members = [m for m in cluster.companies if m.casefold() not in existing_keys]
+                if not members:
+                    continue
+                ecosystem_clusters.append((cluster, members))
+                if len(ecosystem_clusters) >= self.ecosystem_cluster_max:
+                    break
+            if monitor_callback:
+                for cluster, members in ecosystem_clusters:
+                    monitor_callback(
+                        f"[ecosystem] {cluster.sector}/{cluster.stage} via {', '.join(members)}: {cluster.reason}\n"
+                    )
+
+        # Competitive landscape: public information about the other participants.
+        # Individual simulations receive this so each company plans against known
+        # rivals (best-response reasoning) without seeing anyone's private strategy.
+        def landscape_for(exclude_company: str) -> list[dict]:
+            entries: list[dict] = []
+            for member in companies:
+                if member == exclude_company:
+                    continue
+                m_class = classifications.get(member) or CompanyClassification(sector="general", stage="core")
+                entry = {
+                    "participant": member,
+                    "sector": sector_label(m_class.sector),
+                    "value_chain_stage": stage_label(m_class.sector, m_class.stage),
+                    "industry": m_class.industry,
+                    "role": m_class.role,
+                }
+                if m_class.secondary:
+                    entry["also_active_in"] = [
+                        f"{stage_label(extra.sector, extra.stage)} ({extra.industry or extra.role})"
+                        for extra in m_class.secondary
+                    ]
+                entries.append(entry)
+            for item in competitors:
+                if item.name == exclude_company:
+                    continue
+                entries.append(
+                    {
+                        "participant": item.name,
+                        "sector": sector_label(item.sector),
+                        "value_chain_stage": stage_label(item.sector, item.stage),
+                        "industry": "",
+                        "role": f"Key competitor of {item.competes_with}. {item.reason}".strip(),
+                    }
+                )
+            for cluster, members in ecosystem_clusters:
+                entries.append(
+                    {
+                        "participant": f"{sector_label(cluster.sector)} — {stage_label(cluster.sector, cluster.stage)} cluster",
+                        "sector": sector_label(cluster.sector),
+                        "value_chain_stage": stage_label(cluster.sector, cluster.stage),
+                        "industry": ", ".join(members),
+                        "role": cluster.reason,
+                    }
+                )
+            return entries
+
+        # Build macro context and behavior framework first (needed for consensus)
+        scenario_type = self._scenario_type(event)
+        macro_context = self.prompt_builder.build_macro_context(
+            language=language,
+            monitor_callback=monitor_callback,
+            stream_api_output=stream_api_output,
+            cancel_event=cancel_event,
+        )
+        behavior_framework = self.prompt_builder.build_behavior_framework(
+            scenario_type=scenario_type,
+            language=language,
+            monitor_callback=monitor_callback,
+            stream_api_output=stream_api_output,
+            cancel_event=cancel_event,
+        )
+
         company_results: list[SimulationRunResult] = []
-        for index, company_name in enumerate(companies, start=1):
-            check_cancel(f"before company {company_name}")
-            status(f"Company {index}/{len(companies)}: {company_name}")
+
+        # 1. Every selected company is an individual agent with its own research and voice.
+        for company_name in companies:
+            check_cancel(f"before simulating {company_name}")
+            status(f"Simulating selected company: {company_name}")
             company_results.append(
                 self.run_simulation(
                     company_name=company_name,
@@ -312,6 +777,57 @@ class AppController:
                     mode=mode,
                     language=language,
                     bypass_cache=bypass_cache,
+                    competitive_landscape=landscape_for(company_name),
+                    status_callback=status_callback,
+                    monitor_callback=monitor_callback,
+                    stream_api_output=stream_api_output,
+                    cancel_event=cancel_event,
+                )
+            )
+
+        # 2. Each ecosystem cluster joins as a sector-level consensus actor so
+        #    cross-sector messages (power, construction, cloud, ...) reach the rounds.
+        for cluster, members in ecosystem_clusters:
+            check_cancel(f"before simulating ecosystem cluster {cluster.sector}/{cluster.stage}")
+            status(f"Simulating adjacent-sector cluster: {cluster.sector} ({cluster.stage})")
+            company_results.append(
+                self.run_consensus_simulation(
+                    sector=cluster.sector,
+                    stage=cluster.stage,
+                    companies=members,
+                    event=event,
+                    macro_context=macro_context,
+                    behavior_framework=behavior_framework,
+                    member_roles={member: cluster.reason for member in members} if cluster.reason else None,
+                    bypass_cache=bypass_cache,
+                    mode=mode,
+                    language=language,
+                    status_callback=status_callback,
+                    monitor_callback=monitor_callback,
+                    stream_api_output=stream_api_output,
+                    cancel_event=cancel_event,
+                )
+            )
+
+        # 3. Each auto-linked competitor joins as a single-company consensus actor:
+        #    an individual voice derived from its (cached) profile — no web research.
+        for item in competitors:
+            check_cancel(f"before simulating competitor {item.name}")
+            status(f"Simulating linked competitor: {item.name}")
+            company_results.append(
+                self.run_consensus_simulation(
+                    sector=item.sector,
+                    stage=item.stage,
+                    companies=[item.name],
+                    event=event,
+                    macro_context=macro_context,
+                    behavior_framework=behavior_framework,
+                    member_roles={
+                        item.name: f"Key competitor of {item.competes_with}. {item.reason}".strip()
+                    },
+                    bypass_cache=bypass_cache,
+                    mode=mode,
+                    language=language,
                     status_callback=status_callback,
                     monitor_callback=monitor_callback,
                     stream_api_output=stream_api_output,
@@ -419,6 +935,7 @@ class AppController:
                 company_payloads=combined_payload,
                 comparison=comparison,
                 interaction_graph=interaction_graph,
+                selected_companies=companies,
                 mode=mode,
                 language=language,
                 monitor_callback=monitor_callback,

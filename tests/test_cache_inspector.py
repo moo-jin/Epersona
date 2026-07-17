@@ -24,6 +24,8 @@ def test_cache_inspector_lists_details_and_deletes(tmp_path, monkeypatch) -> Non
     monkeypatch.setattr(file_utils, "INTERACTION_GRAPH_CACHE_DIR", interaction_dir)
     monkeypatch.setattr(file_utils, "ROUND_SIMULATION_CACHE_DIR", round_dir)
     monkeypatch.setattr(file_utils, "SCENARIO_BRANCH_CACHE_DIR", scenario_dir)
+    monkeypatch.setattr(file_utils, "CLASSIFICATION_CACHE_DIR", tmp_path / "classifications")
+    monkeypatch.setattr(file_utils, "CONSENSUS_CACHE_DIR", tmp_path / "consensus_simulations")
     monkeypatch.setattr(file_utils, "OUTPUT_DIR", output_dir)
 
     path = macro_dir / "abc.json"

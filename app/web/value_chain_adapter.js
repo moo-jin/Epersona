@@ -47,6 +47,14 @@
     other: "Other",
   };
 
+  const OUTLOOK_META = {
+    strong_up: {color: "#22ff88", arrow: "▲▲", label: "Strong Up"},
+    up: {color: "#4ade80", arrow: "▲", label: "Up"},
+    neutral: {color: "#94a3b8", arrow: "→", label: "Neutral"},
+    down: {color: "#f87171", arrow: "▼", label: "Down"},
+    strong_down: {color: "#ff3355", arrow: "▼▼", label: "Strong Down"},
+  };
+
   const BUCKETS = {
     supplier: {x: -430, y: 40},
     resource: {x: -230, y: 230},
@@ -57,15 +65,44 @@
     other: {x: 40, y: 280},
   };
 
+  // Columns follow the value chain left-to-right: upstream -> core -> downstream -> market.
+  // Resources sit below the flow they constrain; regulators/external actors sit above it.
   const STAGE_BUCKETS = {
-    upstream: {x: -430, y: 25},
-    resource: {x: -250, y: 225},
+    upstream: {x: -560, y: 0},
+    resource: {x: -230, y: 250},
     core: {x: 0, y: 0},
-    downstream: {x: 430, y: 25},
-    market: {x: 270, y: 225},
-    external: {x: 0, y: -255},
-    other: {x: 40, y: 280},
+    downstream: {x: 300, y: 20},
+    market: {x: 580, y: 0},
+    external: {x: 0, y: -280},
+    other: {x: 80, y: 300},
   };
+
+  // Known sector-specific stage labels in value-chain order. Nodes whose stage_detail
+  // matches are sub-ordered along x inside their generic column, so e.g.
+  // EDA -> Materials -> Equipment -> Fabless -> Foundry -> Memory -> OSAT read left-to-right.
+  const STAGE_DETAIL_SEQUENCE = [
+    // semiconductors
+    "eda & ip", "materials & wafers", "semiconductor equipment", "fabless design",
+    "foundry", "idm & memory", "osat, test & packaging", "distribution",
+    // generic manufacturing / tech
+    "components & semiconductors", "ems / odm assembly", "device oems",
+    "platform & infrastructure software", "application & saas vendors", "it services & integrators",
+    // energy / utilities / construction
+    "exploration & production", "fuel & generation inputs", "power generation",
+    "transmission & distribution", "construction & development", "engineering & construction",
+    // demand side
+    "cloud & compute infrastructure", "enterprise & consumer demand", "end demand",
+  ];
+
+  function stageDetailOrder(detail) {
+    const token = String(detail || "").toLowerCase();
+    if (!token) return -1;
+    for (let i = 0; i < STAGE_DETAIL_SEQUENCE.length; i += 1) {
+      const known = STAGE_DETAIL_SEQUENCE[i];
+      if (token === known || token.includes(known) || known.includes(token)) return i;
+    }
+    return -1;
+  }
 
   function normalize(value) {
     return String(value || "")
@@ -94,19 +131,34 @@
 
   function arrangeBucket(items, bucketName, stageName) {
     const bucket = STAGE_BUCKETS[stageName] || BUCKETS[bucketName] || BUCKETS.other;
-    items.sort((a, b) => (b.degree || 0) - (a.degree || 0) || a.name.localeCompare(b.name));
     if (items.length === 1) {
       items[0].x = bucket.x;
       items[0].y = bucket.y;
       return;
     }
-    const spread = bucketName === "company" ? 150 : 118;
-    const vertical = bucketName === "company" ? 88 : 96;
-    const start = -(items.length - 1) / 2;
-    items.forEach((item, index) => {
-      const offset = start + index;
-      item.x = bucket.x + Math.sin(index * 1.7) * spread;
-      item.y = bucket.y + offset * vertical;
+
+    // Sub-order the column by sector-specific stage sequence when stage_detail is known,
+    // so nodes read along the value chain instead of landing at random offsets.
+    const groups = new Map();
+    items.forEach((item) => {
+      const order = stageDetailOrder(item.stageDetail);
+      const key = order >= 0 ? `o${String(order).padStart(3, "0")}` : `z${normalize(item.stageDetail) || "none"}`;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(item);
+    });
+    const orderedKeys = [...groups.keys()].sort();
+    const columnSpread = orderedKeys.length > 1 ? 175 : 0;
+    const startCol = -(orderedKeys.length - 1) / 2;
+    orderedKeys.forEach((key, colIndex) => {
+      const members = groups.get(key);
+      members.sort((a, b) => (b.degree || 0) - (a.degree || 0) || a.name.localeCompare(b.name));
+      const x = bucket.x + (startCol + colIndex) * columnSpread;
+      const vertical = bucketName === "company" ? 96 : 104;
+      const startRow = -(members.length - 1) / 2;
+      members.forEach((item, rowIndex) => {
+        item.x = x;
+        item.y = bucket.y + (startRow + rowIndex) * vertical;
+      });
     });
   }
 
@@ -134,33 +186,8 @@
   }
 
   function refineLayout(nodes, edges) {
-    const companies = nodes.filter((node) => node.type === "company").sort((a, b) => b.degree - a.degree);
-    if (companies.length === 1) {
-      companies[0].x = 0;
-      companies[0].y = 0;
-    } else if (companies.length > 1) {
-      const radius = Math.max(120, Math.min(230, 92 + companies.length * 24));
-      companies.forEach((node, index) => {
-        const angle = -Math.PI / 2 + (index / companies.length) * Math.PI * 2;
-        node.x = Math.cos(angle) * radius * 0.82;
-        node.y = Math.sin(angle) * radius * 0.62;
-      });
-    }
-
-    const bottlenecks = nodes.filter((node) => node.isBottleneck);
-    bottlenecks.forEach((node, index) => {
-      node.x = -80 + index * 110;
-      node.y = 245 + Math.sin(index) * 25;
-    });
-
-    const heavyNonCompanies = nodes
-      .filter((node) => node.type !== "company" && !node.isBottleneck && node.degree >= 3)
-      .sort((a, b) => b.degree - a.degree);
-    heavyNonCompanies.slice(0, 4).forEach((node, index) => {
-      const angle = Math.PI / 4 + index * (Math.PI / 2.7);
-      node.x = Math.cos(angle) * 310;
-      node.y = Math.sin(angle) * 210;
-    });
+    // Positions are assigned by value-chain stage in arrangeBucket; keep that
+    // structure intact (no circular re-layout) and only resolve overlaps.
 
     // Small deterministic separation pass to reduce overlapping labels without
     // making the layout non-reproducible.
@@ -177,9 +204,10 @@
           const push = (minimum - distance) / 2;
           const ux = dx / distance;
           const uy = dy / distance;
-          a.x -= ux * push;
+          // Separate mostly vertically so the value-chain column order stays readable.
+          a.x -= ux * push * 0.35;
           a.y -= uy * push;
-          b.x += ux * push;
+          b.x += ux * push * 0.35;
           b.y += uy * push;
         }
       }
@@ -220,6 +248,7 @@
         role: titleCase(type),
         type,
         stage,
+        stageDetail: String(node.stage_detail || ""),
         importance: node.importance || "medium",
         color: NODE_COLORS[type] || NODE_COLORS.other,
         radius: radiusFor(type, isBottleneck),
@@ -330,6 +359,32 @@
     ].filter(Boolean);
   }
 
+  function buildVerdict(roundSimulation, nodes) {
+    const sim = roundSimulation || {};
+    const outlooks = (sim.actor_outlooks || []).map((item) => {
+      const meta = OUTLOOK_META[item.direction] || OUTLOOK_META.neutral;
+      const nodeId = findNodeId(nodes, item.actor);
+      const outlook = {
+        actor: item.actor || "",
+        direction: item.direction || "neutral",
+        conviction: item.conviction || "medium",
+        horizon: item.horizon || "",
+        rationale: item.rationale || "",
+        isSelected: Boolean(item.is_selected_company),
+        color: meta.color,
+        arrow: meta.arrow,
+        label: meta.label,
+        nodeId,
+      };
+      if (nodeId) {
+        const node = nodes.find((candidate) => candidate.id === nodeId);
+        if (node && !node.outlook) node.outlook = outlook;
+      }
+      return outlook;
+    });
+    return {headline: sim.headline || "", outlooks};
+  }
+
   function build(result) {
     const graph = result && result.interaction_graph;
     if (!graph || !Array.isArray(graph.nodes) || !graph.nodes.length) {
@@ -339,7 +394,9 @@
     computeDegree(nodes, graph.edges || []);
     const edges = buildEdges(graph, nodes);
     refineLayout(nodes, edges);
+    const verdict = buildVerdict(result.round_simulation, nodes);
     return {
+      verdict,
       eventSummary: graph.event_summary || (result.comparison || {}).event_summary || "",
       confidence: graph.confidence || 0,
       nodes,

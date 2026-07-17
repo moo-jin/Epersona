@@ -55,10 +55,19 @@ def _evidence(items: list[EvidenceItem]) -> str:
 class Formatter:
     def to_markdown(self, simulation: SimulationResponse, context_bundle: ContextBundle) -> str:
         evidence_summary = context_bundle.evidence_summary
+        consensus_sections: list[str] = []
+        if simulation.agreement_level is not None:
+            consensus_sections.append(
+                f"## Cluster Consensus\n- Agreement level: {simulation.agreement_level}"
+            )
+            consensus_sections.append(
+                "### Dissenting Views\n" + _bullet_list(simulation.dissenting_views)
+            )
         return "\n\n".join(
             [
                 "# Corporate Response Simulation Report",
                 f"## 1. Company\n{simulation.company}",
+                *consensus_sections,
                 f"## 2. Event Summary\n{simulation.event_summary}",
                 f"## 3. Core Assumption\n{simulation.core_assumption}",
                 f"## 4. Pressure Points\n{_pressure_points(simulation.pressure_points)}",
@@ -85,6 +94,27 @@ class Formatter:
                         f"### Behavior Framework\nScenario type: {context_bundle.behavior_framework.scenario_type}\n"
                         + _bullet_list(context_bundle.behavior_framework.principles),
                         f"### Company Profile\n{context_bundle.company_profile.business_model}",
+                        "### Market Position\n"
+                        + _bullet_list(
+                            [
+                                item
+                                for item in [
+                                    f"Position: {context_bundle.company_profile.market_position}"
+                                    if context_bundle.company_profile.market_position
+                                    else "",
+                                    f"Share: {context_bundle.company_profile.market_share_estimate}"
+                                    if context_bundle.company_profile.market_share_estimate
+                                    else "",
+                                    f"Pricing power: {context_bundle.company_profile.pricing_power}"
+                                    if context_bundle.company_profile.pricing_power
+                                    else "",
+                                    f"Supply-chain leverage: {context_bundle.company_profile.supply_chain_leverage}"
+                                    if context_bundle.company_profile.supply_chain_leverage
+                                    else "",
+                                ]
+                                if item
+                            ]
+                        ),
                         "### Company Strategic Priorities\n"
                         + _bullet_list(context_bundle.company_profile.strategic_priorities),
                         f"### Event Context\n{context_bundle.event_context.event_summary}",
@@ -134,9 +164,12 @@ class Formatter:
         )
 
     def interaction_graph_to_markdown(self, graph: InteractionGraph) -> str:
-        node_rows = ["| ID | Label | Type | Stage | Importance | Summary |", "| --- | --- | --- | --- | --- | --- |"]
+        node_rows = [
+            "| ID | Label | Type | Stage | Stage Detail | Importance | Summary |",
+            "| --- | --- | --- | --- | --- | --- | --- |",
+        ]
         node_rows.extend(
-            f"| {node.id} | {node.label} | {node.node_type} | {node.value_chain_stage} | {node.importance} | {node.summary} |"
+            f"| {node.id} | {node.label} | {node.node_type} | {node.value_chain_stage} | {node.stage_detail or '-'} | {node.importance} | {node.summary} |"
             for node in graph.nodes
         )
         edge_rows = [
@@ -160,11 +193,40 @@ class Formatter:
             ]
         )
 
+    _OUTLOOK_ARROWS = {
+        "strong_up": "▲▲ Strong Up",
+        "up": "▲ Up",
+        "neutral": "→ Neutral",
+        "down": "▼ Down",
+        "strong_down": "▼▼ Strong Down",
+    }
+
     def round_simulation_to_markdown(self, simulation: RoundSimulation) -> str:
-        sections = ["# Round-Based Market Simulation", f"## Event Summary\n{simulation.event_summary}"]
+        sections = ["# Round-Based Market Simulation"]
+        if simulation.headline:
+            sections.append(f"## Verdict\n**{simulation.headline}**")
+        if simulation.actor_outlooks:
+            outlook_rows = [
+                "| Actor | Outlook | Conviction | Horizon | Why |",
+                "| --- | --- | --- | --- | --- |",
+            ]
+            for outlook in simulation.actor_outlooks:
+                actor_label = f"**{outlook.actor}** (selected)" if outlook.is_selected_company else outlook.actor
+                outlook_rows.append(
+                    f"| {actor_label} | {self._OUTLOOK_ARROWS.get(outlook.direction, outlook.direction)} "
+                    f"| {outlook.conviction} | {outlook.horizon or '-'} | {outlook.rationale} |"
+                )
+            outlook_rows.append("")
+            outlook_rows.append(
+                "_Scenario-conditional directional judgment from the simulation - not investment advice._"
+            )
+            sections.append("## Actor Outlooks\n" + "\n".join(outlook_rows))
+        sections.append(f"## Event Summary\n{simulation.event_summary}")
         for round_item in simulation.rounds:
             action_lines = [
                 f"- {action.actor}: {action.action} | {action.rationale}"
+                + (f" | public signal: {action.public_signal}" if action.public_signal else "")
+                + (f" | internal: {'; '.join(action.internal_moves)}" if action.internal_moves else "")
                 for action in round_item.actions
             ]
             effect_lines = [
@@ -201,6 +263,7 @@ class Formatter:
             return "\n".join(
                 [
                     f"## {title}: {branch.name}",
+                    *([f"**{branch.headline}**", ""] if branch.headline else []),
                     f"- Probability: {branch.probability}",
                     f"- Core assumption: {branch.core_assumption}",
                     "### Trigger Conditions",

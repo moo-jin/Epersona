@@ -31,6 +31,9 @@ COMPARISON_CACHE_DIR = CACHE_ROOT / "comparisons"
 INTERACTION_GRAPH_CACHE_DIR = CACHE_ROOT / "interaction_graphs"
 ROUND_SIMULATION_CACHE_DIR = CACHE_ROOT / "round_simulations"
 SCENARIO_BRANCH_CACHE_DIR = CACHE_ROOT / "scenario_branches"
+CLASSIFICATION_CACHE_DIR = CACHE_ROOT / "classifications"
+CONSENSUS_CACHE_DIR = CACHE_ROOT / "consensus_simulations"
+EVENT_REGISTRY_PATH = CACHE_ROOT / "event_registry.json"
 OUTPUT_DIR = PROJECT_ROOT / "outputs"
 
 T = TypeVar("T", bound=BaseModel)
@@ -48,9 +51,33 @@ def ensure_app_dirs() -> None:
         INTERACTION_GRAPH_CACHE_DIR,
         ROUND_SIMULATION_CACHE_DIR,
         SCENARIO_BRANCH_CACHE_DIR,
+        CLASSIFICATION_CACHE_DIR,
+        CONSENSUS_CACHE_DIR,
         OUTPUT_DIR,
     ):
         path.mkdir(parents=True, exist_ok=True)
+
+
+def load_event_registry() -> list[dict[str, Any]]:
+    """Past simulated events, used for semantic cache reuse of equivalent prompts."""
+    if EVENT_REGISTRY_PATH.exists():
+        try:
+            data = json.loads(EVENT_REGISTRY_PATH.read_text(encoding="utf-8"))
+            if isinstance(data, list):
+                return [entry for entry in data if isinstance(entry, dict) and entry.get("event")]
+        except (OSError, json.JSONDecodeError):
+            return []
+    return []
+
+
+def append_event_registry(event: str) -> None:
+    entries = load_event_registry()
+    normalized = " ".join(event.casefold().split())
+    if any(" ".join(str(entry["event"]).casefold().split()) == normalized for entry in entries):
+        return
+    entries.append({"event": event, "created_at": datetime.now(timezone.utc).isoformat()})
+    EVENT_REGISTRY_PATH.parent.mkdir(parents=True, exist_ok=True)
+    EVENT_REGISTRY_PATH.write_text(json.dumps(entries, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
 def cache_key(*parts: str) -> str:
@@ -125,6 +152,8 @@ def _cache_sections() -> dict[str, tuple[Path, str, int]]:
         "interaction_graph": (INTERACTION_GRAPH_CACHE_DIR, "INTERACTION_GRAPH_TTL_HOURS", 24),
         "round_simulation": (ROUND_SIMULATION_CACHE_DIR, "ROUND_SIMULATION_TTL_HOURS", 24),
         "scenario_branches": (SCENARIO_BRANCH_CACHE_DIR, "SCENARIO_BRANCH_TTL_HOURS", 24),
+        "classification": (CLASSIFICATION_CACHE_DIR, "CACHE_TTL_HOURS", 24),
+        "consensus_simulation": (CONSENSUS_CACHE_DIR, "CACHE_TTL_HOURS", 24),
     }
 
 

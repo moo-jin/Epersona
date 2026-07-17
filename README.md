@@ -38,6 +38,27 @@
 - 로컬 캐시 사용 및 캐시 우회 실행
 - Windows GUI 앱과 브라우저용 Web UI 지원
 
+### 시뮬레이션 엔진 (multi-agent)
+
+- GICS 산업그룹 기반 섹터 분류 + 섹터별 가치사슬 단계 (`app/core/taxonomy.py`)
+- 선택/자동선정 기업은 전원 개별 에이전트로 시뮬레이션 (클러스터 병합 없음)
+- 핵심 경쟁사 자동 링킹: 단일 기업 콘센서스 액터로 참여 (`COMPETITOR_LINK_MAX`)
+- 인접 섹터 생태계 클러스터 자동 편입: 전력·건설 등 (`ECOSYSTEM_CLUSTER_MAX`)
+- 라운드 시뮬레이션은 진짜 멀티 에이전트: 라운드마다 액터별 개별 LLM 호출,
+  상대의 공개 행동(public_signal)만 관찰, 사적 rationale/내부 결정은 비공개,
+  자기 자신의 과거 수는 기억 (`ROUND_SIM_ROUNDS`, `ROUND_SIM_MAX_ACTORS`,
+  `ROUND_SIM_MULTI_AGENT=0`이면 레거시 단일 호출)
+- 에이전트는 경영진 관점으로 행동: 매 수마다 내부 결정(internal_moves — capex 재배정,
+  가격/계약 조건, 생산 계획, 가이던스) 포함
+- 최종 Verdict: 헤드라인 + 액터별 방향성 전망(strong_up~strong_down, 확신도, 근거),
+  섹터 클러스터는 섹터 단위 결론; Value Chain 캔버스에 초록/빨강으로 표시
+- 유저 프롬프트만 넣고 기업 자동 선정: Auto-select 체크박스 (`DISCOVERY_MIN/MAX_COMPANIES`)
+- 이벤트 의미 유사도 캐시: 패러프레이즈/번역된 프롬프트는 과거 동일 이벤트의 캐시를
+  전체 재사용 (`EVENT_SIMILARITY`, `cache/event_registry.json`)
+- Value Chain 캔버스: 가치사슬 순서대로 좌→우 배치(업스트림→코어→다운스트림→수요),
+  섹터 세부 단계(EDA→소재→장비→팹리스→파운드리→메모리→OSAT) 서브 정렬,
+  Companies Only 토글로 기업/클러스터 노드만 보기
+
 ## 프로젝트 구조
 
 ```text
