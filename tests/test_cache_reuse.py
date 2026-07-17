@@ -3,6 +3,7 @@ from app.core.cache_reuse import (
     cache_request_metadata,
     compare_scenario_signatures,
     evaluate_cache_reuse_shadow,
+    normalize_event_text,
 )
 from app.utils import file_utils
 
@@ -27,6 +28,29 @@ def patch_cache_dirs(tmp_path, monkeypatch) -> None:
     }
     for attribute, directory in names.items():
         monkeypatch.setattr(file_utils, attribute, tmp_path / directory)
+
+
+def test_punctuation_and_case_only_differences_normalize_identically() -> None:
+    base = normalize_event_text("HBM 공급 부족이 심화되고 있다")
+    assert normalize_event_text("HBM 공급 부족이 심화되고 있다.") == base
+    assert normalize_event_text("hbm 공급 부족이  심화되고 있다!") == base
+    assert normalize_event_text("HBM 공급 부족이 심화되고 있다 ") == base
+
+
+def test_decimal_numbers_survive_normalization() -> None:
+    normalized = normalize_event_text("GPT-5.5 출시로 3.2nm 수요가 급증한다.")
+    assert "5.5" in normalized
+    assert "3.2nm" in normalized
+    assert not normalized.endswith(".")
+
+
+def test_punctuation_only_difference_yields_identical_signature() -> None:
+    left = build_scenario_signature("HBM supply shortage worsens.", ["NVIDIA"])
+    right = build_scenario_signature("HBM supply shortage worsens", ["NVIDIA"])
+    assert left.normalized_event == right.normalized_event
+    score, conflicts = compare_scenario_signatures(left, right)
+    assert score == 1.0
+    assert conflicts == []
 
 
 def test_similar_paraphrases_are_equivalent_but_opposite_direction_is_not() -> None:

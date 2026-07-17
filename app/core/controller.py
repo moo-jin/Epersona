@@ -14,6 +14,7 @@ from app.core.cache_reuse import (
     evaluate_cache_reuse_shadow,
     find_reuse_decision,
     load_semantic_event_evidence,
+    normalize_event_text,
 )
 from app.core.comparator import ComparisonSynthesizer
 from app.core.evidence_quality import combine_quality_reports, evaluate_context_bundle_quality
@@ -147,11 +148,13 @@ class AppController:
         check_cancel("input validation")
         status("Step 0/3: checking layered context cache...")
         scenario_type = self._scenario_type(event)
+        # Exact cache keys use the normalized event so punctuation/casing-only differences share caches.
+        canonical_event = normalize_event_text(event)
         macro_cache_path = MACRO_CONTEXT_CACHE_DIR / f"{cache_key('global_corporate_markets', language)}.json"
         behavior_cache_path = BEHAVIOR_FRAMEWORK_CACHE_DIR / f"{cache_key(scenario_type, language)}.json"
         company_cache_path = COMPANY_PROFILE_CACHE_DIR / f"{cache_key(company_name, language)}.json"
-        event_cache_path = EVENT_CONTEXT_CACHE_DIR / f"{cache_key(company_name, event, language)}.json"
-        event_evidence_cache_path = EVENT_EVIDENCE_CACHE_DIR / f"{cache_key(company_name, event, language)}.json"
+        event_cache_path = EVENT_CONTEXT_CACHE_DIR / f"{cache_key(company_name, canonical_event, language)}.json"
+        event_evidence_cache_path = EVENT_EVIDENCE_CACHE_DIR / f"{cache_key(company_name, canonical_event, language)}.json"
 
         if monitor_callback:
             monitor_callback(f"[cache] macro_context={macro_cache_path}\n")
@@ -318,7 +321,7 @@ class AppController:
 
         evidence_hash = payload_hash(model_to_dict(event_evidence))
         event_judgment_cache_path = EVENT_JUDGMENT_CACHE_DIR / (
-            f"{cache_key(company_name, event, language, evidence_hash)}.json"
+            f"{cache_key(company_name, canonical_event, language, evidence_hash)}.json"
         )
         if monitor_callback:
             monitor_callback(f"[cache] event_evidence_hash={evidence_hash}\n")
@@ -377,11 +380,15 @@ class AppController:
             event_context=event_context,
         )
         prompt_bundle = PromptBundle.from_context_bundle(context_bundle)
-        legacy_prompt_cache_path = PROMPT_CACHE_DIR / f"{cache_key(company_name, event, language)}.json"
+        legacy_prompt_cache_path = PROMPT_CACHE_DIR / f"{cache_key(company_name, canonical_event, language)}.json"
         write_cache(legacy_prompt_cache_path, prompt_bundle, metadata=request_metadata)
 
-        context_hash = payload_hash(model_to_dict(context_bundle))
-        simulation_cache_path = SIMULATION_CACHE_DIR / f"{cache_key(company_name, event, mode, language, context_hash)}.json"
+        # Hash over the canonical event so downstream caches survive punctuation-only rephrasings;
+        # the raw event still reaches prompts untouched via context_bundle.
+        context_hash_payload = model_to_dict(context_bundle)
+        context_hash_payload["event"] = canonical_event
+        context_hash = payload_hash(context_hash_payload)
+        simulation_cache_path = SIMULATION_CACHE_DIR / f"{cache_key(company_name, canonical_event, mode, language, context_hash)}.json"
         if monitor_callback:
             monitor_callback(f"[cache] context_hash={context_hash}\n")
             monitor_callback(f"[cache] simulation={simulation_cache_path}\n")
@@ -459,6 +466,7 @@ class AppController:
             raise InputValidationError("Select at least two companies for comparison.")
         if not event:
             raise InputValidationError("Enter an event.")
+        canonical_event = normalize_event_text(event)
 
         reuse_shadow_report = evaluate_cache_reuse_shadow(
             event=event,
@@ -508,9 +516,15 @@ class AppController:
             }
             for result in company_results
         ]
-        comparison_hash = payload_hash(combined_payload)
+        # Prompts receive the raw event; hashes use the canonical event so cache identity
+        # is stable across punctuation-only rephrasings.
+        combined_hash_payload = [
+            {**item, "context_bundle": {**item["context_bundle"], "event": canonical_event}}
+            for item in combined_payload
+        ]
+        comparison_hash = payload_hash(combined_hash_payload)
         comparison_cache_path = COMPARISON_CACHE_DIR / (
-            f"{cache_key('|'.join(sorted(companies)), event, mode, language, comparison_hash)}.json"
+            f"{cache_key('|'.join(sorted(companies)), canonical_event, mode, language, comparison_hash)}.json"
         )
         if monitor_callback:
             monitor_callback(f"[cache] comparison_hash={comparison_hash}\n")
@@ -550,12 +564,12 @@ class AppController:
         interaction_hash = payload_hash(
             {
                 "contract_version": INTERACTION_GRAPH_CONTRACT_VERSION,
-                "company_payloads": combined_payload,
+                "company_payloads": combined_hash_payload,
                 "comparison": model_to_dict(comparison),
             }
         )
         interaction_cache_path = INTERACTION_GRAPH_CACHE_DIR / (
-            f"{cache_key('|'.join(sorted(companies)), event, mode, language, interaction_hash)}.json"
+            f"{cache_key('|'.join(sorted(companies)), canonical_event, mode, language, interaction_hash)}.json"
         )
         interaction_graph = None
         if not bypass_cache:
@@ -579,13 +593,13 @@ class AppController:
         round_hash = payload_hash(
             {
                 "contract_version": ROUND_SIMULATION_CONTRACT_VERSION,
-                "company_payloads": combined_payload,
+                "company_payloads": combined_hash_payload,
                 "comparison": model_to_dict(comparison),
                 "interaction_graph": model_to_dict(interaction_graph),
             }
         )
         round_cache_path = ROUND_SIMULATION_CACHE_DIR / (
-            f"{cache_key('|'.join(sorted(companies)), event, mode, language, round_hash)}.json"
+            f"{cache_key('|'.join(sorted(companies)), canonical_event, mode, language, round_hash)}.json"
         )
         round_simulation = None
         if not bypass_cache:
@@ -616,7 +630,7 @@ class AppController:
             }
         )
         scenario_cache_path = SCENARIO_BRANCH_CACHE_DIR / (
-            f"{cache_key('|'.join(sorted(companies)), event, mode, language, scenario_hash)}.json"
+            f"{cache_key('|'.join(sorted(companies)), canonical_event, mode, language, scenario_hash)}.json"
         )
         scenario_branches = None
         if not bypass_cache:

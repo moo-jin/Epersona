@@ -115,6 +115,8 @@ CACHE_REUSE_CONTRACTS: dict[str, dict[str, Any]] = {
 
 def normalize_event_text(event: str) -> str:
     normalized = unicodedata.normalize("NFKC", event).casefold()
+    # Keep dots only between digits (e.g. "5.5", "3.2nm"); sentence punctuation must not change identity.
+    normalized = re.sub(r"(?<![0-9])\.|\.(?![0-9])", " ", normalized)
     normalized = re.sub(r"[^0-9a-z가-힣.+-]+", " ", normalized)
     return " ".join(normalized.split())
 
