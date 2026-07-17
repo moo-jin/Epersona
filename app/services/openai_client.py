@@ -16,6 +16,7 @@ from app.core.schemas import (
     ContextBundle,
     EventContext,
     EventEvidence,
+    EventEvidenceBatch,
     EventJudgment,
     InteractionGraph,
     MacroContext,
@@ -76,6 +77,22 @@ When a prior cache reference is provided, treat it only as potentially reusable 
 Recompute the event summary, pressure points, likely constraints, and unknowns for the current event.
 Do not copy a prior judgment merely because its wording is similar.
 Output valid structured JSON only.
+""".strip()
+
+
+EVENT_EVIDENCE_BATCH_SYSTEM_INSTRUCTION = """
+You are an event evidence researcher for a corporate strategy simulation system.
+
+Research the given event once, then produce separate event evidence for EVERY requested company.
+
+Rules:
+1. Return exactly one item per requested company; echo each company_name exactly as provided.
+2. Each item's event_summary must describe the event from that company's exposure, not a generic recap.
+3. affected_segments and evidence_summary must be specific to that company; shared sources may repeat
+   across companies when they genuinely apply.
+4. Collect factual evidence only. Do not produce pressure points, constraints, or strategic judgment.
+5. Include source URLs whenever available and do not invent sources.
+6. Output valid structured JSON only.
 """.strip()
 
 
@@ -351,6 +368,51 @@ class OpenAIClient:
             monitor_callback=monitor_callback,
             stream_api_output=stream_api_output,
             completion_label="[company 4/4] Company profile validated and ready.\n",
+            cancel_event=cancel_event,
+        )
+
+    def build_event_evidence_batch(
+        self,
+        company_names: list[str],
+        event: str,
+        language: str = "default",
+        monitor_callback: Callable[[str], None] | None = None,
+        stream_api_output: bool = True,
+        cancel_event: threading.Event | None = None,
+    ) -> EventEvidenceBatch:
+        self._check_cancel(cancel_event, monitor_callback, "event evidence batch start")
+        self._emit(
+            monitor_callback,
+            f"[event-batch 1/4] Preparing shared event research for {len(company_names)} companies.\n",
+        )
+        user_payload = {
+            "companies": company_names,
+            "event": event,
+            "output_language": self._language_instruction(language),
+            "research_items": [
+                "event summary per company",
+                "affected business segments per company",
+                "event-specific evidence with sources",
+            ],
+        }
+        tools = [{"type": self.web_search_tool}] if self.web_search_tool else None
+        self._emit(
+            monitor_callback,
+            f"[event-batch 2/4] Web search {'enabled' if tools else 'disabled'} (single research pass).\n",
+        )
+        self._emit(monitor_callback, "[event-batch 3/4] Sending request to OpenAI.\n")
+        return self._structured_response(
+            model=self.default_model,
+            schema_model=EventEvidenceBatch,
+            schema_name="event_evidence_batch",
+            messages=[
+                {"role": "system", "content": EVENT_EVIDENCE_BATCH_SYSTEM_INSTRUCTION},
+                {"role": "user", "content": json.dumps(user_payload, ensure_ascii=False)},
+            ],
+            tools=tools,
+            monitor_callback=monitor_callback,
+            stream_api_output=stream_api_output,
+            completion_label="[event-batch 4/4] Batched event evidence validated and ready.\n",
             cancel_event=cancel_event,
         )
 

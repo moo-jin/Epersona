@@ -121,6 +121,28 @@ class EventJudgment(BaseModel):
     unknowns: list[str] = Field(default_factory=list)
 
 
+class EventEvidenceBatch(BaseModel):
+    """One shared web research pass producing per-company evidence for the same event."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[EventEvidence] = Field(default_factory=list)
+
+    @field_validator("items")
+    @classmethod
+    def require_non_empty_items(cls, value: list) -> list:
+        if not value:
+            raise ValueError("evidence batch must contain at least one company")
+        return value
+
+    def find(self, company_name: str) -> "EventEvidence | None":
+        key = company_name.strip().casefold()
+        for item in self.items:
+            if item.company_name.strip().casefold() == key:
+                return item
+        return None
+
+
 class ContextBundle(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

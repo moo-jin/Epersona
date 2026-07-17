@@ -5,6 +5,7 @@ from app.core.cache_reuse import (
     evaluate_cache_reuse_shadow,
     normalize_event_text,
 )
+from app.core.schemas import EventEvidence, EventEvidenceBatch
 from app.utils import file_utils
 
 
@@ -28,6 +29,25 @@ def patch_cache_dirs(tmp_path, monkeypatch) -> None:
     }
     for attribute, directory in names.items():
         monkeypatch.setattr(file_utils, attribute, tmp_path / directory)
+
+
+def test_event_evidence_batch_finds_companies_case_insensitively() -> None:
+    batch = EventEvidenceBatch(
+        items=[
+            EventEvidence(company_name="NVIDIA", event_summary="GPU demand exposure."),
+            EventEvidence(company_name="SK hynix", event_summary="HBM supply exposure."),
+        ]
+    )
+    assert batch.find("nvidia") is not None
+    assert batch.find(" SK HYNIX ") is not None
+    assert batch.find("TSMC") is None
+
+
+def test_event_evidence_batch_rejects_empty_items() -> None:
+    import pytest
+
+    with pytest.raises(ValueError):
+        EventEvidenceBatch(items=[])
 
 
 def test_punctuation_and_case_only_differences_normalize_identically() -> None:

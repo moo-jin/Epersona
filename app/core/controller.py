@@ -118,6 +118,7 @@ class AppController:
         stream_api_output: bool = True,
         cancel_event: threading.Event | None = None,
         reuse_shadow_report: CacheReuseShadowReport | None = None,
+        prefetched_event_evidence: EventEvidence | None = None,
     ) -> SimulationRunResult:
         def check_cancel(stage: str) -> None:
             if cancel_event and cancel_event.is_set():
@@ -252,6 +253,16 @@ class AppController:
         evidence_was_generated = False
         judgment_was_generated = False
         legacy_event_context_loaded = event_context is not None
+        if (
+            event_evidence is None
+            and prefetched_event_evidence is not None
+            and prefetched_event_evidence.company_name.casefold() == company_name.casefold()
+        ):
+            event_evidence = prefetched_event_evidence
+            evidence_was_generated = True
+            status("Step 1/3: using event evidence from shared batched research.")
+            if monitor_callback:
+                monitor_callback("[event-batch] prefetched shared evidence applied.\n")
         event_reuse_decision = find_reuse_decision(
             reuse_shadow_report,
             "event_evidence",
@@ -490,6 +501,19 @@ class AppController:
         request_metadata = cache_request_metadata(reuse_shadow_report.signature)
 
         status(f"Multi-company comparison: analyzing {len(companies)} companies...")
+        check_cancel("before shared event research")
+        prefetched_evidence = self._prefetch_event_evidence(
+            companies=companies,
+            event=event,
+            canonical_event=canonical_event,
+            language=language,
+            bypass_cache=bypass_cache,
+            company_shadow_reports=company_shadow_reports,
+            status=status,
+            monitor_callback=monitor_callback,
+            stream_api_output=stream_api_output,
+            cancel_event=cancel_event,
+        )
         company_results: list[SimulationRunResult] = []
         for index, company_name in enumerate(companies, start=1):
             check_cancel(f"before company {company_name}")
@@ -506,6 +530,7 @@ class AppController:
                     stream_api_output=stream_api_output,
                     cancel_event=cancel_event,
                     reuse_shadow_report=company_shadow_reports[company_name],
+                    prefetched_event_evidence=prefetched_evidence.get(company_name.casefold()),
                 )
             )
 
@@ -676,6 +701,80 @@ class AppController:
                 for application in result.reuse_applications
             ],
         )
+
+    def _prefetch_event_evidence(
+        self,
+        companies: list[str],
+        event: str,
+        canonical_event: str,
+        language: str,
+        bypass_cache: bool,
+        company_shadow_reports: dict[str, CacheReuseShadowReport],
+        status: Callable[[str], None],
+        monitor_callback: Callable[[str], None] | None,
+        stream_api_output: bool,
+        cancel_event: threading.Event | None,
+    ) -> dict[str, EventEvidence]:
+        """Run one shared web research pass for every company that has no reusable evidence.
+
+        Returns evidence keyed by casefolded company name. Web search is the cost bottleneck,
+        so N per-company research calls collapse into a single batched call; judgments are
+        still generated per company without web search. Any failure falls back to the
+        per-company research path inside run_simulation.
+        """
+        needed: list[str] = []
+        for company_name in companies:
+            if not bypass_cache:
+                evidence_path = EVENT_EVIDENCE_CACHE_DIR / f"{cache_key(company_name, canonical_event, language)}.json"
+                cached = read_cache(evidence_path, EventEvidence, self.event_evidence_ttl_hours)
+                if cached is not None and cached.company_name.casefold() == company_name.casefold():
+                    continue
+                legacy_path = EVENT_CONTEXT_CACHE_DIR / f"{cache_key(company_name, canonical_event, language)}.json"
+                legacy = read_cache(legacy_path, EventContext, self.event_context_ttl_hours)
+                if legacy is not None and legacy.company_name.casefold() == company_name.casefold():
+                    continue
+                decision = find_reuse_decision(
+                    company_shadow_reports[company_name],
+                    "event_evidence",
+                    company_name,
+                )
+                if decision and decision.application == "full_reuse":
+                    continue
+            needed.append(company_name)
+
+        if len(needed) < 2:
+            return {}
+
+        status(f"Shared event research: one web search covering {len(needed)} companies...")
+        try:
+            batch = self.prompt_builder.build_event_evidence_batch(
+                company_names=needed,
+                event=event,
+                language=language,
+                monitor_callback=monitor_callback,
+                stream_api_output=stream_api_output,
+                cancel_event=cancel_event,
+            )
+        except SimulationCancelledError:
+            raise
+        except Exception as error:  # noqa: BLE001 - batching is an optimization, never a hard dependency
+            if monitor_callback:
+                monitor_callback(
+                    f"[event-batch] shared research failed ({error}); falling back to per-company research.\n"
+                )
+            return {}
+
+        prefetched: dict[str, EventEvidence] = {}
+        for company_name in needed:
+            item = batch.find(company_name)
+            if item is None:
+                if monitor_callback:
+                    monitor_callback(
+                        f"[event-batch] no evidence returned for {company_name}; will research individually.\n"
+                    )
+                continue
+            prefetched[company_name.casefold()] = item.model_copy(update={"company_name": company_name})
+        return prefetched
 
     @staticmethod
     def _normalize_company_names(company_names: list[str]) -> list[str]:
