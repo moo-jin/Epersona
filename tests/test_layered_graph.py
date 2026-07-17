@@ -228,3 +228,66 @@ def test_layered_graph_caches_are_independent_and_dependency_keyed(tmp_path, mon
         if entry["cache_type"] in {"interaction_graph", "base_value_chain", "event_graph_overlay"}
     }
     assert visible_types == {"interaction_graph", "base_value_chain", "event_graph_overlay"}
+
+
+def test_controller_builds_interaction_graph_from_layers_with_cache_and_fallback(tmp_path, monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    from app.core.controller import AppController
+    from tests.test_formatter import sample_comparison, sample_context_bundle, sample_simulation
+
+    base_dir = tmp_path / "base_value_chains"
+    overlay_dir = tmp_path / "event_graph_overlays"
+    monkeypatch.setattr(layered_graph, "BASE_VALUE_CHAIN_CACHE_DIR", base_dir)
+    monkeypatch.setattr(layered_graph, "EVENT_GRAPH_OVERLAY_CACHE_DIR", overlay_dir)
+
+    controller = AppController()
+    calls = {"base": 0, "overlay": 0}
+
+    class StubComparator:
+        def build_base_value_chain(self, **kwargs):
+            calls["base"] += 1
+            return sample_base_graph()
+
+        def build_event_shock_overlay(self, **kwargs):
+            calls["overlay"] += 1
+            return sample_overlay(kwargs["base_graph"])
+
+    controller.comparator = StubComparator()
+    company_results = [
+        SimpleNamespace(context_bundle=sample_context_bundle(), simulation=sample_simulation()),
+        SimpleNamespace(context_bundle=sample_context_bundle(), simulation=sample_simulation()),
+    ]
+    kwargs = dict(
+        companies=["NVIDIA", "SK hynix"],
+        event="HBM shortage intensifies.",
+        company_results=company_results,
+        comparison=sample_comparison(),
+        mode="fast",
+        language="default",
+        bypass_cache=False,
+        request_metadata={},
+        status=lambda message: None,
+        monitor_callback=None,
+        stream_api_output=False,
+        cancel_event=None,
+    )
+
+    graph = controller._build_layered_interaction_graph(**kwargs)
+    assert graph is not None
+    assert calls == {"base": 1, "overlay": 1}
+    assert any(node.id == "cloud_buyers" for node in graph.nodes)
+
+    cached_graph = controller._build_layered_interaction_graph(**kwargs)
+    assert cached_graph is not None
+    assert calls == {"base": 1, "overlay": 1}
+
+    class BrokenComparator(StubComparator):
+        def build_event_shock_overlay(self, **kwargs):
+            overlay = sample_overlay(kwargs["base_graph"])
+            broken_impact = overlay.node_impacts[0].model_copy(update={"node_id": "missing_node"})
+            return overlay.model_copy(update={"node_impacts": [broken_impact]})
+
+    controller.comparator = BrokenComparator()
+    fallback_kwargs = dict(kwargs, bypass_cache=True)
+    assert controller._build_layered_interaction_graph(**fallback_kwargs) is None

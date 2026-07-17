@@ -11,9 +11,11 @@ from dotenv import load_dotenv
 from pydantic import BaseModel, ValidationError
 
 from app.core.schemas import (
+    BaseValueChainGraph,
     BehaviorFramework,
     CompanyProfile,
     ContextBundle,
+    EventShockOverlay,
     EventContext,
     EventEvidence,
     EventEvidenceBatch,
@@ -178,6 +180,47 @@ Rules:
 9. Use stable, simple node ids and make RoundAction.affects easy to match to node labels later.
 10. Include bottleneck nodes, leverage shifts, unknowns, and confidence.
 11. Output valid structured JSON only.
+""".strip()
+
+
+BASE_VALUE_CHAIN_SYSTEM_INSTRUCTION = """
+You are a structural value-chain mapper for corporate strategy simulation.
+
+Build an event-INDEPENDENT value-chain graph for the given companies from their profiles.
+Describe the durable structure: suppliers, customers, scarce resources, regulators, market
+segments, and the relationships among them. Ignore any current event or shock; this graph
+will be reused across many different events.
+
+Rules:
+1. For every requested company include exactly one node with node_type "company" whose label
+   matches the provided company name exactly; these are usually core stage nodes.
+2. Give every node and every edge a short stable snake_case id; ids must be unique.
+3. Edge source and target must reference existing node ids.
+4. Direction semantics: depends_on: source is the dependent actor. supplies_to: source provides
+   goods or capacity to target. constrains: source is the bottleneck or constraint on target.
+   pressures, regulates, and enables follow the same source-acts-on-target rule.
+5. structural_bottleneck_nodes must reference existing node ids.
+6. Include structural unknowns; do not invent evidence and do not claim certainty.
+7. Output valid structured JSON only.
+""".strip()
+
+
+EVENT_SHOCK_OVERLAY_SYSTEM_INSTRUCTION = """
+You are an event shock analyst layering a specific event onto a fixed base value-chain graph.
+
+The base graph is immutable. Express the event ONLY as impacts on existing nodes, strength
+changes on existing edges, temporary added nodes or edges, shock bottlenecks, and leverage
+shifts. Do not restate the base structure.
+
+Rules:
+1. Every node_impacts.node_id must be an existing base graph node id.
+2. Every edge_deltas.edge_id must be an existing base graph edge id.
+3. added_nodes and added_edges must use NEW ids that do not exist in the base graph; added edge
+   source and target may reference base or added node ids.
+4. shock_bottleneck_nodes must reference base or added node ids.
+5. companies and base_graph_hash must echo the provided values exactly.
+6. Provide at least one leverage shift and at least one unknown.
+7. Output valid structured JSON only.
 """.strip()
 
 
@@ -678,6 +721,87 @@ class OpenAIClient:
             monitor_callback=monitor_callback,
             stream_api_output=stream_api_output,
             completion_label="[interaction-graph 3/3] Interaction graph validated and ready.\n",
+            cancel_event=cancel_event,
+        )
+
+    def generate_base_value_chain(
+        self,
+        company_names: list[str],
+        company_profiles: list[dict[str, Any]],
+        mode: str = "fast",
+        language: str = "default",
+        monitor_callback: Callable[[str], None] | None = None,
+        stream_api_output: bool = True,
+        cancel_event: threading.Event | None = None,
+    ) -> BaseValueChainGraph:
+        model = self.high_quality_model if mode == "high_quality" else self.default_model
+        self._emit(monitor_callback, "\n[base-chain 1/3] Preparing event-independent base value chain request.\n")
+        user_payload = {
+            "companies": company_names,
+            "company_profiles": company_profiles,
+            "output_language": self._language_instruction(language),
+            "graph_requirements": {
+                "purpose": "reusable structural base layer; event shocks are layered on separately",
+                "required_node_stages": ["upstream", "core", "downstream", "external", "market", "resource", "other"],
+                "required_edge_value_flows": ["materials", "capacity", "demand", "capital", "policy", "information", "constraint", "other"],
+                "node_id_guidance": "Short stable snake_case ids; ids are referenced later by event overlays.",
+            },
+        }
+        self._emit(monitor_callback, f"[base-chain 2/3] Selected model: {model}.\n")
+        self._check_cancel(cancel_event, monitor_callback, "before base value chain API request")
+        return self._structured_response(
+            model=model,
+            schema_model=BaseValueChainGraph,
+            schema_name="base_value_chain",
+            messages=[
+                {"role": "system", "content": BASE_VALUE_CHAIN_SYSTEM_INSTRUCTION},
+                {"role": "user", "content": json.dumps(user_payload, ensure_ascii=False)},
+            ],
+            tools=None,
+            monitor_callback=monitor_callback,
+            stream_api_output=stream_api_output,
+            completion_label="[base-chain 3/3] Base value chain validated and ready.\n",
+            cancel_event=cancel_event,
+        )
+
+    def generate_event_shock_overlay(
+        self,
+        event: str,
+        base_graph: BaseValueChainGraph,
+        base_graph_hash: str,
+        company_payloads: list[dict[str, Any]],
+        comparison: MultiCompanyComparison,
+        mode: str = "fast",
+        language: str = "default",
+        monitor_callback: Callable[[str], None] | None = None,
+        stream_api_output: bool = True,
+        cancel_event: threading.Event | None = None,
+    ) -> EventShockOverlay:
+        model = self.high_quality_model if mode == "high_quality" else self.default_model
+        self._emit(monitor_callback, "\n[event-overlay 1/3] Preparing event shock overlay request.\n")
+        user_payload = {
+            "event": event,
+            "output_language": self._language_instruction(language),
+            "base_graph": base_graph.model_dump(mode="json"),
+            "base_graph_hash": base_graph_hash,
+            "companies": list(base_graph.companies),
+            "company_analyses": company_payloads,
+            "comparison": comparison.model_dump(mode="json"),
+        }
+        self._emit(monitor_callback, f"[event-overlay 2/3] Selected model: {model}.\n")
+        self._check_cancel(cancel_event, monitor_callback, "before event shock overlay API request")
+        return self._structured_response(
+            model=model,
+            schema_model=EventShockOverlay,
+            schema_name="event_shock_overlay",
+            messages=[
+                {"role": "system", "content": EVENT_SHOCK_OVERLAY_SYSTEM_INSTRUCTION},
+                {"role": "user", "content": json.dumps(user_payload, ensure_ascii=False)},
+            ],
+            tools=None,
+            monitor_callback=monitor_callback,
+            stream_api_output=stream_api_output,
+            completion_label="[event-overlay 3/3] Event shock overlay validated and ready.\n",
             cancel_event=cancel_event,
         )
 

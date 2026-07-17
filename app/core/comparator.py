@@ -3,7 +3,14 @@ from __future__ import annotations
 import threading
 from typing import Callable
 
-from app.core.schemas import InteractionGraph, MultiCompanyComparison, RoundSimulation, ScenarioBranches
+from app.core.schemas import (
+    BaseValueChainGraph,
+    EventShockOverlay,
+    InteractionGraph,
+    MultiCompanyComparison,
+    RoundSimulation,
+    ScenarioBranches,
+)
 from app.services.openai_client import OpenAIClient
 
 
@@ -24,6 +31,52 @@ class ComparisonSynthesizer:
         return self.openai_client.generate_multi_company_comparison(
             event=event,
             company_payloads=company_payloads,
+            mode=mode,
+            language=language,
+            monitor_callback=monitor_callback,
+            stream_api_output=stream_api_output,
+            cancel_event=cancel_event,
+        )
+
+    def build_base_value_chain(
+        self,
+        company_names: list[str],
+        company_profiles: list[dict],
+        mode: str = "fast",
+        language: str = "default",
+        monitor_callback: Callable[[str], None] | None = None,
+        stream_api_output: bool = True,
+        cancel_event: threading.Event | None = None,
+    ) -> BaseValueChainGraph:
+        return self.openai_client.generate_base_value_chain(
+            company_names=company_names,
+            company_profiles=company_profiles,
+            mode=mode,
+            language=language,
+            monitor_callback=monitor_callback,
+            stream_api_output=stream_api_output,
+            cancel_event=cancel_event,
+        )
+
+    def build_event_shock_overlay(
+        self,
+        event: str,
+        base_graph: BaseValueChainGraph,
+        base_graph_hash: str,
+        company_payloads: list[dict],
+        comparison: MultiCompanyComparison,
+        mode: str = "fast",
+        language: str = "default",
+        monitor_callback: Callable[[str], None] | None = None,
+        stream_api_output: bool = True,
+        cancel_event: threading.Event | None = None,
+    ) -> EventShockOverlay:
+        return self.openai_client.generate_event_shock_overlay(
+            event=event,
+            base_graph=base_graph,
+            base_graph_hash=base_graph_hash,
+            company_payloads=company_payloads,
+            comparison=comparison,
             mode=mode,
             language=language,
             monitor_callback=monitor_callback,

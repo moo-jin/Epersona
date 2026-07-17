@@ -107,6 +107,7 @@ EVENT_CONTEXT_TTL_HOURS=24
 EVENT_EVIDENCE_TTL_HOURS=72
 EVENT_JUDGMENT_TTL_HOURS=24
 SEMANTIC_CACHE_REUSE=true
+LAYERED_VALUE_CHAIN=true
 COMPARISON_TTL_HOURS=24
 INTERACTION_GRAPH_TTL_HOURS=24
 ROUND_SIMULATION_TTL_HOURS=24
@@ -243,7 +244,7 @@ enables      source가 target을 가능하게 함
 
 ### 계층형 그래프 기반 기능
 
-기존 `interaction_graph` 생성과 UI는 그대로 유지됩니다. 별도 기능 기반으로 다음 스키마와 병합 어댑터가 추가되어 있으며, 아직 기본 분석 파이프라인에서 AI 생성이나 화면 렌더링을 대체하지 않습니다.
+여러 기업 분석에서 interaction graph는 기본적으로 두 계층으로 생성됩니다 (`LAYERED_VALUE_CHAIN=true`). Base는 이벤트와 무관하게 기업 집합과 profile hash에 종속되어 168시간 재사용되므로, 같은 기업 조합으로 다른 이벤트를 분석하면 Overlay 호출만 새로 발생합니다. 생성이나 계약 검증에 실패하면 기존 단일 호출 interaction graph 방식으로 자동 폴백합니다.
 
 ```text
 BaseValueChainGraph

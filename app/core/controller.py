@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 import threading
 from pathlib import Path
-from typing import Callable
+from typing import Any, Callable
 
 from dotenv import load_dotenv
 
@@ -19,6 +19,17 @@ from app.core.cache_reuse import (
 from app.core.comparator import ComparisonSynthesizer
 from app.core.evidence_quality import combine_quality_reports, evaluate_context_bundle_quality
 from app.core.formatter import Formatter
+from app.core.layered_graph import (
+    LayeredGraphValidationError,
+    base_graph_cache_path,
+    base_graph_hash,
+    event_overlay_cache_path,
+    read_base_graph_cache,
+    read_event_overlay_cache,
+    resolve_layered_graph,
+    write_base_graph_cache,
+    write_event_overlay_cache,
+)
 from app.core.prompt_builder import PromptBuilder
 from app.core.schemas import (
     BehaviorFramework,
@@ -104,6 +115,9 @@ class AppController:
         self.event_evidence_ttl_hours = int(os.getenv("EVENT_EVIDENCE_TTL_HOURS", "72"))
         self.event_judgment_ttl_hours = int(os.getenv("EVENT_JUDGMENT_TTL_HOURS", "24"))
         self.round_simulation_round_count = max(2, int(os.getenv("ROUND_SIMULATION_ROUND_COUNT", "5")))
+        self.layered_value_chain_enabled = (
+            os.getenv("LAYERED_VALUE_CHAIN", "true").strip().casefold() not in {"0", "false", "no", "off"}
+        )
         self.uses_web_search = bool(openai_client.web_search_tool)
 
     def run_simulation(
@@ -603,6 +617,23 @@ class AppController:
             interaction_graph = read_cache(interaction_cache_path, InteractionGraph, self.cache_ttl_hours)
             if monitor_callback:
                 monitor_callback(f"[cache] interaction graph hit={interaction_graph is not None}\n")
+        if interaction_graph is None and self.layered_value_chain_enabled:
+            interaction_graph = self._build_layered_interaction_graph(
+                companies=companies,
+                event=event,
+                company_results=company_results,
+                comparison=comparison,
+                mode=mode,
+                language=language,
+                bypass_cache=bypass_cache,
+                request_metadata=request_metadata,
+                status=status,
+                monitor_callback=monitor_callback,
+                stream_api_output=stream_api_output,
+                cancel_event=cancel_event,
+            )
+            if interaction_graph is not None:
+                write_cache(interaction_cache_path, interaction_graph, metadata=request_metadata)
         if interaction_graph is None:
             status("Building interaction graph...")
             interaction_graph = self.comparator.build_interaction_graph(
@@ -701,6 +732,114 @@ class AppController:
                 for application in result.reuse_applications
             ],
         )
+
+    def _build_layered_interaction_graph(
+        self,
+        companies: list[str],
+        event: str,
+        company_results: list[SimulationRunResult],
+        comparison: MultiCompanyComparison,
+        mode: str,
+        language: str,
+        bypass_cache: bool,
+        request_metadata: dict[str, Any],
+        status: Callable[[str], None],
+        monitor_callback: Callable[[str], None] | None,
+        stream_api_output: bool,
+        cancel_event: threading.Event | None,
+    ) -> InteractionGraph | None:
+        """Generate the interaction graph as Base (event-independent, long TTL) plus event Overlay.
+
+        The base layer is keyed by company set and profile hash, so different events on the same
+        companies only pay for the overlay call. Any generation or contract-validation failure
+        falls back to the legacy single-shot interaction graph (returns None).
+        """
+        try:
+            profiles = [model_to_dict(result.context_bundle.company_profile) for result in company_results]
+            profile_hash = payload_hash(profiles)
+            base_path = base_graph_cache_path(companies, language, profile_hash)
+            base_graph = None if bypass_cache else read_base_graph_cache(base_path)
+            if monitor_callback:
+                monitor_callback(f"[cache] base value chain hit={base_graph is not None}\n")
+            if base_graph is None:
+                status("Building event-independent base value chain...")
+                base_graph = self.comparator.build_base_value_chain(
+                    company_names=companies,
+                    company_profiles=profiles,
+                    mode=mode,
+                    language=language,
+                    monitor_callback=monitor_callback,
+                    stream_api_output=stream_api_output,
+                    cancel_event=cancel_event,
+                )
+                # The company scope is our contract, not the model's; pinning it makes validation
+                # fail loudly when the model omitted a required company node.
+                base_graph = base_graph.model_copy(update={"companies": list(companies)})
+                write_base_graph_cache(base_path, base_graph, request_metadata)
+            base_hash = base_graph_hash(base_graph)
+
+            evidence_hash = payload_hash(
+                [model_to_dict(result.context_bundle.event_context.to_evidence()) for result in company_results]
+            )
+            judgment_hash = payload_hash(
+                [model_to_dict(result.context_bundle.event_context.to_judgment()) for result in company_results]
+            )
+            simulation_hash = payload_hash([model_to_dict(result.simulation) for result in company_results])
+            comparison_hash = payload_hash(model_to_dict(comparison))
+            overlay_path = event_overlay_cache_path(
+                companies,
+                language,
+                mode,
+                base_hash,
+                evidence_hash,
+                judgment_hash,
+                simulation_hash,
+                comparison_hash,
+            )
+            overlay = None if bypass_cache else read_event_overlay_cache(overlay_path)
+            if monitor_callback:
+                monitor_callback(f"[cache] event graph overlay hit={overlay is not None}\n")
+            if overlay is None:
+                status("Layering event shock onto base value chain...")
+                overlay_payloads = [
+                    {
+                        "company": result.simulation.company,
+                        "event_context": model_to_dict(result.context_bundle.event_context),
+                        "simulation": model_to_dict(result.simulation),
+                    }
+                    for result in company_results
+                ]
+                overlay = self.comparator.build_event_shock_overlay(
+                    event=event,
+                    base_graph=base_graph,
+                    base_graph_hash=base_hash,
+                    company_payloads=overlay_payloads,
+                    comparison=comparison,
+                    mode=mode,
+                    language=language,
+                    monitor_callback=monitor_callback,
+                    stream_api_output=stream_api_output,
+                    cancel_event=cancel_event,
+                )
+                overlay = overlay.model_copy(
+                    update={"base_graph_hash": base_hash, "companies": list(base_graph.companies)}
+                )
+            artifacts = resolve_layered_graph(base_graph, overlay)
+            write_event_overlay_cache(overlay_path, overlay, request_metadata)
+            status("Resolved layered value chain into interaction graph.")
+            return artifacts.resolved_graph
+        except SimulationCancelledError:
+            raise
+        except LayeredGraphValidationError as error:
+            if monitor_callback:
+                monitor_callback(
+                    f"[layered-graph] contract validation failed ({error}); using legacy interaction graph.\n"
+                )
+            return None
+        except Exception as error:  # noqa: BLE001 - layered generation is optional; the legacy path still works
+            if monitor_callback:
+                monitor_callback(f"[layered-graph] generation failed ({error}); using legacy interaction graph.\n")
+            return None
 
     def _prefetch_event_evidence(
         self,
