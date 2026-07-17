@@ -103,6 +103,7 @@ class AppController:
         self.event_context_ttl_hours = int(os.getenv("EVENT_CONTEXT_TTL_HOURS", "24"))
         self.event_evidence_ttl_hours = int(os.getenv("EVENT_EVIDENCE_TTL_HOURS", "72"))
         self.event_judgment_ttl_hours = int(os.getenv("EVENT_JUDGMENT_TTL_HOURS", "24"))
+        self.round_simulation_round_count = max(2, int(os.getenv("ROUND_SIMULATION_ROUND_COUNT", "5")))
         self.uses_web_search = bool(openai_client.web_search_tool)
 
     def run_simulation(
@@ -597,6 +598,7 @@ class AppController:
                 "company_payloads": combined_hash_payload,
                 "comparison": model_to_dict(comparison),
                 "interaction_graph": model_to_dict(interaction_graph),
+                "round_count": self.round_simulation_round_count,
             }
         )
         round_cache_path = ROUND_SIMULATION_CACHE_DIR / (
@@ -616,6 +618,7 @@ class AppController:
                 interaction_graph=interaction_graph,
                 mode=mode,
                 language=language,
+                round_count=self.round_simulation_round_count,
                 monitor_callback=monitor_callback,
                 stream_api_output=stream_api_output,
                 cancel_event=cancel_event,

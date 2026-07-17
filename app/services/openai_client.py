@@ -621,6 +621,7 @@ class OpenAIClient:
         interaction_graph: InteractionGraph,
         mode: str = "fast",
         language: str = "default",
+        round_count: int = 5,
         monitor_callback: Callable[[str], None] | None = None,
         stream_api_output: bool = True,
         cancel_event: threading.Event | None = None,
@@ -636,7 +637,9 @@ class OpenAIClient:
             "round_requirements": {
                 "purpose": "animate company and actor moves on the value-chain canvas",
                 "affects_guidance": "Use node labels or ids from interaction_graph whenever possible.",
+                "round_count": round_count,
                 "round_design": [
+                    f"Generate exactly {round_count} rounds in total: round 0 plus {round_count - 1} interaction rounds.",
                     "Round 0 captures the immediate shock.",
                     "Later rounds should show reactions, counter-reactions, and bottleneck changes.",
                     "Each action should clearly affect one or more graph nodes when supported.",

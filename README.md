@@ -110,6 +110,7 @@ SEMANTIC_CACHE_REUSE=true
 COMPARISON_TTL_HOURS=24
 INTERACTION_GRAPH_TTL_HOURS=24
 ROUND_SIMULATION_TTL_HOURS=24
+ROUND_SIMULATION_ROUND_COUNT=5
 SCENARIO_BRANCH_TTL_HOURS=24
 OPENAI_WEB_SEARCH_TOOL=web_search_preview
 OPENAI_TIMEOUT_SECONDS=120
@@ -266,7 +267,7 @@ Round      현재 라운드 액션 로그
 Node       클릭한 노드의 stage, importance, 관련 엣지
 ```
 
-`Play Round`는 `round_simulation`의 다음 라운드를 재생합니다. 라운드는 기업과 시장 참여자가 서로 영향을 주고받는 순서를 표현합니다. 현재 기본 흐름은 대략 `초기 충격 → 기업 1차 대응 → 상대방 반응 → 병목/협상력 변화 → 안정화 또는 재편`입니다. 라운드 수는 스키마에서 고정하지 않고 AI가 생성하지만, 보통 4~5개 라운드가 생성됩니다.
+`Play Round`는 `round_simulation`의 다음 라운드를 재생합니다. 라운드는 기업과 시장 참여자가 서로 영향을 주고받는 순서를 표현합니다. 현재 기본 흐름은 대략 `초기 충격 → 기업 1차 대응 → 상대방 반응 → 병목/협상력 변화 → 안정화 또는 재편`입니다. 라운드 수는 `ROUND_SIMULATION_ROUND_COUNT`(기본 5, 초기 충격 라운드 0 포함)로 고정 요청되며, 값을 바꾸면 라운드 캐시도 새로 생성됩니다.
 
 시나리오 버튼은 다음 의미입니다.
 
