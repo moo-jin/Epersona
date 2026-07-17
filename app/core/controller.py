@@ -96,11 +96,12 @@ class AppController:
         self.comparator = comparator or ComparisonSynthesizer(openai_client=openai_client)
         self.formatter = formatter or Formatter()
         self.cache_ttl_hours = int(os.getenv("CACHE_TTL_HOURS", "24"))
-        self.macro_context_ttl_hours = int(os.getenv("MACRO_CONTEXT_TTL_HOURS", "24"))
+        # Web-search-backed fact layers get longer TTLs; judgment layers regenerate cheaply without web search.
+        self.macro_context_ttl_hours = int(os.getenv("MACRO_CONTEXT_TTL_HOURS", "48"))
         self.behavior_framework_ttl_hours = int(os.getenv("BEHAVIOR_FRAMEWORK_TTL_HOURS", "720"))
         self.company_profile_ttl_hours = int(os.getenv("COMPANY_PROFILE_TTL_HOURS", "168"))
         self.event_context_ttl_hours = int(os.getenv("EVENT_CONTEXT_TTL_HOURS", "24"))
-        self.event_evidence_ttl_hours = int(os.getenv("EVENT_EVIDENCE_TTL_HOURS", "24"))
+        self.event_evidence_ttl_hours = int(os.getenv("EVENT_EVIDENCE_TTL_HOURS", "72"))
         self.event_judgment_ttl_hours = int(os.getenv("EVENT_JUDGMENT_TTL_HOURS", "24"))
         self.uses_web_search = bool(openai_client.web_search_tool)
 

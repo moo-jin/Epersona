@@ -100,11 +100,11 @@ OPENAI_API_KEY=your_api_key_here
 DEFAULT_MODEL=gpt-5.4-mini
 HIGH_QUALITY_MODEL=gpt-5.5
 CACHE_TTL_HOURS=24
-MACRO_CONTEXT_TTL_HOURS=24
+MACRO_CONTEXT_TTL_HOURS=48
 BEHAVIOR_FRAMEWORK_TTL_HOURS=720
 COMPANY_PROFILE_TTL_HOURS=168
 EVENT_CONTEXT_TTL_HOURS=24
-EVENT_EVIDENCE_TTL_HOURS=24
+EVENT_EVIDENCE_TTL_HOURS=72
 EVENT_JUDGMENT_TTL_HOURS=24
 SEMANTIC_CACHE_REUSE=true
 COMPARISON_TTL_HOURS=24
@@ -383,10 +383,10 @@ final_simulation 이후
 컨텍스트 캐시는 자료 성격별로 TTL을 다르게 둡니다.
 
 ```text
-macro_context        기본 24시간
+macro_context        기본 48시간
 behavior_framework   기본 720시간
 company_profile      기본 168시간
-event_evidence       기본 24시간
+event_evidence       기본 72시간
 event_judgment       기본 24시간
 event_context        기본 24시간 (기존 파일 호환용)
 final_simulation     기본 24시간

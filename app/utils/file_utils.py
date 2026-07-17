@@ -146,11 +146,11 @@ def read_cache(path: Path, model_type: type[T], ttl_hours: int) -> T | None:
 
 def _cache_sections() -> dict[str, tuple[Path, str, int]]:
     return {
-        "macro_context": (MACRO_CONTEXT_CACHE_DIR, "MACRO_CONTEXT_TTL_HOURS", 24),
+        "macro_context": (MACRO_CONTEXT_CACHE_DIR, "MACRO_CONTEXT_TTL_HOURS", 48),
         "behavior_framework": (BEHAVIOR_FRAMEWORK_CACHE_DIR, "BEHAVIOR_FRAMEWORK_TTL_HOURS", 720),
         "company_profile": (COMPANY_PROFILE_CACHE_DIR, "COMPANY_PROFILE_TTL_HOURS", 168),
         "event_context": (EVENT_CONTEXT_CACHE_DIR, "EVENT_CONTEXT_TTL_HOURS", 24),
-        "event_evidence": (EVENT_EVIDENCE_CACHE_DIR, "EVENT_EVIDENCE_TTL_HOURS", 24),
+        "event_evidence": (EVENT_EVIDENCE_CACHE_DIR, "EVENT_EVIDENCE_TTL_HOURS", 72),
         "event_judgment": (EVENT_JUDGMENT_CACHE_DIR, "EVENT_JUDGMENT_TTL_HOURS", 24),
         "prompt_bundle": (PROMPT_CACHE_DIR, "CACHE_TTL_HOURS", 24),
         "final_simulation": (SIMULATION_CACHE_DIR, "CACHE_TTL_HOURS", 24),

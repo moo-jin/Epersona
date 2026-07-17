@@ -77,7 +77,7 @@ def test_cache_inspector_marks_expired_entries_as_archived(tmp_path, monkeypatch
     file_utils.write_json(
         path,
         {
-            "created_at": (datetime.now(timezone.utc) - timedelta(hours=25)).isoformat(),
+            "created_at": (datetime.now(timezone.utc) - timedelta(hours=49)).isoformat(),
             "payload": {
                 "scope": "global corporate markets",
                 "summary": "An expired snapshot.",
