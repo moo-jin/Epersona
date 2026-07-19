@@ -1435,7 +1435,10 @@
         const env = data.venv_active ? "venv" : "base";
         const openai = data.openai_installed ? `openai ${data.openai_version}` : "openai missing";
         const key = data.openai_api_key_configured ? "API key set" : "API key missing";
-        $("runtimeStatus").textContent = `${env} | ${openai} | ${key} | ${data.python_executable}`;
+        const provider = data.api_base_url && !data.api_base_url.startsWith("https://api.openai.com")
+          ? `compat:${data.api_style} ${data.api_base_url}`
+          : `openai:${data.api_style || "responses"}`;
+        $("runtimeStatus").textContent = `${env} | ${openai} | ${key} | ${provider} | ${data.python_executable}`;
       } catch (error) {
         $("runtimeStatus").textContent = `Runtime check failed: ${error}`;
       }

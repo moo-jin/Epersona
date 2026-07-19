@@ -270,9 +270,21 @@ class OpenAIClient:
     ) -> None:
         load_dotenv()
         self.api_key = os.getenv("OPENAI_API_KEY", "").strip()
+        self.base_url = os.getenv("OPENAI_BASE_URL", "").strip()
+        # "responses" (OpenAI native) or "chat" (OpenAI-compatible providers such as
+        # Gemini/Groq/OpenRouter, which only speak chat.completions). A custom base URL
+        # implies chat unless explicitly overridden.
+        configured_style = os.getenv("OPENAI_API_STYLE", "").strip().casefold()
+        if configured_style in {"responses", "chat"}:
+            self.api_style = configured_style
+        else:
+            self.api_style = "chat" if self.base_url else "responses"
         self.default_model = default_model or os.getenv("DEFAULT_MODEL", "gpt-5.4-mini")
         self.high_quality_model = high_quality_model or os.getenv("HIGH_QUALITY_MODEL", "gpt-5.5")
         self.web_search_tool = os.getenv("OPENAI_WEB_SEARCH_TOOL", "web_search_preview") if web_search_tool is None else web_search_tool
+        if self.api_style == "chat":
+            # OpenAI's built-in web_search tool does not exist on compatible providers.
+            self.web_search_tool = ""
         self.timeout_seconds = timeout_seconds or float(os.getenv("OPENAI_TIMEOUT_SECONDS", "120"))
         self._client = None
 
@@ -286,7 +298,10 @@ class OpenAIClient:
                 from openai import OpenAI
             except ImportError as exc:
                 raise OpenAIServiceError("The openai package is not installed. Run pip install -r requirements.txt.") from exc
-            self._client = OpenAI(api_key=self.api_key, timeout=self.timeout_seconds)
+            client_kwargs: dict[str, Any] = {"api_key": self.api_key, "timeout": self.timeout_seconds}
+            if self.base_url:
+                client_kwargs["base_url"] = self.base_url
+            self._client = OpenAI(**client_kwargs)
         return self._client
 
     def build_macro_context(
@@ -916,33 +931,47 @@ class OpenAIClient:
         cancel_event: threading.Event | None = None,
     ) -> Any:
         last_error: Exception | None = None
+        chat_response_format_supported = True
         for attempt in range(2):
             try:
                 self._check_cancel(cancel_event, monitor_callback, f"before {schema_name} request")
                 self._emit(
                     monitor_callback,
-                    f"\n[API] {schema_name} request started. model={model}, timeout={self.timeout_seconds:.0f}s, stream={stream_api_output}\n",
+                    f"\n[API] {schema_name} request started. model={model}, style={self.api_style}, "
+                    f"timeout={self.timeout_seconds:.0f}s, stream={stream_api_output}\n",
                 )
-                request_payload = {
-                    "model": model,
-                    "input": messages,
-                    "text": {
-                        "format": {
-                            "type": "json_schema",
-                            "name": schema_name,
-                            "schema": schema_model.model_json_schema(),
-                            "strict": False,
-                        }
-                    },
-                }
-                if tools:
-                    request_payload["tools"] = tools
-                if stream_api_output:
-                    response = self._stream_response(request_payload, monitor_callback, cancel_event)
+                if self.api_style == "chat":
+                    raw_text = self._chat_completion_text(
+                        model=model,
+                        messages=messages,
+                        schema_name=schema_name,
+                        schema=schema_model.model_json_schema(),
+                        stream_api_output=stream_api_output,
+                        monitor_callback=monitor_callback,
+                        cancel_event=cancel_event,
+                        include_response_format=chat_response_format_supported,
+                    )
                 else:
-                    response = self.client.responses.create(**request_payload)
-                self._check_cancel(cancel_event, monitor_callback, f"after {schema_name} response")
-                raw_text = self._extract_text(response)
+                    request_payload = {
+                        "model": model,
+                        "input": messages,
+                        "text": {
+                            "format": {
+                                "type": "json_schema",
+                                "name": schema_name,
+                                "schema": schema_model.model_json_schema(),
+                                "strict": False,
+                            }
+                        },
+                    }
+                    if tools:
+                        request_payload["tools"] = tools
+                    if stream_api_output:
+                        response = self._stream_response(request_payload, monitor_callback, cancel_event)
+                    else:
+                        response = self.client.responses.create(**request_payload)
+                    self._check_cancel(cancel_event, monitor_callback, f"after {schema_name} response")
+                    raw_text = self._extract_text(response)
                 self._emit(monitor_callback, f"\n[API] {schema_name} raw output received ({len(raw_text)} chars).\n")
                 if not stream_api_output:
                     self._emit(monitor_callback, "[API raw output]\n")
@@ -971,6 +1000,16 @@ class OpenAIClient:
                         f"OpenAI request timed out after {self.timeout_seconds:.0f} seconds. "
                         "Try Fast mode, a shorter event description, or run again later."
                     ) from exc
+                if self.api_style == "chat" and any(
+                    marker in str(exc).lower() for marker in ("response_format", "json_schema")
+                ):
+                    # Some compatible providers reject structured-output parameters; the prompts
+                    # already demand JSON-only output, so retry relying on prompt + validation.
+                    chat_response_format_supported = False
+                    self._emit(
+                        monitor_callback,
+                        "\n[API] Provider rejected response_format; retrying with prompt-only JSON.\n",
+                    )
                 self._emit(monitor_callback, f"\n[API] {schema_name} request failed: {exc}\n")
                 if attempt == 0:
                     self._emit(monitor_callback, f"[API] Retrying {schema_name} once...\n")
@@ -979,6 +1018,52 @@ class OpenAIClient:
                 break
 
         raise OpenAIServiceError(f"OpenAI response failed validation: {last_error}") from last_error
+
+    def _chat_completion_text(
+        self,
+        model: str,
+        messages: list[dict[str, str]],
+        schema_name: str,
+        schema: dict[str, Any],
+        stream_api_output: bool,
+        monitor_callback: Callable[[str], None] | None,
+        cancel_event: threading.Event | None,
+        include_response_format: bool = True,
+    ) -> str:
+        request_payload: dict[str, Any] = {"model": model, "messages": messages}
+        if include_response_format:
+            request_payload["response_format"] = {
+                "type": "json_schema",
+                "json_schema": {"name": schema_name, "schema": schema, "strict": False},
+            }
+        if stream_api_output:
+            try:
+                chunks: list[str] = []
+                stream = self.client.chat.completions.create(**request_payload, stream=True)
+                for chunk in stream:
+                    self._check_cancel(cancel_event, monitor_callback, "streaming chat response")
+                    choices = getattr(chunk, "choices", None) or []
+                    delta = getattr(choices[0].delta, "content", None) if choices else None
+                    if delta:
+                        chunks.append(delta)
+                        self._emit(monitor_callback, delta)
+                if chunks:
+                    return "".join(chunks)
+                self._emit(monitor_callback, "\n[API] Chat stream returned no text; retrying without streaming.\n")
+            except Exception as exc:
+                if isinstance(exc, SimulationCancelledError):
+                    raise
+                self._emit(
+                    monitor_callback,
+                    f"\n[API] Chat streaming failed, falling back to non-stream request: {exc}\n",
+                )
+                self._check_cancel(cancel_event, monitor_callback, "before chat non-stream fallback")
+        response = self.client.chat.completions.create(**request_payload)
+        choices = getattr(response, "choices", None) or []
+        content = getattr(choices[0].message, "content", None) if choices else None
+        if not content:
+            raise OpenAIServiceError("Chat completion response did not include text output.")
+        return content
 
     def _stream_response(
         self,

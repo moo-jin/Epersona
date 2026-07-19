@@ -120,6 +120,27 @@ OPENAI_TIMEOUT_SECONDS=120
 
 중요: `.env`는 GitHub에 올리면 안 됩니다. 이미 `.gitignore`에 포함되어 있습니다.
 
+### OpenAI 호환 프로바이더 (무료 API 임시 사용)
+
+OpenAI 크레딧이 없을 때 OpenAI 호환 API를 제공하는 다른 프로바이더로 임시 전환할 수 있습니다. `.env`에서 `OPENAI_BASE_URL`을 설정하면 chat.completions 호환 모드로 동작합니다.
+
+```env
+# 예: Google Gemini 무료 티어 (https://aistudio.google.com 에서 키 발급)
+OPENAI_API_KEY=your_gemini_key
+OPENAI_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/
+DEFAULT_MODEL=gemini-2.5-flash
+HIGH_QUALITY_MODEL=gemini-2.5-pro
+```
+
+호환 모드 제약:
+
+- OpenAI 내장 web search 툴이 없으므로 웹 조사 없이 모델 지식만으로 evidence를 생성합니다. 최신 사건 분석 품질이 떨어질 수 있습니다.
+- structured output(`response_format`)을 프로바이더가 거부하면 프롬프트 기반 JSON 생성으로 자동 재시도합니다.
+- 무료 티어는 분당/일일 요청 제한이 있어 multi-company 분석에서 rate limit에 걸릴 수 있습니다.
+- `OPENAI_BASE_URL`을 비우면 기존 OpenAI Responses API 모드로 돌아갑니다. `OPENAI_API_STYLE=responses|chat`로 강제 지정도 가능합니다.
+
+현재 서버가 어떤 프로바이더/모드로 동작 중인지는 Web UI 입력 영역의 `Runtime` 줄에서 확인할 수 있습니다.
+
 ## 4. 데스크톱 GUI 실행
 
 ```powershell
