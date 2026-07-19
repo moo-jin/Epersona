@@ -175,9 +175,9 @@ class MainWindow(QMainWindow):
         ]
         if "generativelanguage" in os.getenv("OPENAI_BASE_URL", ""):
             model_options = [
-                "gemini-2.5-flash",
-                "gemini-2.5-flash-lite",
-                "gemini-2.5-pro",
+                "gemini-flash-lite-latest",
+                "gemini-flash-latest",
+                "gemini-pro-latest",
                 *model_options,
             ]
         for combo in (self.fast_model_combo, self.high_quality_model_combo):
