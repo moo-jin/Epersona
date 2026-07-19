@@ -173,6 +173,13 @@ class MainWindow(QMainWindow):
             "gpt-5.4",
             "gpt-5.5",
         ]
+        if "generativelanguage" in os.getenv("OPENAI_BASE_URL", ""):
+            model_options = [
+                "gemini-2.5-flash",
+                "gemini-2.5-flash-lite",
+                "gemini-2.5-pro",
+                *model_options,
+            ]
         for combo in (self.fast_model_combo, self.high_quality_model_combo):
             combo.addItems(model_options)
             combo.setEditable(True)
