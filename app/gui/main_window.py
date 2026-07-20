@@ -173,11 +173,20 @@ class MainWindow(QMainWindow):
             "gpt-5.4",
             "gpt-5.5",
         ]
-        if "generativelanguage" in os.getenv("OPENAI_BASE_URL", ""):
+        base_url = os.getenv("OPENAI_BASE_URL", "")
+        if "generativelanguage" in base_url:
             model_options = [
                 "gemini-flash-lite-latest",
                 "gemini-flash-latest",
                 "gemini-pro-latest",
+                *model_options,
+            ]
+        if "groq" in base_url:
+            model_options = [
+                "llama-3.3-70b-versatile",
+                "openai/gpt-oss-120b",
+                "openai/gpt-oss-20b",
+                "llama-3.1-8b-instant",
                 *model_options,
             ]
         for combo in (self.fast_model_combo, self.high_quality_model_combo):

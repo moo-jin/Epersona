@@ -1457,6 +1457,12 @@
             ensureModelOption("hqModel", model);
           }
         }
+        if (compat && String(data.api_base_url).includes("groq")) {
+          for (const model of ["llama-3.3-70b-versatile", "openai/gpt-oss-120b", "openai/gpt-oss-20b", "llama-3.1-8b-instant", "qwen/qwen3.6-27b"]) {
+            ensureModelOption("fastModel", model);
+            ensureModelOption("hqModel", model);
+          }
+        }
         // The server's .env models are the source of truth; add and select them.
         ensureModelOption("fastModel", data.default_model, true);
         ensureModelOption("hqModel", data.high_quality_model, true);

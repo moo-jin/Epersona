@@ -1057,7 +1057,17 @@ class OpenAIClient:
         cancel_event: threading.Event | None,
         include_response_format: bool = True,
     ) -> str:
-        request_payload: dict[str, Any] = {"model": model, "messages": messages}
+        # Compatible providers do not always enforce response_format, so the schema also
+        # goes into the prompt; otherwise the model has no way to know the expected fields.
+        schema_message = {
+            "role": "system",
+            "content": (
+                "Return ONLY one JSON object that validates against this JSON Schema. "
+                "Use exactly these fields; no extra keys, no wrapper object, no prose:\n"
+                + json.dumps(schema, ensure_ascii=False)
+            ),
+        }
+        request_payload: dict[str, Any] = {"model": model, "messages": [*messages, schema_message]}
         if include_response_format:
             request_payload["response_format"] = {
                 "type": "json_schema",
