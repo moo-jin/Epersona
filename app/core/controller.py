@@ -563,6 +563,8 @@ class AppController:
             {**item, "context_bundle": {**item["context_bundle"], "event": canonical_event}}
             for item in combined_payload
         ]
+        # Prompts get compact highlights; hashes keep the full bundles for cache identity.
+        compact_prompt_payload = [self._compact_company_prompt_payload(result) for result in company_results]
         comparison_hash = payload_hash(combined_hash_payload)
         comparison_cache_path = COMPARISON_CACHE_DIR / (
             f"{cache_key('|'.join(sorted(companies)), canonical_event, mode, language, comparison_hash)}.json"
@@ -581,17 +583,9 @@ class AppController:
 
         if comparison is None:
             status("Synthesizing multi-company comparison...")
-            company_payloads = [
-                {
-                    "company": result.simulation.company,
-                    "context_bundle": model_to_dict(result.context_bundle),
-                    "simulation": model_to_dict(result.simulation),
-                }
-                for result in company_results
-            ]
             comparison = self.comparator.compare(
                 event=event,
-                company_payloads=company_payloads,
+                company_payloads=compact_prompt_payload,
                 mode=mode,
                 language=language,
                 monitor_callback=monitor_callback,
@@ -638,7 +632,7 @@ class AppController:
             status("Building interaction graph...")
             interaction_graph = self.comparator.build_interaction_graph(
                 event=event,
-                company_payloads=combined_payload,
+                company_payloads=compact_prompt_payload,
                 comparison=comparison,
                 mode=mode,
                 language=language,
@@ -669,7 +663,7 @@ class AppController:
             status("Running round-based market simulation...")
             round_simulation = self.comparator.simulate_rounds(
                 event=event,
-                company_payloads=combined_payload,
+                company_payloads=compact_prompt_payload,
                 comparison=comparison,
                 interaction_graph=interaction_graph,
                 mode=mode,
@@ -733,6 +727,44 @@ class AppController:
             ],
         )
 
+    @staticmethod
+    def _compact_profile_payload(profile: CompanyProfile) -> dict[str, Any]:
+        return {
+            "company_name": profile.company_name,
+            "business_model": profile.business_model,
+            "revenue_drivers": profile.revenue_drivers,
+            "major_products": profile.major_products,
+            "major_customers": profile.major_customers,
+            "supply_chain_dependencies": profile.supply_chain_dependencies,
+            "strategic_priorities": profile.strategic_priorities,
+            "risks": profile.risks,
+        }
+
+    @staticmethod
+    def _compact_company_prompt_payload(result: SimulationRunResult) -> dict[str, Any]:
+        """Compact per-company payload for multi-company prompts.
+
+        The full context bundle repeats the identical macro context and behavior framework
+        for every company and carries evidence source URLs, which blows past strict
+        per-request token limits (e.g. Groq free tier 12k TPM). The simulations already
+        internalized that context, so downstream synthesis stages get highlights only.
+        """
+        bundle = result.context_bundle
+        event_context = bundle.event_context
+        return {
+            "company": result.simulation.company,
+            "company_profile": AppController._compact_profile_payload(bundle.company_profile),
+            "event_context": {
+                "event_summary": event_context.event_summary,
+                "affected_segments": event_context.affected_segments,
+                "pressure_points": event_context.pressure_points,
+                "likely_constraints": event_context.likely_constraints,
+                "unknowns": event_context.unknowns,
+                "evidence_claims": [item.claim for item in event_context.evidence_summary[:6]],
+            },
+            "simulation": model_to_dict(result.simulation),
+        }
+
     def _build_layered_interaction_graph(
         self,
         companies: list[str],
@@ -755,8 +787,12 @@ class AppController:
         falls back to the legacy single-shot interaction graph (returns None).
         """
         try:
-            profiles = [model_to_dict(result.context_bundle.company_profile) for result in company_results]
-            profile_hash = payload_hash(profiles)
+            profile_hash = payload_hash(
+                [model_to_dict(result.context_bundle.company_profile) for result in company_results]
+            )
+            compact_profiles = [
+                self._compact_profile_payload(result.context_bundle.company_profile) for result in company_results
+            ]
             base_path = base_graph_cache_path(companies, language, profile_hash)
             base_graph = None if bypass_cache else read_base_graph_cache(base_path)
             if monitor_callback:
@@ -765,7 +801,7 @@ class AppController:
                 status("Building event-independent base value chain...")
                 base_graph = self.comparator.build_base_value_chain(
                     company_names=companies,
-                    company_profiles=profiles,
+                    company_profiles=compact_profiles,
                     mode=mode,
                     language=language,
                     monitor_callback=monitor_callback,
@@ -802,12 +838,7 @@ class AppController:
             if overlay is None:
                 status("Layering event shock onto base value chain...")
                 overlay_payloads = [
-                    {
-                        "company": result.simulation.company,
-                        "event_context": model_to_dict(result.context_bundle.event_context),
-                        "simulation": model_to_dict(result.simulation),
-                    }
-                    for result in company_results
+                    self._compact_company_prompt_payload(result) for result in company_results
                 ]
                 overlay = self.comparator.build_event_shock_overlay(
                     event=event,

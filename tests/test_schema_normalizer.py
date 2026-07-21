@@ -62,3 +62,56 @@ def test_normalize_schema_keys_maps_policy_supply_shock_alias() -> None:
     scenarios = parse_model(ScenarioBranches, payload)
 
     assert scenarios.policy_or_supply_shock_case.name == "Base"
+
+
+def test_coerce_enum_values_repairs_near_misses() -> None:
+    from app.core.schemas import InteractionGraph
+    from app.utils.schema_normalizer import coerce_enum_values
+
+    schema = InteractionGraph.model_json_schema()
+    payload = {
+        "event_summary": "s",
+        "nodes": [
+            {
+                "id": "n1",
+                "label": "AI market",
+                "node_type": "market",
+                "value_chain_stage": "Market",
+                "importance": "High",
+                "summary": "x",
+            }
+        ],
+        "edges": [
+            {
+                "source": "n1",
+                "target": "n1",
+                "relationship": "depends on",
+                "strength": "Medium",
+                "value_flow": "unknown flow kind",
+                "rationale": "r",
+            }
+        ],
+        "bottleneck_nodes": ["n1"],
+        "leverage_shifts": ["x"],
+        "unknowns": ["y"],
+        "confidence": 0.5,
+    }
+    coerced = coerce_enum_values(payload, schema)
+    node = coerced["nodes"][0]
+    edge = coerced["edges"][0]
+    assert node["node_type"] == "market_segment"
+    assert node["value_chain_stage"] == "market"
+    assert node["importance"] == "high"
+    assert edge["relationship"] == "depends_on"
+    assert edge["strength"] == "medium"
+    assert edge["value_flow"] == "other"
+    validated = InteractionGraph.model_validate(coerced)
+    assert validated.nodes[0].node_type == "market_segment"
+
+
+def test_coerce_enum_values_leaves_valid_payloads_untouched() -> None:
+    from app.core.schemas import EventEvidence
+    from app.utils.schema_normalizer import coerce_enum_values
+
+    payload = {"company_name": "NVIDIA", "event_summary": "fine"}
+    assert coerce_enum_values(payload, EventEvidence.model_json_schema()) == payload

@@ -29,7 +29,7 @@ from app.core.schemas import (
     SimulationResponse,
 )
 from app.utils.errors import MissingApiKeyError, OpenAIServiceError, SimulationCancelledError
-from app.utils.schema_normalizer import normalize_schema_keys
+from app.utils.schema_normalizer import coerce_enum_values, normalize_schema_keys
 
 
 MACRO_CONTEXT_SYSTEM_INSTRUCTION = """
@@ -981,6 +981,7 @@ class OpenAIClient:
                     self._emit(monitor_callback, raw_text)
                     self._emit(monitor_callback, "\n[/API raw output]\n")
                 payload = normalize_schema_keys(self._parse_json(raw_text))
+                payload = coerce_enum_values(payload, schema_model.model_json_schema())
                 validated = schema_model.model_validate(payload)
                 self._emit(monitor_callback, f"[API] {schema_name} schema validation passed.\n")
                 if completion_label:
@@ -1003,6 +1004,11 @@ class OpenAIClient:
                     raise OpenAIServiceError(
                         f"OpenAI request timed out after {self.timeout_seconds:.0f} seconds. "
                         "Try Fast mode, a shorter event description, or run again later."
+                    ) from exc
+                if self._is_request_too_large(str(exc)):
+                    raise OpenAIServiceError(
+                        f"A single request exceeds the provider's token limit for model {model}. "
+                        "Select fewer companies, or switch to a model/provider with higher token limits."
                     ) from exc
                 is_rate_limit, is_daily_quota, retry_delay = self._rate_limit_info(str(exc))
                 if is_rate_limit:
@@ -1059,19 +1065,20 @@ class OpenAIClient:
     ) -> str:
         # Compatible providers do not always enforce response_format, so the schema also
         # goes into the prompt; otherwise the model has no way to know the expected fields.
+        compact_schema = self._strip_schema_titles(schema)
         schema_message = {
             "role": "system",
             "content": (
                 "Return ONLY one JSON object that validates against this JSON Schema. "
                 "Use exactly these fields; no extra keys, no wrapper object, no prose:\n"
-                + json.dumps(schema, ensure_ascii=False)
+                + json.dumps(compact_schema, ensure_ascii=False)
             ),
         }
         request_payload: dict[str, Any] = {"model": model, "messages": [*messages, schema_message]}
         if include_response_format:
             request_payload["response_format"] = {
                 "type": "json_schema",
-                "json_schema": {"name": schema_name, "schema": schema, "strict": False},
+                "json_schema": {"name": schema_name, "schema": compact_schema, "strict": False},
             }
         if stream_api_output:
             try:
@@ -1144,12 +1151,19 @@ class OpenAIClient:
             return self.client.responses.create(**request_payload)
 
     @staticmethod
+    def _is_request_too_large(error_text: str) -> bool:
+        """A single request over the provider's per-request token cap can never succeed by retrying."""
+        lowered = error_text.lower()
+        return "request too large" in lowered or "error code: 413" in lowered or "'code': 413" in lowered
+
+    @staticmethod
     def _rate_limit_info(error_text: str) -> tuple[bool, bool, float]:
         """Classify a provider error: (is_rate_limit, is_daily_quota, suggested_retry_seconds)."""
         lowered = error_text.lower()
         is_rate_limit = (
             "resource_exhausted" in lowered
             or "rate limit" in lowered
+            or "rate_limit_exceeded" in lowered
             or "error code: 429" in lowered
             or "'code': 429" in lowered
         )
@@ -1157,7 +1171,7 @@ class OpenAIClient:
             return False, False, 0.0
         is_daily_quota = "perday" in lowered.replace(" ", "") or "per day" in lowered
         delay = 0.0
-        match = re.search(r"retry in ([0-9.]+)s", lowered)
+        match = re.search(r"(?:retry|try again) in ([0-9.]+)m?s", lowered)
         if match is None:
             match = re.search(r"retrydelay[^0-9]*([0-9.]+)", lowered)
         if match:
@@ -1166,6 +1180,19 @@ class OpenAIClient:
             except ValueError:
                 delay = 0.0
         return True, is_daily_quota, delay
+
+    @staticmethod
+    def _strip_schema_titles(schema: Any) -> Any:
+        """Drop pydantic's auto-generated title keys; they only cost prompt tokens."""
+        if isinstance(schema, dict):
+            return {
+                key: OpenAIClient._strip_schema_titles(value)
+                for key, value in schema.items()
+                if key != "title"
+            }
+        if isinstance(schema, list):
+            return [OpenAIClient._strip_schema_titles(item) for item in schema]
+        return schema
 
     @staticmethod
     def _extract_text(response: Any) -> str:
