@@ -267,6 +267,14 @@ class InteractionNode(BaseModel):
     importance: Literal["low", "medium", "high"] = "medium"
     summary: str = Field(..., min_length=1)
     sector: str = Field(default="general", min_length=1)
+    members: list[str] = Field(
+        default_factory=list,
+        description="Representative companies behind a cluster/consensus node (filled by post-processing).",
+    )
+    hq_country: str = Field(
+        default="",
+        description="Headquarters country for company nodes (English short name, e.g. 'South Korea').",
+    )
 
 
 _EDGE_RELATIONSHIPS = {
@@ -392,6 +400,10 @@ class RoundAction(BaseModel):
         default_factory=list,
         description="Internal executive decisions behind the action (capex, pricing, production, hiring, guidance).",
     )
+    public_messages: list[DirectedPublicMessage] = Field(
+        default_factory=list,
+        description="Public statements this actor addressed to specific counterparts this round.",
+    )
 
 
 class RoundEffect(BaseModel):
@@ -412,6 +424,15 @@ class SimulationRound(BaseModel):
     updated_bottlenecks: list[str] = Field(default_factory=list)
 
 
+class DirectedPublicMessage(BaseModel):
+    """A public statement addressed to a specific counterpart (customer, supplier, regulator)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    to: str = Field(..., min_length=1, description="Exact name of the actor being addressed.")
+    message: str = Field(..., min_length=1, description="The public statement (announcement, offer, warning).")
+
+
 class AgentRoundMove(BaseModel):
     """One actor's decision for one round, produced by that actor's own agent call."""
 
@@ -429,6 +450,10 @@ class AgentRoundMove(BaseModel):
     internal_moves: list[str] = Field(
         default_factory=list,
         description="The internal executive decisions behind the external action: capex/budget shifts, pricing and contract terms, production/inventory planning, hiring/R&D priorities, guidance to investors.",
+    )
+    public_messages: list[DirectedPublicMessage] = Field(
+        default_factory=list,
+        description="Up to 2 public statements addressed to specific counterparts — especially actors in OTHER sectors your move affects.",
     )
     confidence: float = Field(..., ge=0.0, le=1.0)
 

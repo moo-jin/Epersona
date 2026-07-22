@@ -561,6 +561,7 @@
             <div class="value-chain-controls">
               <button id="valueChainFitBtn" type="button">Fit View</button>
               <button id="valueChainFilterBtn" type="button">Companies Only</button>
+              <button id="valueChainWorldBtn" type="button">World Map</button>
               <button id="valueChainPlayBtn" type="button">Play Round</button>
               <button id="valueChainAutoBtn" type="button">Auto Play</button>
               <button id="valueChainResetBtn" type="button">Reset</button>
@@ -775,6 +776,11 @@
       $("valueChainFilterBtn").onclick = () => {
         const on = valueChainView.toggleCompaniesOnly();
         $("valueChainFilterBtn").textContent = on ? "Show All Nodes" : "Companies Only";
+      };
+      $("valueChainWorldBtn").onclick = () => {
+        const mode = valueChainView.cycleViewMode();
+        $("valueChainWorldBtn").textContent =
+          mode === "chain" ? "World Map" : mode === "map" ? "3D Globe" : "Value Chain View";
       };
       $("valueChainPlayBtn").onclick = () => valueChainView.nextRound();
       $("valueChainAutoBtn").onclick = () => valueChainView.toggleAutoPlay();

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable
 
 from app.core.schemas import (
@@ -23,6 +24,79 @@ class ComparisonSynthesizer:
         self.round_count = max(1, int(os.getenv("ROUND_SIM_ROUNDS", "5")))
         self.max_round_actors = max(2, int(os.getenv("ROUND_SIM_MAX_ACTORS", "10")))
         self.multi_agent_rounds = os.getenv("ROUND_SIM_MULTI_AGENT", "1").strip().lower() not in {"0", "false", "no"}
+        # Actor moves within a round are informationally simultaneous, so they can run
+        # concurrently — a large wall-clock win at 5 rounds x 8+ actors.
+        self.parallel_rounds = os.getenv("ROUND_SIM_PARALLEL", "1").strip().lower() not in {"0", "false", "no"}
+        # Keep the per-minute token burst modest: concurrent calls multiply prompt size.
+        self.parallel_workers = max(1, int(os.getenv("ROUND_SIM_PARALLEL_WORKERS", "3")))
+        # Rounds older than this are passed to agents in compressed form (title+effects).
+        self.history_detail_rounds = max(1, int(os.getenv("ROUND_SIM_HISTORY_DETAIL", "2")))
+
+    @staticmethod
+    def _clip(text: Any, limit: int) -> str:
+        value = str(text or "")
+        return value if len(value) <= limit else value[: limit - 1] + "…"
+
+    def _compress_history_for_agents(self, observable_history: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Recent rounds stay detailed; older rounds shrink to title + top effects.
+
+        This keeps each agent call's prompt small enough to avoid TPM bursts while
+        preserving what actors actually react to (the newest observable behavior).
+        """
+        compressed: list[dict[str, Any]] = []
+        cutoff = len(observable_history) - self.history_detail_rounds
+        for index, entry in enumerate(observable_history):
+            if index < cutoff:
+                compressed.append(
+                    {
+                        "round": entry.get("round"),
+                        "title": self._clip(entry.get("title"), 90),
+                        "market_effects": [self._clip(e, 110) for e in (entry.get("market_effects") or [])[:2]],
+                    }
+                )
+                continue
+            compressed.append(
+                {
+                    "round": entry.get("round"),
+                    "title": self._clip(entry.get("title"), 90),
+                    "actor_moves": [
+                        {
+                            "actor": move.get("actor"),
+                            "action": self._clip(move.get("action"), 220),
+                            "public_signal": self._clip(move.get("public_signal"), 160),
+                            "affects": (move.get("affects") or [])[:3],
+                            "public_messages": [
+                                {
+                                    "from": m.get("from"),
+                                    "to": m.get("to"),
+                                    "message": self._clip(m.get("message"), 160),
+                                }
+                                for m in (move.get("public_messages") or [])[:2]
+                            ],
+                        }
+                        for move in (entry.get("actor_moves") or [])
+                    ],
+                    "market_effects": [self._clip(e, 160) for e in (entry.get("market_effects") or [])[:3]],
+                    "bottlenecks": [self._clip(b, 80) for b in (entry.get("bottlenecks") or [])[:4]],
+                }
+            )
+        return compressed
+
+    @staticmethod
+    def _compress_briefing(briefing: dict[str, Any]) -> dict[str, Any]:
+        compact: dict[str, Any] = {}
+        for key, value in briefing.items():
+            if isinstance(value, str):
+                compact[key] = value if len(value) <= 220 else value[:219] + "…"
+            elif isinstance(value, list):
+                items = value[:3]
+                compact[key] = [
+                    item if not isinstance(item, str) or len(item) <= 140 else item[:139] + "…"
+                    for item in items
+                ]
+            else:
+                compact[key] = value
+        return compact
 
     def compare(
         self,
@@ -134,13 +208,13 @@ class ComparisonSynthesizer:
         graph_nodes = [
             {
                 "id": node.id,
-                "label": node.label,
+                "label": self._clip(node.label, 60),
                 "type": node.node_type,
                 "stage": node.value_chain_stage,
-                "stage_detail": node.stage_detail,
             }
             for node in interaction_graph.nodes
         ]
+        actors = [(name, self._compress_briefing(briefing)) for name, briefing in actors]
 
         emit(
             f"[rounds] Multi-agent simulation: {len(actors)} actors x {self.round_count} rounds "
@@ -180,32 +254,81 @@ class ComparisonSynthesizer:
         # Each actor privately remembers its own past moves and reasoning; that memory
         # is never shown to other actors.
         private_memory: dict[str, list[dict[str, Any]]] = {}
+        # Public statements addressed to a specific actor last round, delivered to that
+        # actor (and only highlighted to them) at the start of the next round.
+        pending_messages: dict[str, list[dict[str, Any]]] = {}
+
+        def match_actor_name(raw: str) -> str | None:
+            token = "".join(ch for ch in str(raw).casefold() if ch.isalnum())
+            if not token:
+                return None
+            for actor_name, _ in actors:
+                actor_token = "".join(ch for ch in actor_name.casefold() if ch.isalnum())
+                if token == actor_token or token in actor_token or actor_token in token:
+                    return actor_name
+            return None
 
         for round_number in range(1, self.round_count + 1):
             emit(f"\n[rounds] === Round {round_number}: collecting actor moves ===\n")
+
+            compressed_history = self._compress_history_for_agents(observable_history)
+
+            def make_move(actor_name: str, briefing: dict[str, Any], allow_stream: bool):
+                return self.openai_client.generate_agent_round_move(
+                    actor=actor_name,
+                    actor_briefing=briefing,
+                    event=event,
+                    round_number=round_number,
+                    observable_history=compressed_history,
+                    graph_nodes=graph_nodes,
+                    your_previous_moves=private_memory.get(actor_name, [])[-2:],
+                    messages_addressed_to_you=pending_messages.get(actor_name, []),
+                    mode=mode,
+                    language=language,
+                    monitor_callback=monitor_callback,
+                    stream_api_output=allow_stream,
+                    cancel_event=cancel_event,
+                )
+
+            moves_by_actor: dict[str, Any] = {}
+            run_parallel = self.parallel_rounds and len(actors) > 1
+            if run_parallel:
+                # Concurrent calls: disable streaming so monitor output doesn't interleave.
+                with ThreadPoolExecutor(max_workers=min(self.parallel_workers, len(actors))) as pool:
+                    futures = {
+                        actor_name: pool.submit(make_move, actor_name, briefing, False)
+                        for actor_name, briefing in actors
+                    }
+                    for actor_name, future in futures.items():
+                        try:
+                            moves_by_actor[actor_name] = future.result()
+                        except Exception as exc:
+                            if cancel_event and cancel_event.is_set():
+                                raise
+                            emit(f"[rounds] {actor_name} move failed this round, skipping: {exc}\n")
+            else:
+                for actor_name, briefing in actors:
+                    try:
+                        moves_by_actor[actor_name] = make_move(actor_name, briefing, stream_api_output)
+                    except Exception as exc:
+                        if cancel_event and cancel_event.is_set():
+                            raise
+                        emit(f"[rounds] {actor_name} move failed this round, skipping: {exc}\n")
+
             round_actions: list[RoundAction] = []
             public_moves: list[dict[str, Any]] = []
-            for actor_name, briefing in actors:
-                try:
-                    move = self.openai_client.generate_agent_round_move(
-                        actor=actor_name,
-                        actor_briefing=briefing,
-                        event=event,
-                        round_number=round_number,
-                        observable_history=observable_history,
-                        graph_nodes=graph_nodes,
-                        your_previous_moves=private_memory.get(actor_name, []),
-                        mode=mode,
-                        language=language,
-                        monitor_callback=monitor_callback,
-                        stream_api_output=stream_api_output,
-                        cancel_event=cancel_event,
-                    )
-                except Exception as exc:  # keep the round alive if one actor call fails
-                    if cancel_event and cancel_event.is_set():
-                        raise
-                    emit(f"[rounds] {actor_name} move failed this round, skipping: {exc}\n")
+            pending_messages = {}
+            for actor_name, _ in actors:
+                move = moves_by_actor.get(actor_name)
+                if move is None:
                     continue
+                directed = []
+                for message in move.public_messages:
+                    recipient = match_actor_name(message.to)
+                    entry = {"from": actor_name, "to": recipient or message.to, "message": message.message}
+                    directed.append(entry)
+                    if recipient:
+                        pending_messages.setdefault(recipient, []).append(entry)
                 round_actions.append(
                     RoundAction(
                         actor=actor_name,
@@ -214,34 +337,50 @@ class ComparisonSynthesizer:
                         affects=move.affects,
                         public_signal=move.public_signal,
                         internal_moves=move.internal_moves,
+                        public_messages=[
+                            {"to": item["to"], "message": item["message"]} for item in directed
+                        ],
                     )
                 )
                 private_memory.setdefault(actor_name, []).append(
                     {
                         "round": round_number,
-                        "action": move.action,
-                        "private_rationale": move.rationale,
-                        "internal_moves": move.internal_moves,
+                        "action": self._clip(move.action, 220),
+                        "private_rationale": self._clip(move.rationale, 220),
+                        "internal_moves": [self._clip(item, 120) for item in move.internal_moves[:2]],
+                        "messages_you_sent": [
+                            {"to": item["to"], "message": self._clip(item["message"], 120)} for item in directed[:2]
+                        ],
                     }
                 )
                 # Only observable information propagates to other actors: no rationale,
-                # no internal decisions.
+                # no internal decisions. Directed public messages ARE observable.
                 public_moves.append(
                     {
                         "actor": actor_name,
                         "action": move.action,
                         "public_signal": move.public_signal,
                         "affects": move.affects,
+                        "public_messages": directed,
                     }
                 )
             if not round_actions:
                 raise RuntimeError(f"All actor moves failed in round {round_number}.")
 
+            referee_moves = [
+                {
+                    "actor": move["actor"],
+                    "action": self._clip(move["action"], 240),
+                    "public_signal": self._clip(move["public_signal"], 160),
+                    "affects": (move.get("affects") or [])[:3],
+                }
+                for move in public_moves
+            ]
             assessment = self.openai_client.generate_round_market_assessment(
                 event=event,
                 round_number=round_number,
-                round_moves=public_moves,
-                observable_history=observable_history,
+                round_moves=referee_moves,
+                observable_history=compressed_history,
                 graph_nodes=graph_nodes,
                 mode=mode,
                 language=language,
@@ -277,9 +416,26 @@ class ComparisonSynthesizer:
             }
             for actor_name, _ in actors
         ]
+        final_record = [
+            {
+                "round": entry.get("round"),
+                "title": self._clip(entry.get("title"), 90),
+                "actor_moves": [
+                    {
+                        "actor": move.get("actor"),
+                        "action": self._clip(move.get("action"), 170),
+                        "public_signal": self._clip(move.get("public_signal"), 110),
+                    }
+                    for move in (entry.get("actor_moves") or [])
+                ],
+                "market_effects": [self._clip(e, 140) for e in (entry.get("market_effects") or [])[:3]],
+                "bottlenecks": [self._clip(b, 70) for b in (entry.get("bottlenecks") or [])[:3]],
+            }
+            for entry in observable_history
+        ]
         final = self.openai_client.generate_round_final_synthesis(
             event=event,
-            rounds_record=observable_history,
+            rounds_record=final_record,
             actors=actor_list,
             mode=mode,
             language=language,

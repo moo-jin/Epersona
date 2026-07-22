@@ -227,6 +227,12 @@ class Formatter:
                 f"- {action.actor}: {action.action} | {action.rationale}"
                 + (f" | public signal: {action.public_signal}" if action.public_signal else "")
                 + (f" | internal: {'; '.join(action.internal_moves)}" if action.internal_moves else "")
+                + (
+                    " | messages: "
+                    + "; ".join(f"-> {message.to}: {message.message}" for message in action.public_messages)
+                    if action.public_messages
+                    else ""
+                )
                 for action in round_item.actions
             ]
             effect_lines = [

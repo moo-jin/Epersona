@@ -27,6 +27,10 @@
     const ctx = canvas.getContext("2d");
     let data = null;
     let companiesOnly = false;
+    let viewMode = "chain"; // chain | map | globe
+    let globeTheta = 0;
+    const GLOBE_RADIUS = 400;
+    const GLOBE_TILT = 0.42;
     let particles = [];
     let bubbles = [];
     let activeNodeIds = [];
@@ -308,8 +312,10 @@
         <div class="value-chain-metrics">
           <span>stage: ${escapeHtml(node.stageDetail || node.stage || "other")}</span>
           <span>importance: ${escapeHtml(node.importance || "medium")}</span>
+          ${node.hqCountry ? `<span>HQ: ${escapeHtml(node.hqCountry)}</span>` : ""}
         </div>
         <p>${escapeHtml(node.summary)}</p>
+        ${listSection("Representative Companies", node.members)}
         ${listSection("Related Edges", related.map((edge) => `${edge.from} ${edge.label} ${edge.to} (${edge.valueFlow || "other"})`))}
       `;
     }
@@ -338,6 +344,10 @@
           <strong>${escapeHtml(action.actor)}</strong>
           <span>${escapeHtml(action.text)}</span>
           <em>${escapeHtml(action.rationale)}</em>
+          ${(action.internalMoves || []).map((move) => `
+            <span style="display:block;color:#facc15;font-size:11px;margin-top:2px">⚙ ${escapeHtml(move)}</span>`).join("")}
+          ${(action.publicMessages || []).map((message) => `
+            <span style="display:block;color:#7dd3fc;font-size:11px;margin-top:2px">✉ → ${escapeHtml(message.to)}: ${escapeHtml(message.message)}</span>`).join("")}
         </div>
       `).join("");
     }
@@ -366,6 +376,12 @@
         targets.slice(0, 3).forEach((targetId) => {
           activeEdgeKeys.push(edgeKey(node.id, targetId));
           launchParticles(node.id, targetId, node.color);
+        });
+        // Directed public messages fly as light-blue particles to their recipients.
+        (action.publicMessages || []).forEach((message) => {
+          if (!message.targetId) return;
+          activeEdgeKeys.push(edgeKey(node.id, message.targetId));
+          launchParticles(node.id, message.targetId, "#7dd3fc");
         });
       }
       focusActiveNodes();
@@ -418,7 +434,7 @@
       const from = nodeById(fromId);
       const to = nodeById(toId);
       if (!from || !to) return;
-      for (let i = 0; i < 6; i += 1) {
+      for (let i = 0; i < 3; i += 1) {
         particles.push({
           fromX: from.x,
           fromY: from.y,
@@ -447,6 +463,10 @@
       camera.x += (camera.targetX - camera.x) * 0.12;
       camera.y += (camera.targetY - camera.y) * 0.12;
       camera.zoom += (camera.targetZoom - camera.zoom) * 0.12;
+      if (viewMode === "globe") {
+        globeTheta += dt * 0.1;
+        updateGlobePositions();
+      }
       particles = particles.filter((particle) => {
         particle.progress += particle.speed * dt;
         return particle.progress < 1;
@@ -468,10 +488,253 @@
       ctx.save();
       ctx.translate(camera.x, camera.y);
       ctx.scale(camera.zoom, camera.zoom);
+      if (viewMode === "map") {
+        drawWorldBackdrop();
+      } else if (viewMode === "globe") {
+        drawGlobeBackdrop();
+      } else {
+        drawStageLanes();
+      }
       drawEdges();
       drawParticles();
       drawNodes();
       drawBubbles();
+      ctx.restore();
+    }
+
+    // ---- 3D globe -------------------------------------------------------
+    function globeProject(lat, lon) {
+      const la = (lat * Math.PI) / 180;
+      const lo = (lon * Math.PI) / 180 + globeTheta;
+      const X = Math.cos(la) * Math.sin(lo);
+      const Y = Math.sin(la);
+      const Z = Math.cos(la) * Math.cos(lo);
+      const Y2 = Y * Math.cos(GLOBE_TILT) - Z * Math.sin(GLOBE_TILT);
+      const Z2 = Y * Math.sin(GLOBE_TILT) + Z * Math.cos(GLOBE_TILT);
+      return {x: GLOBE_RADIUS * X, y: -GLOBE_RADIUS * Y2, depth: Z2};
+    }
+
+    function updateGlobePositions() {
+      if (!data) return;
+      let parked = 0;
+      data.nodes.forEach((node) => {
+        if (node.geoLat === null || node.geoLat === undefined) {
+          node.x = -420 + (parked % 7) * 150;
+          node.y = GLOBE_RADIUS + 130 + Math.floor(parked / 7) * 105;
+          node.depth = 1;
+          parked += 1;
+          return;
+        }
+        const point = globeProject(node.geoLat, node.geoLon);
+        node.x = point.x;
+        node.y = point.y;
+        node.depth = point.depth;
+      });
+    }
+
+    function strokeGeoPolyline(points, frontStyle, backStyle, width) {
+      let previous = null;
+      points.forEach((point) => {
+        if (previous) {
+          ctx.strokeStyle = point.depth > 0 && previous.depth > 0 ? frontStyle : backStyle;
+          ctx.lineWidth = width;
+          ctx.beginPath();
+          ctx.moveTo(previous.x, previous.y);
+          ctx.lineTo(point.x, point.y);
+          ctx.stroke();
+        }
+        previous = point;
+      });
+    }
+
+    function drawGlobeBackdrop() {
+      ctx.save();
+      // starfield (deterministic)
+      ctx.fillStyle = "rgba(229,237,247,0.35)";
+      for (let i = 0; i < 90; i += 1) {
+        const sx = Math.sin(i * 12.9898) * 43758.5453;
+        const sy = Math.sin(i * 78.233) * 12543.123;
+        const x = ((sx - Math.floor(sx)) - 0.5) * 2400;
+        const y = ((sy - Math.floor(sy)) - 0.5) * 1500;
+        if (Math.sqrt(x * x + y * y) < GLOBE_RADIUS + 60) continue;
+        ctx.globalAlpha = 0.12 + ((i * 37) % 10) / 40;
+        ctx.fillRect(x, y, 2, 2);
+      }
+      ctx.globalAlpha = 1;
+      // sphere body with soft 3D shading
+      const gradient = ctx.createRadialGradient(-GLOBE_RADIUS * 0.35, -GLOBE_RADIUS * 0.4, GLOBE_RADIUS * 0.1, 0, 0, GLOBE_RADIUS);
+      gradient.addColorStop(0, "rgba(37,66,110,0.85)");
+      gradient.addColorStop(0.65, "rgba(14,26,48,0.92)");
+      gradient.addColorStop(1, "rgba(5,9,18,0.98)");
+      ctx.fillStyle = gradient;
+      ctx.shadowColor = "rgba(56,189,248,0.5)";
+      ctx.shadowBlur = 46;
+      ctx.beginPath();
+      ctx.arc(0, 0, GLOBE_RADIUS, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = "rgba(125,211,252,0.4)";
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      // graticule rotating with the globe
+      for (let lat = -60; lat <= 60; lat += 30) {
+        const points = [];
+        for (let lon = -180; lon <= 180; lon += 6) points.push(globeProject(lat, lon));
+        strokeGeoPolyline(points, "rgba(125,211,252,0.22)", "rgba(125,211,252,0.05)", 1);
+      }
+      for (let lon = -180; lon < 180; lon += 30) {
+        const points = [];
+        for (let lat = -85; lat <= 85; lat += 5) points.push(globeProject(lat, lon));
+        strokeGeoPolyline(points, "rgba(125,211,252,0.18)", "rgba(125,211,252,0.045)", 1);
+      }
+      // stylized continent outlines
+      WORLD_CONTINENTS.forEach((blob) => {
+        const rxDeg = (blob.rx / 760) * 180;
+        const ryDeg = (blob.ry / 350) * 90;
+        const points = [];
+        for (let t = 0; t <= 40; t += 1) {
+          const angle = (t / 40) * Math.PI * 2;
+          const lat = Math.max(-85, Math.min(85, blob.lat + Math.sin(angle) * ryDeg));
+          const lon = blob.lon + Math.cos(angle) * rxDeg;
+          points.push(globeProject(lat, lon));
+        }
+        strokeGeoPolyline(points, "rgba(148,163,184,0.35)", "rgba(148,163,184,0.06)", 1.3);
+      });
+      ctx.fillStyle = "rgba(229,237,247,0.35)";
+      ctx.font = "bold 12px Consolas, monospace";
+      ctx.textAlign = "left";
+      ctx.fillText("3D GLOBE MODE — rotating by HQ location", -GLOBE_RADIUS - 60, -GLOBE_RADIUS - 40);
+      ctx.restore();
+    }
+
+    const STAGE_LANE_LABELS = {
+      upstream: "UPSTREAM",
+      resource: "RESOURCES / CAPACITY",
+      core: "CORE",
+      downstream: "DOWNSTREAM",
+      market: "END MARKET",
+      external: "REGULATORS / EXTERNAL",
+      other: "OTHER",
+    };
+    const STAGE_LANE_ORDER = ["upstream", "core", "downstream", "market", "external", "resource", "other"];
+
+    function drawStageLanes() {
+      if (!data) return;
+      const byStage = new Map();
+      visibleNodes().forEach((node) => {
+        const stage = node.stage || "other";
+        if (!byStage.has(stage)) byStage.set(stage, []);
+        byStage.get(stage).push(node);
+      });
+      STAGE_LANE_ORDER.forEach((stage) => {
+        const nodes = byStage.get(stage);
+        if (!nodes || !nodes.length) return;
+        const xs = nodes.map((node) => node.x);
+        const ys = nodes.map((node) => node.y);
+        const pad = 96;
+        const x = Math.min(...xs) - pad;
+        const width = Math.max(...xs) - Math.min(...xs) + pad * 2;
+        const y = Math.min(...ys) - pad - 24;
+        const height = Math.max(...ys) - Math.min(...ys) + pad * 2 + 24;
+        ctx.save();
+        ctx.fillStyle = "rgba(255,255,255,0.028)";
+        ctx.strokeStyle = "rgba(255,255,255,0.07)";
+        ctx.lineWidth = 1;
+        roundedRect(ctx, x, y, width, height, 18);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = "rgba(229,237,247,0.5)";
+        ctx.font = "bold 12px Consolas, monospace";
+        ctx.textAlign = "left";
+        ctx.fillText(STAGE_LANE_LABELS[stage] || stage.toUpperCase(), x + 14, y + 20);
+        ctx.restore();
+      });
+      // Flow arrow along the top: upstream -> market reading direction.
+      const lanes = ["upstream", "core", "downstream", "market"].filter((stage) => byStage.has(stage));
+      if (lanes.length >= 2) {
+        const first = byStage.get(lanes[0]);
+        const last = byStage.get(lanes[lanes.length - 1]);
+        const y = Math.min(...visibleNodes().map((node) => node.y)) - 190;
+        const x1 = Math.min(...first.map((node) => node.x));
+        const x2 = Math.max(...last.map((node) => node.x));
+        ctx.save();
+        ctx.strokeStyle = "rgba(56,189,248,0.35)";
+        ctx.fillStyle = "rgba(56,189,248,0.35)";
+        ctx.lineWidth = 2;
+        ctx.setLineDash([8, 7]);
+        ctx.beginPath();
+        ctx.moveTo(x1, y);
+        ctx.lineTo(x2, y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.beginPath();
+        ctx.moveTo(x2 + 14, y);
+        ctx.lineTo(x2 - 2, y - 7);
+        ctx.lineTo(x2 - 2, y + 7);
+        ctx.closePath();
+        ctx.fill();
+        ctx.font = "bold 11px Consolas, monospace";
+        ctx.textAlign = "center";
+        ctx.fillText("VALUE CHAIN FLOW", (x1 + x2) / 2, y - 10);
+        ctx.restore();
+      }
+    }
+
+    // Stylized equirectangular world for the geography mode: graticule plus soft
+    // continent blobs (deliberately low-fi; nodes carry the real information).
+    const WORLD_CONTINENTS = [
+      {lat: 47, lon: -100, rx: 250, ry: 140, rot: -0.15},
+      {lat: -14, lon: -60, rx: 105, ry: 165, rot: 0.22},
+      {lat: 52, lon: 18, rx: 125, ry: 78, rot: 0},
+      {lat: 4, lon: 20, rx: 130, ry: 175, rot: 0},
+      {lat: 46, lon: 90, rx: 290, ry: 150, rot: 0},
+      {lat: 14, lon: 77, rx: 70, ry: 85, rot: 0},
+      {lat: -25, lon: 135, rx: 105, ry: 72, rot: 0},
+    ];
+
+    function worldPointFromGeo(lat, lon) {
+      return {x: (lon / 180) * 760, y: -(lat / 90) * 350};
+    }
+
+    function drawWorldBackdrop() {
+      ctx.save();
+      // graticule
+      ctx.strokeStyle = "rgba(56,189,248,0.08)";
+      ctx.lineWidth = 1;
+      for (let lon = -180; lon <= 180; lon += 30) {
+        const a = worldPointFromGeo(85, lon);
+        const b = worldPointFromGeo(-85, lon);
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+      }
+      for (let lat = -60; lat <= 80; lat += 30) {
+        const a = worldPointFromGeo(lat, -180);
+        const b = worldPointFromGeo(lat, 180);
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+      }
+      // continents
+      WORLD_CONTINENTS.forEach((blob) => {
+        const center = worldPointFromGeo(blob.lat, blob.lon);
+        ctx.save();
+        ctx.translate(center.x, center.y);
+        ctx.rotate(blob.rot);
+        ctx.fillStyle = "rgba(148,163,184,0.09)";
+        ctx.strokeStyle = "rgba(148,163,184,0.14)";
+        ctx.beginPath();
+        ctx.ellipse(0, 0, blob.rx, blob.ry, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      });
+      ctx.fillStyle = "rgba(229,237,247,0.35)";
+      ctx.font = "bold 12px Consolas, monospace";
+      ctx.textAlign = "left";
+      ctx.fillText("WORLD MAP MODE — nodes placed by HQ country", -740, -400);
       ctx.restore();
     }
 
@@ -501,6 +764,7 @@
         const to = edgeEndpoint(edge, "to");
         if (!from || !to) return;
         if (!isNodeVisible(from) || !isNodeVisible(to)) return;
+        if (viewMode === "globe" && ((from.depth ?? 1) <= 0 || (to.depth ?? 1) <= 0)) return;
         const active = isActiveEdge(edge);
         ctx.strokeStyle = active ? edge.color : "rgba(255,255,255,0.13)";
         ctx.lineWidth = active ? edge.width + 1.3 : edge.width;
@@ -554,12 +818,22 @@
     }
 
     function drawNodes() {
-      visibleNodes().forEach((node) => {
+      let nodes = visibleNodes();
+      if (viewMode === "globe") {
+        nodes = [...nodes].sort((a, b) => (a.depth ?? 1) - (b.depth ?? 1));
+      }
+      nodes.forEach((node) => {
         const active = activeNodeIds.includes(node.id);
         const selected = selectedNodeId === node.id;
         const outlook = node.outlook;
+        const backSide = viewMode === "globe" && (node.depth ?? 1) <= 0;
+        const depthScale = viewMode === "globe" && node.depth !== undefined
+          ? 0.72 + 0.28 * ((node.depth + 1) / 2)
+          : 1;
         ctx.save();
         ctx.translate(node.x, node.y);
+        ctx.scale(depthScale, depthScale);
+        if (backSide) ctx.globalAlpha = 0.16;
         ctx.shadowColor = outlook ? outlook.color : node.color;
         ctx.shadowBlur = outlook ? 26 : node.isBottleneck || active || selected ? 24 : 0;
         ctx.fillStyle = "rgba(12,17,27,0.96)";
@@ -589,6 +863,11 @@
           ctx.fillStyle = outlook.color;
           ctx.font = "bold 13px Segoe UI, Arial";
           ctx.fillText(outlook.arrow, 0, node.isBottleneck ? node.radius + 22 : -node.radius - 12);
+        }
+        if (viewMode !== "chain" && node.hqCountry && (node.depth === undefined || node.depth > 0)) {
+          ctx.fillStyle = "rgba(229,237,247,0.55)";
+          ctx.font = "9px Consolas, monospace";
+          ctx.fillText(node.hqCountry.toUpperCase(), 0, node.radius + 14);
         }
         if (node.isBottleneck) {
           ctx.fillStyle = "#fca5a5";
@@ -696,11 +975,14 @@
     canvas.addEventListener("click", (event) => {
       if (!data || dragging) return;
       const point = worldPoint(event.clientX, event.clientY);
-      const hit = [...visibleNodes()].reverse().find((node) => {
-        const dx = point.x - node.x;
-        const dy = point.y - node.y;
-        return Math.sqrt(dx * dx + dy * dy) <= node.radius;
-      });
+      const hit = [...visibleNodes()]
+        .filter((node) => viewMode !== "globe" || (node.depth ?? 1) > 0)
+        .reverse()
+        .find((node) => {
+          const dx = point.x - node.x;
+          const dy = point.y - node.y;
+          return Math.sqrt(dx * dx + dy * dy) <= node.radius;
+        });
       selectedNodeId = hit ? hit.id : "";
       renderNodeDetail();
       if (hit) setPanel("node");
@@ -724,6 +1006,26 @@
         companiesOnly = !companiesOnly;
         fitView();
         return companiesOnly;
+      },
+      cycleViewMode: () => {
+        viewMode = viewMode === "chain" ? "map" : viewMode === "map" ? "globe" : "chain";
+        if (data) {
+          data.nodes.forEach((node) => {
+            node.depth = undefined;
+            if (viewMode === "map") {
+              node.x = node.geoX;
+              node.y = node.geoY;
+            } else if (viewMode === "chain") {
+              node.x = node.chainX;
+              node.y = node.chainY;
+            }
+          });
+          if (viewMode === "globe") updateGlobePositions();
+          particles = [];
+          bubbles = [];
+        }
+        fitView();
+        return viewMode;
       },
       nextRound: () => playRound(),
       toggleAutoPlay,

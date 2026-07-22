@@ -8,8 +8,8 @@ from app.services.openai_client import INTERACTION_GRAPH_SYSTEM_INSTRUCTION
 
 def test_value_chain_contract_versions_are_current() -> None:
     assert INTERACTION_GRAPH_CONTRACT_VERSION == "value_chain_v4"
-    assert ROUND_SIMULATION_CONTRACT_VERSION == "value_chain_v7"
-    assert SCENARIO_BRANCH_CONTRACT_VERSION == "value_chain_v7"
+    assert ROUND_SIMULATION_CONTRACT_VERSION == "value_chain_v8"
+    assert SCENARIO_BRANCH_CONTRACT_VERSION == "value_chain_v8"
 
 
 def test_interaction_graph_prompt_defines_edge_direction_semantics() -> None:

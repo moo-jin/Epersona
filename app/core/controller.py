@@ -61,8 +61,8 @@ from app.utils.file_utils import (
 
 
 INTERACTION_GRAPH_CONTRACT_VERSION = "value_chain_v4"
-ROUND_SIMULATION_CONTRACT_VERSION = "value_chain_v7"
-SCENARIO_BRANCH_CONTRACT_VERSION = "value_chain_v7"
+ROUND_SIMULATION_CONTRACT_VERSION = "value_chain_v8"
+SCENARIO_BRANCH_CONTRACT_VERSION = "value_chain_v8"
 
 
 class AppController:
@@ -911,6 +911,33 @@ class AppController:
                 cancel_event=cancel_event,
             )
             write_cache(interaction_cache_path, interaction_graph)
+
+        # Deterministically annotate cluster/consensus nodes with the representative
+        # companies behind them, so the UI can surface who a sector cluster stands for.
+        cluster_members_by_actor: dict[str, list[str]] = {}
+        for cluster, members in ecosystem_clusters:
+            if cluster.stage != "all":
+                display = f"{sector_label(cluster.sector)} — {stage_label(cluster.sector, cluster.stage)} Consensus"
+            else:
+                display = f"{sector_label(cluster.sector)} Consensus"
+            cluster_members_by_actor[display] = members
+
+        def _token(value: str) -> str:
+            return "".join(ch for ch in value.casefold() if ch.isalnum())
+
+        for node in interaction_graph.nodes:
+            if node.members:
+                continue
+            node_token = _token(node.label) or _token(node.id)
+            for actor_name, members in cluster_members_by_actor.items():
+                actor_token = _token(actor_name)
+                if node_token and (
+                    actor_token == node_token
+                    or (len(node_token) > 8 and node_token in actor_token)
+                    or (len(actor_token) > 8 and actor_token in node_token)
+                ):
+                    node.members = members
+                    break
 
         round_hash = payload_hash(
             {

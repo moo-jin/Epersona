@@ -20,12 +20,12 @@ CACHE = ROOT / "cache"
 OUTPUTS = ROOT / "outputs"
 
 
-def newest_payload(folder: str) -> dict | None:
+def newest_payload(folder: str, offset: int = 0) -> dict | None:
     directory = CACHE / folder
     files = sorted(directory.glob("*.json"), key=lambda p: p.stat().st_mtime) if directory.exists() else []
-    if not files:
+    if not files or offset >= len(files):
         return None
-    data = json.loads(files[-1].read_text(encoding="utf-8"))
+    data = json.loads(files[-1 - offset].read_text(encoding="utf-8"))
     return data.get("payload", data)
 
 
@@ -35,9 +35,20 @@ def extract_style(index_html: str) -> str:
 
 
 def main() -> None:
-    round_simulation = newest_payload("round_simulations")
-    interaction_graph = newest_payload("interaction_graphs")
-    scenario_branches = newest_payload("scenario_branches")
+    args = sys.argv[1:]
+    graph_offset = 0
+    if "--graph-offset" in args:
+        index = args.index("--graph-offset")
+        graph_offset = int(args[index + 1])
+        del args[index : index + 2]
+    graph_only = "--graph-only" in args
+    if graph_only:
+        args.remove("--graph-only")
+    sys.argv = [sys.argv[0]] + args
+
+    round_simulation = None if graph_only else newest_payload("round_simulations")
+    interaction_graph = newest_payload("interaction_graphs", graph_offset)
+    scenario_branches = None if graph_only else newest_payload("scenario_branches")
     comparison = newest_payload("comparisons")
     if not interaction_graph:
         raise SystemExit("No interaction graph found in cache; run a multi-company simulation first.")
@@ -89,6 +100,7 @@ def main() -> None:
         <div class="value-chain-controls">
           <button id="valueChainFitBtn" type="button">Fit View</button>
           <button id="valueChainFilterBtn" type="button">Companies Only</button>
+          <button id="valueChainWorldBtn" type="button">World Map</button>
           <button id="valueChainPlayBtn" type="button">Play Round</button>
           <button id="valueChainAutoBtn" type="button">Auto Play</button>
           <button id="valueChainResetBtn" type="button">Reset</button>
@@ -145,6 +157,11 @@ def main() -> None:
   $("valueChainFilterBtn").onclick = () => {{
     const on = view.toggleCompaniesOnly();
     $("valueChainFilterBtn").textContent = on ? "Show All Nodes" : "Companies Only";
+  }};
+  $("valueChainWorldBtn").onclick = () => {{
+    const mode = view.cycleViewMode();
+    $("valueChainWorldBtn").textContent =
+      mode === "chain" ? "World Map" : mode === "map" ? "3D Globe" : "Value Chain View";
   }};
   $("valueChainPlayBtn").onclick = () => view.nextRound();
   $("valueChainAutoBtn").onclick = () => view.toggleAutoPlay();

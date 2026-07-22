@@ -57,7 +57,15 @@
   전체 재사용 (`EVENT_SIMILARITY`, `cache/event_registry.json`)
 - Value Chain 캔버스: 가치사슬 순서대로 좌→우 배치(업스트림→코어→다운스트림→수요),
   섹터 세부 단계(EDA→소재→장비→팹리스→파운드리→메모리→OSAT) 서브 정렬,
-  Companies Only 토글로 기업/클러스터 노드만 보기
+  스테이지 레인 배경/라벨과 흐름 화살표, Companies Only 토글로 기업/클러스터 노드만 보기
+- 라운드 간 지목 공개 메시지: 액터가 특정 상대(고객·공급사·타 섹터 액터)에게 공개 성명을
+  보내면 다음 라운드에 수신자의 인박스로 전달되어 응답을 강제 (라운드 로그에 ✉ 표시,
+  재생 시 하늘색 파티클로 시각화)
+- 클러스터 노드 상세에 대표 기업(Representative Companies) 표시
+- World Map 모드: 기업을 본사 국가 위치(등장방형 투영)에 배치해 지리적으로 보기
+- 라운드 액터 호출 병렬 실행으로 실행 시간 단축 (`ROUND_SIM_PARALLEL`, 기본 켜짐)
+- Value Chain 오프라인 내보내기: `python export_value_chain.py` → `outputs/*.html`
+  (라운드 재생 포함 완전 독립 파일)
 
 ## 프로젝트 구조
 

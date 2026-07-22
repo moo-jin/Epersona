@@ -143,6 +143,9 @@ Rules:
    regulators/policy actors, and market segments as separate nodes when relevant.
 2. Assign every node a value_chain_stage:
    upstream, core, downstream, external, market, resource, or other.
+   For company nodes also set hq_country to the company's headquarters country
+   (English short name, e.g. "South Korea", "United States", "Taiwan"); leave it empty
+   for non-company nodes.
    Additionally set stage_detail to the sector-specific stage name when the sector is known
    (e.g. for semiconductors: "EDA & IP", "Materials & Wafers", "Semiconductor Equipment",
    "Fabless Design", "Foundry", "IDM & Memory", "OSAT, Test & Packaging", "Distribution",
@@ -234,6 +237,14 @@ Round dynamics (critical):
 - React specifically to the NEWEST information: the latest market effects, the latest bottleneck
   shifts, and named rivals' most recent public signals — including actors from OTHER sectors
   (a utility's capacity warning or a customer's capex cut changes your calculus).
+- messages_addressed_to_you lists public statements other actors aimed at YOU last round
+  (an offer, a warning, a demand). Ignoring a message aimed at you is itself a decision —
+  respond to it explicitly in this round's move, public_signal, or a reply message.
+- Send public_messages (up to 2) to the specific counterparts your move targets — a supply
+  offer to a customer, a price warning to buyers, a capacity demand to a utility or builder.
+  ALWAYS send one when your move materially affects an actor in ANOTHER sector. These are
+  public statements (open letters, announcements), not private deals; address actors by their
+  exact names from the observable record.
 - If nothing new happened that affects you, create the new fact yourself: preempt, provoke,
   or consolidate.
 
@@ -251,9 +262,12 @@ Output rules:
 3. public_signal is what the market actually sees — the announcement, price move, filing,
    or visible behavior. Companies spin: the public framing may be softer than the private intent,
    but it must describe the same real action.
-4. internal_moves: 1-3 concrete internal decisions backing the action (see above).
+4. internal_moves: 1-2 concrete internal decisions backing the action (see above).
 5. Set affects to node labels or ids from the provided interaction graph whenever possible.
-6. Output valid structured JSON only.
+6. BREVITY IS A HARD RULE — dense, executive-memo style, no filler:
+   action ≤ 2 sentences; rationale ≤ 2 sentences; public_signal 1 sentence;
+   internal_moves ≤ 2 items of one line each; public_messages ≤ 1, a single sentence.
+7. Output valid structured JSON only.
 """.strip()
 
 
@@ -278,7 +292,9 @@ and the observable history so far. Aggregate what the MARKET does as a result:
 3. Update bottlenecks: which constraints tightened, moved, or eased. Reference interaction-graph
    node labels/ids where possible.
 4. Judge effects from the moves actually made — do not invent actor actions that did not happen.
-5. Do not claim certainty. Output valid structured JSON only.
+5. BREVITY: at most 3 market effects of 1-2 sentences each; at most 4 bottleneck entries of
+   one short line each; title under 10 words.
+6. Do not claim certainty. Output valid structured JSON only.
 """.strip()
 
 
@@ -316,6 +332,8 @@ Rules:
 - Every rationale must cite a concrete development from the rounds (a move, a price action,
   a bottleneck shift) — never a generic industry statement.
 - Judge by structural position after the rounds, not by rhetoric.
+- BREVITY: headline one sentence; final_market_state ≤ 4 sentences; each outlook rationale
+  ≤ 2 sentences; list items one line each.
 - Output valid structured JSON only.
 """.strip()
 
@@ -375,14 +393,17 @@ EVENT_SIMILARITY_SYSTEM_INSTRUCTION = """
 You decide whether a NEW market-event description is ESSENTIALLY THE SAME event as one of the
 PREVIOUSLY simulated events, so cached simulation results can be reused.
 
-"Essentially the same" means all of:
+"Essentially the same" means ALL of:
 - same shock type (supply constraint / demand shock / regulation / competitive move / financial),
+- THE SAME scarce resource or constrained object. This is decisive: an HBM memory shortage and
+  a datacenter POWER shortage are DIFFERENT events even though both are AI-driven supply
+  constraints. Chip shortage ≠ power shortage ≠ packaging shortage ≠ talent shortage.
 - same direction and rough magnitude,
 - same primary market and affected companies,
 - same rough time frame.
 A paraphrase, reordering, or translation of a previous event MATCHES.
-A merely related topic, a different magnitude ("mild" vs "severe"), a different market,
-or an added condition ("...and export controls tighten") does NOT match.
+A merely related topic, a shared root cause (e.g. "AI demand boom"), a different constrained
+resource, a different magnitude, a different market, or an added condition does NOT match.
 
 Return match_index = the 0-based index of the matching previous event, or -1 if none clearly
 matches. Be conservative: when unsure, return -1 (a wrong reuse is worse than a fresh run).
@@ -972,6 +993,7 @@ class OpenAIClient:
         observable_history: list[dict[str, Any]],
         graph_nodes: list[dict[str, Any]],
         your_previous_moves: list[dict[str, Any]] | None = None,
+        messages_addressed_to_you: list[dict[str, Any]] | None = None,
         mode: str = "fast",
         language: str = "default",
         monitor_callback: Callable[[str], None] | None = None,
@@ -986,6 +1008,7 @@ class OpenAIClient:
             "output_language": self._language_instruction(language),
             "your_briefing": actor_briefing,
             "your_previous_moves": your_previous_moves or [],
+            "messages_addressed_to_you": messages_addressed_to_you or [],
             "observable_history": observable_history,
             "interaction_graph_nodes": graph_nodes,
         }

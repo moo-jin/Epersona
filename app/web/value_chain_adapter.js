@@ -68,14 +68,90 @@
   // Columns follow the value chain left-to-right: upstream -> core -> downstream -> market.
   // Resources sit below the flow they constrain; regulators/external actors sit above it.
   const STAGE_BUCKETS = {
-    upstream: {x: -560, y: 0},
-    resource: {x: -230, y: 250},
+    upstream: {x: -680, y: 0},
+    resource: {x: -280, y: 300},
     core: {x: 0, y: 0},
-    downstream: {x: 300, y: 20},
-    market: {x: 580, y: 0},
-    external: {x: 0, y: -280},
-    other: {x: 80, y: 300},
+    downstream: {x: 360, y: 20},
+    market: {x: 700, y: 0},
+    external: {x: 20, y: -320},
+    other: {x: 120, y: 360},
   };
+
+  // Rough HQ coordinates for the world-map mode.
+  const COUNTRY_COORDS = {
+    "united states": {lat: 39, lon: -98}, "usa": {lat: 39, lon: -98}, "us": {lat: 39, lon: -98},
+    "south korea": {lat: 36.5, lon: 127.8}, "korea": {lat: 36.5, lon: 127.8},
+    "taiwan": {lat: 23.8, lon: 121}, "japan": {lat: 36, lon: 138}, "china": {lat: 35, lon: 104},
+    "netherlands": {lat: 52, lon: 5.3}, "germany": {lat: 51, lon: 10},
+    "united kingdom": {lat: 54, lon: -2}, "uk": {lat: 54, lon: -2},
+    "france": {lat: 46.5, lon: 2.5}, "india": {lat: 21, lon: 78}, "singapore": {lat: 1.4, lon: 103.8},
+    "switzerland": {lat: 46.8, lon: 8.2}, "ireland": {lat: 53, lon: -8}, "sweden": {lat: 62, lon: 15},
+    "canada": {lat: 56, lon: -106}, "australia": {lat: -25, lon: 134}, "saudi arabia": {lat: 24, lon: 45},
+    "israel": {lat: 31, lon: 35}, "spain": {lat: 40, lon: -4}, "italy": {lat: 42.8, lon: 12.8},
+    "denmark": {lat: 56, lon: 10}, "finland": {lat: 64, lon: 26}, "norway": {lat: 61, lon: 8},
+    "brazil": {lat: -10, lon: -55}, "mexico": {lat: 23, lon: -102}, "hong kong": {lat: 22.3, lon: 114.2},
+  };
+
+  // Fallback HQ lookup for well-known companies when the model left hq_country empty.
+  const COMPANY_COUNTRY = {
+    nvidia: "united states", amd: "united states", advancedmicrodevices: "united states",
+    intel: "united states", microsoft: "united states", alphabet: "united states",
+    google: "united states", amazon: "united states", amazoncom: "united states",
+    apple: "united states", meta: "united states", micron: "united states",
+    microntechnology: "united states", qualcomm: "united states", broadcom: "united states",
+    tesla: "united states", ibm: "united states", oracle: "united states",
+    skhynix: "south korea", samsung: "south korea", samsungelectronics: "south korea",
+    lgenergysolution: "south korea", hyundai: "south korea", hyundaimotor: "south korea",
+    tsmc: "taiwan", taiwansemiconductor: "taiwan",
+    taiwansemiconductormanufacturingcompany: "taiwan", mediatek: "taiwan",
+    foxconn: "taiwan", honhai: "taiwan", ase: "taiwan",
+    asml: "netherlands", nxp: "netherlands",
+    tokyoelectron: "japan", sony: "japan", toyota: "japan", shinetsu: "japan",
+    renesas: "japan", softbank: "japan",
+    arm: "united kingdom", astrazeneca: "united kingdom", shell: "united kingdom",
+    sap: "germany", siemens: "germany", infineon: "germany", basf: "germany",
+    tencent: "china", alibaba: "china", byd: "china", smic: "china",
+    nestle: "switzerland", roche: "switzerland", novartis: "switzerland",
+    novonordisk: "denmark", ericsson: "sweden",
+  };
+
+  function geoPosition(country) {
+    const meta = COUNTRY_COORDS[String(country || "").trim().toLowerCase()];
+    if (!meta) return null;
+    return {x: (meta.lon / 180) * 760, y: -(meta.lat / 90) * 350};
+  }
+
+  function assignGeoPositions(nodes) {
+    const byCountry = new Map();
+    nodes.forEach((node) => {
+      node.geoX = null;
+      node.geoY = null;
+      if (!node.hqCountry || !geoPosition(node.hqCountry)) return;
+      if (!byCountry.has(node.hqCountry)) byCountry.set(node.hqCountry, []);
+      byCountry.get(node.hqCountry).push(node);
+    });
+    byCountry.forEach((group, country) => {
+      const base = geoPosition(country);
+      const meta = COUNTRY_COORDS[String(country || "").trim().toLowerCase()];
+      group.forEach((node, index) => {
+        const angle = (index / group.length) * Math.PI * 2 - Math.PI / 2;
+        const radius = group.length > 1 ? 58 + 16 * (index % 2) : 0;
+        node.geoX = base.x + Math.cos(angle) * radius;
+        node.geoY = base.y + Math.sin(angle) * radius;
+        // Spherical coordinates for the 3D globe mode (small per-node jitter).
+        node.geoLat = meta.lat + (group.length > 1 ? Math.sin(angle) * 4 : 0);
+        node.geoLon = meta.lon + (group.length > 1 ? Math.cos(angle) * 5 : 0);
+      });
+    });
+    // Park nodes without a known HQ (clusters, markets, resources) along the bottom.
+    const unknown = nodes.filter((node) => node.geoX === null);
+    unknown.forEach((node, index) => {
+      node.geoX = -420 + (index % 7) * 140;
+      node.geoY = 440 + Math.floor(index / 7) * 110;
+      node.geoLat = null;
+      node.geoLon = null;
+    });
+  }
 
   // Known sector-specific stage labels in value-chain order. Nodes whose stage_detail
   // matches are sub-ordered along x inside their generic column, so e.g.
@@ -249,6 +325,8 @@
         type,
         stage,
         stageDetail: String(node.stage_detail || ""),
+        members: Array.isArray(node.members) ? node.members : [],
+        hqCountry: String(node.hq_country || "") || (type === "company" ? COMPANY_COUNTRY[normalize(node.label || node.id)] || "" : ""),
         importance: node.importance || "medium",
         color: NODE_COLORS[type] || NODE_COLORS.other,
         radius: radiusFor(type, isBottleneck),
@@ -307,11 +385,18 @@
           .map((item) => findNodeId(nodes, item))
           .filter(Boolean);
         const actorId = findNodeId(nodes, action.actor) || targets[0] || "";
+        const publicMessages = (action.public_messages || []).map((message) => ({
+          to: message.to || "",
+          message: message.message || "",
+          targetId: findNodeId(nodes, message.to),
+        }));
         return {
           actor: action.actor || "Unknown",
           actorId,
           text: action.action || "",
           rationale: action.rationale || "",
+          internalMoves: action.internal_moves || [],
+          publicMessages,
           targets,
         };
       });
@@ -394,6 +479,11 @@
     computeDegree(nodes, graph.edges || []);
     const edges = buildEdges(graph, nodes);
     refineLayout(nodes, edges);
+    assignGeoPositions(nodes);
+    nodes.forEach((node) => {
+      node.chainX = node.x;
+      node.chainY = node.y;
+    });
     const verdict = buildVerdict(result.round_simulation, nodes);
     return {
       verdict,
