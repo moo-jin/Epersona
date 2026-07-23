@@ -15,6 +15,14 @@ from app.core.controller import AppController
 from app.utils.errors import SimulationCancelledError
 from app.utils.file_utils import cache_entry_detail, delete_cache_entry, list_cache_entries, model_to_dict
 from app.utils.history import append_run_history, clear_run_history, list_run_history
+from app.utils.world_sessions import (
+    add_timestep,
+    build_world_state,
+    create_session,
+    get_timestep_payload,
+    get_world_state,
+    list_sessions,
+)
 from app.utils.runtime_diagnostics import collect_runtime_diagnostics
 
 
@@ -67,6 +75,23 @@ class RunState:
                 timeout_seconds=float(self.payload.get("timeout_seconds", 120)),
             )
             self.emit("monitor", "[worker] Controller ready.\n")
+
+            # World-session chaining: when continuing from a timestep, prepend the
+            # accumulated world state so the new event unfolds on top of it.
+            raw_event = self.payload["event"]
+            session_id = str(self.payload.get("session_id") or "").strip()
+            parent_index = self.payload.get("parent_timestep")
+            effective_event = raw_event
+            if session_id and parent_index is not None:
+                prior_state = get_world_state(session_id, int(parent_index))
+                if prior_state:
+                    effective_event = (
+                        "[이어지는 세계 — 지금까지의 전개]\n" + prior_state + "\n\n[새 이벤트]\n" + raw_event
+                    )
+                    self.emit("monitor", f"[world] Continuing from timestep t{parent_index} of session {session_id}.\n")
+                    self.emit("status", f"세션 이어가기: t{parent_index} 이후의 세계에서 새 이벤트를 전개합니다.")
+            self.payload = {**self.payload, "event": effective_event}
+
             company_names = payload_company_names(self.payload)
             if bool(self.payload.get("auto_select")) or not company_names:
                 self.emit("status", "Auto-selecting the companies most central to this event...")
@@ -93,9 +118,7 @@ class RunState:
                 if self.cancel_event.is_set():
                     raise SimulationCancelledError("Simulation stopped by user.")
 
-                self.emit(
-                    "result",
-                    {
+                result_payload = {
                         "result_type": "multi_company_comparison",
                         "comparison": model_to_dict(result.comparison),
                         "comparison_markdown": result.comparison_markdown,
@@ -118,13 +141,29 @@ class RunState:
                             for company_result in result.company_results
                         ],
                         "cache_hit": result.cache_hit,
-                    },
-                )
+                }
+                if session_id:
+                    prior_state = (
+                        get_world_state(session_id, int(parent_index)) if parent_index is not None else ""
+                    )
+                    world_state = build_world_state(prior_state, raw_event, result_payload)
+                    timestep = add_timestep(
+                        session_id=session_id,
+                        event=raw_event,
+                        summary=result.comparison.event_summary,
+                        world_state=world_state,
+                        result_payload=result_payload,
+                        parent_index=int(parent_index) if parent_index is not None else None,
+                    )
+                    if timestep:
+                        result_payload["session"] = {"id": session_id, "timestep": timestep["index"]}
+                        self.emit("monitor", f"[world] Saved as timestep t{timestep['index']}.\n")
+                self.emit("result", result_payload)
                 append_run_history(
                     {
                         "result_type": "multi_company_comparison",
                         "companies": [item.simulation.company for item in result.company_results],
-                        "event": self.payload["event"],
+                        "event": raw_event,
                         "summary": result.comparison.event_summary,
                         "quality_score": result.evidence_quality.quality_score,
                         "cache_hit": result.cache_hit,
@@ -163,7 +202,7 @@ class RunState:
                 {
                     "result_type": "single_company",
                     "companies": [result.simulation.company],
-                    "event": self.payload["event"],
+                    "event": raw_event,
                     "summary": result.simulation.event_summary,
                     "quality_score": result.evidence_quality.quality_score,
                     "cache_hit": result.cache_hit,
@@ -207,6 +246,23 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"entries": list_run_history()})
             return
 
+        if self.path == "/api/sessions":
+            self._json({"sessions": list_sessions()})
+            return
+
+        if self.path.startswith("/api/sessions/"):
+            parts = self.path.strip("/").split("/")
+            # api/sessions/<id>/timestep/<n>
+            if len(parts) == 5 and parts[3] == "timestep":
+                payload = get_timestep_payload(parts[2], int(parts[4]))
+                if payload is None:
+                    self.send_error(HTTPStatus.NOT_FOUND)
+                else:
+                    self._json(payload)
+                return
+            self.send_error(HTTPStatus.NOT_FOUND)
+            return
+
         if self.path == "/api/diagnostics":
             self._json(collect_runtime_diagnostics())
             return
@@ -227,6 +283,15 @@ class Handler(BaseHTTPRequestHandler):
         self.send_error(HTTPStatus.NOT_FOUND)
 
     def do_POST(self) -> None:
+        if self.path == "/api/sessions":
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                payload = json.loads(self.rfile.read(length).decode("utf-8")) if length else {}
+                self._json(create_session(str(payload.get("name", ""))))
+            except Exception as exc:
+                self.send_error(HTTPStatus.INTERNAL_SERVER_ERROR, str(exc))
+            return
+
         if self.path == "/api/run-stream":
             self._run_stream()
             return

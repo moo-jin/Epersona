@@ -339,15 +339,19 @@
       }
       const round = data.rounds[currentRoundIndex];
       roundTitle.textContent = `Round ${round.number}: ${round.title}`;
+      const clampText = (text, limit) => {
+        const value = String(text || "");
+        return value.length > limit ? `${value.slice(0, limit - 1)}…` : value;
+      };
       roundLog.innerHTML = round.actions.map((action) => `
         <div class="value-chain-log-item">
           <strong>${escapeHtml(action.actor)}</strong>
-          <span>${escapeHtml(action.text)}</span>
-          <em>${escapeHtml(action.rationale)}</em>
-          ${(action.internalMoves || []).map((move) => `
-            <span style="display:block;color:#facc15;font-size:11px;margin-top:2px">⚙ ${escapeHtml(move)}</span>`).join("")}
+          <span>${escapeHtml(clampText(action.text, 220))}</span>
           ${(action.publicMessages || []).map((message) => `
-            <span style="display:block;color:#7dd3fc;font-size:11px;margin-top:2px">✉ → ${escapeHtml(message.to)}: ${escapeHtml(message.message)}</span>`).join("")}
+            <span style="display:block;color:#7dd3fc;font-size:11.5px;margin-top:4px;padding-left:8px;border-left:2px solid rgba(125,211,252,0.5)">✉ <strong>→ ${escapeHtml(message.to)}</strong> “${escapeHtml(clampText(message.message, 160))}”</span>`).join("")}
+          ${(action.internalMoves || []).slice(0, 2).map((move) => `
+            <span style="display:block;color:#facc15;font-size:11px;margin-top:2px;opacity:0.9">⚙ ${escapeHtml(clampText(move, 120))}</span>`).join("")}
+          <em title="${escapeHtml(action.rationale)}">${escapeHtml(clampText(action.rationale, 170))}</em>
         </div>
       `).join("");
     }
@@ -587,18 +591,20 @@
         for (let lat = -85; lat <= 85; lat += 5) points.push(globeProject(lat, lon));
         strokeGeoPolyline(points, "rgba(125,211,252,0.18)", "rgba(125,211,252,0.045)", 1);
       }
-      // stylized continent outlines
-      WORLD_CONTINENTS.forEach((blob) => {
-        const rxDeg = (blob.rx / 760) * 180;
-        const ryDeg = (blob.ry / 350) * 90;
-        const points = [];
-        for (let t = 0; t <= 40; t += 1) {
-          const angle = (t / 40) * Math.PI * 2;
-          const lat = Math.max(-85, Math.min(85, blob.lat + Math.sin(angle) * ryDeg));
-          const lon = blob.lon + Math.cos(angle) * rxDeg;
-          points.push(globeProject(lat, lon));
+      // light-green landmasses (fill when the landmass faces the viewer)
+      WORLD_LAND.forEach((polygon) => {
+        const points = polygon.map(([lon, lat]) => globeProject(lat, lon));
+        const frontShare = points.filter((point) => point.depth > 0).length / points.length;
+        if (frontShare > 0.55) {
+          ctx.fillStyle = LAND_FILL;
+          ctx.globalAlpha = Math.min(1, (frontShare - 0.55) / 0.35);
+          ctx.beginPath();
+          points.forEach((point, index) => (index ? ctx.lineTo(point.x, point.y) : ctx.moveTo(point.x, point.y)));
+          ctx.closePath();
+          ctx.fill();
+          ctx.globalAlpha = 1;
         }
-        strokeGeoPolyline(points, "rgba(148,163,184,0.35)", "rgba(148,163,184,0.06)", 1.3);
+        strokeGeoPolyline(points, LAND_STROKE, "rgba(134,239,172,0.05)", 1.2);
       });
       ctx.fillStyle = "rgba(229,237,247,0.35)";
       ctx.font = "bold 12px Consolas, monospace";
@@ -608,13 +614,13 @@
     }
 
     const STAGE_LANE_LABELS = {
-      upstream: "UPSTREAM",
-      resource: "RESOURCES / CAPACITY",
-      core: "CORE",
-      downstream: "DOWNSTREAM",
-      market: "END MARKET",
-      external: "REGULATORS / EXTERNAL",
-      other: "OTHER",
+      upstream: "업스트림 (소재·장비·IP)",
+      resource: "핵심 자원·캐파 (병목)",
+      core: "코어 (생산·플랫폼)",
+      downstream: "다운스트림 (유통·후공정)",
+      market: "최종 수요 시장",
+      external: "규제·외부 변수",
+      other: "기타",
     };
     const STAGE_LANE_ORDER = ["upstream", "core", "downstream", "market", "external", "resource", "other"];
 
@@ -682,15 +688,89 @@
 
     // Stylized equirectangular world for the geography mode: graticule plus soft
     // continent blobs (deliberately low-fi; nodes carry the real information).
-    const WORLD_CONTINENTS = [
-      {lat: 47, lon: -100, rx: 250, ry: 140, rot: -0.15},
-      {lat: -14, lon: -60, rx: 105, ry: 165, rot: 0.22},
-      {lat: 52, lon: 18, rx: 125, ry: 78, rot: 0},
-      {lat: 4, lon: 20, rx: 130, ry: 175, rot: 0},
-      {lat: 46, lon: 90, rx: 290, ry: 150, rot: 0},
-      {lat: 14, lon: 77, rx: 70, ry: 85, rot: 0},
-      {lat: -25, lon: 135, rx: 105, ry: 72, rot: 0},
+    // World coastlines as (lon, lat) polygons — hand-simplified but recognizable,
+    // with a real Korean peninsula, Japanese archipelago, and Taiwan.
+    const WORLD_LAND = [
+      // Eurasia (Iberia -> Scandinavia -> Siberia -> KOREA -> China -> SE Asia -> India -> Arabia -> Med)
+      [[-9.5, 37], [-8.8, 40], [-9.3, 43], [-2, 43.5], [-4.8, 48.4], [-1.8, 49.7], [2.5, 51.1],
+       [4.5, 53], [8, 55], [8, 56.8], [10.8, 59], [5, 61.5], [11, 65], [17, 69], [25, 71],
+       [31, 70], [40, 66], [45, 68], [60, 69], [75, 73], [90, 75.5], [105, 77], [120, 73.5],
+       [140, 72], [160, 69.8], [170, 66], [180, 65], [178, 64], [170, 60], [162, 56], [156, 51],
+       [143, 53], [135, 44.8], [130.7, 42.3],
+       [129.7, 40.8], [129.4, 37.5], [129.2, 35.2], [126.3, 34.5], [126.6, 36.9], [125.4, 38.6], [124.4, 40],
+       [121.5, 40.9], [117.8, 38.5], [119.5, 35], [120.9, 32], [121.9, 30.9], [120, 26.8],
+       [116.5, 23.3], [113.8, 22.2], [110, 20.3], [105.9, 18.8], [108.9, 15], [106.8, 10.5],
+       [104.8, 8.5], [103.5, 1.3], [101, 3], [100.4, 7.2], [98.5, 10], [97.5, 16], [94.5, 16],
+       [90.5, 22.1], [87, 21.2], [84, 18.5], [80.3, 15.7], [79.9, 10], [77.5, 8.1], [74.5, 13],
+       [72.7, 19.2], [70, 22.5], [66.5, 25.2], [61.5, 25], [56.5, 26.5], [50, 30], [48, 29.5],
+       [50.5, 25.8], [56, 24.5], [58.5, 22.5], [57.8, 19], [52.8, 17], [48.8, 14], [43.5, 12.7],
+       [42.5, 15], [41, 19.5], [38.5, 21.5], [35, 27.8], [34.9, 29.5], [35.9, 34], [36.2, 36.8],
+       [32.8, 36.2], [30.5, 36.3], [27.5, 36.7], [26.3, 38.3], [26.5, 40.3], [28.9, 41.1],
+       [41.5, 41.4], [38, 46.5], [31.5, 46.3], [28.5, 44], [26.5, 41.5], [24, 40.5], [22.5, 40],
+       [23.5, 38], [21.5, 36.8], [19.5, 40.2], [19, 41.8], [15.8, 43.5], [13.5, 45.6],
+       [12.3, 44.8], [13.8, 42.5], [15.9, 41.9], [18.4, 40.1], [16.8, 38.9], [15.7, 37.9],
+       [14.9, 40.2], [12.5, 41.9], [10.5, 42.9], [8.7, 44.4], [6.5, 43.2], [4, 43.5],
+       [3.2, 41.9], [0, 39.5], [-0.5, 38.4], [-2.1, 36.7], [-4.4, 36.7], [-5.4, 36], [-9.5, 37]],
+      // Africa
+      [[-5.9, 35.8], [-9.8, 31], [-17, 21], [-16.5, 12], [-12.3, 7.5], [-4, 5.2], [3, 6.3],
+       [9.5, 4], [9.8, -2], [13.2, -12], [14.5, -22.9], [18.4, -34], [25.7, -33.9], [32.5, -28.5],
+       [35.5, -23.8], [40.5, -15], [39.2, -6], [41, -1.5], [44, 1], [46.5, 4], [51.4, 11.8],
+       [43.5, 11.7], [43, 15], [38.5, 18], [34, 27.5], [32.5, 31], [25, 32], [19, 30.3],
+       [10, 33.8], [10, 37.3], [2, 36.8], [-5.9, 35.8]],
+      // North & Central America
+      [[-166, 68.5], [-161, 70.3], [-156, 71.2], [-141, 69.5], [-128, 70], [-115, 69], [-110, 68],
+       [-95, 72], [-85, 70], [-82, 73], [-75, 68], [-70, 62], [-64, 60], [-60, 52], [-66, 49],
+       [-70, 43.7], [-74, 40.6], [-75.5, 35.2], [-81, 31], [-80, 26], [-81.8, 24.5], [-83, 29.2],
+       [-89, 29.2], [-94, 29.7], [-97.5, 26], [-97, 21.5], [-95, 18.7], [-91, 18.4], [-87.5, 21.5],
+       [-88.3, 15.7], [-83.5, 10.9], [-79.5, 9], [-84.9, 10], [-92, 14.7], [-96.5, 15.7],
+       [-105, 20], [-106, 23.5], [-110, 23], [-113, 27], [-114.5, 31], [-117, 32.5], [-122, 37],
+       [-124.5, 42.8], [-124, 48.4], [-128, 51], [-134, 57], [-140, 59.5], [-150, 59],
+       [-152, 57.5], [-158, 56], [-165, 54.5], [-162, 58.5], [-166, 62], [-166, 68.5]],
+      // South America
+      [[-77.3, 8.7], [-75.5, 10.6], [-71.5, 12.4], [-64, 10.6], [-60, 8.5], [-52, 5.2], [-50, 0],
+       [-44.5, -2.8], [-38.5, -4], [-34.8, -7], [-39, -13.5], [-40, -20], [-48, -25.5],
+       [-53.5, -33.7], [-58.4, -34.6], [-62, -39], [-65.5, -45], [-68.3, -50], [-68.6, -52.6],
+       [-71, -53.8], [-73.5, -50], [-73.7, -45], [-73, -41], [-71.5, -33], [-70.5, -25],
+       [-71.5, -17.5], [-75.5, -14], [-81.3, -6], [-80.9, -1], [-79, 1], [-77.3, 8.7]],
+      // Australia
+      [[113.7, -22.2], [114, -26], [115.7, -33.5], [119, -34.5], [124, -33], [129, -31.7],
+       [132, -32], [135.5, -34.8], [138.5, -35.5], [140, -38], [144, -38.5], [147, -38],
+       [150, -37], [153, -30], [153.5, -27], [151, -24], [149, -20], [146, -18], [143, -14],
+       [142.5, -10.7], [141, -15], [139, -17], [135.5, -15], [132, -11.3], [130, -12.5],
+       [126, -14], [122, -17], [119, -20], [113.7, -22.2]],
+      // New Zealand
+      [[172.7, -34.4], [178, -37.5], [176, -41], [174, -41.2], [172.7, -34.4]],
+      [[172.7, -40.5], [174, -41.5], [171, -44], [168, -46.5], [166.5, -45.8], [170, -43], [172.7, -40.5]],
+      // Japan (Kyushu -> Honshu -> Hokkaido chain)
+      [[130.4, 31.3], [129.5, 33.3], [131, 34.4], [132.5, 34.2], [135, 33.4], [136.9, 34.7],
+       [138.9, 34.6], [140.9, 35.7], [141.5, 38.5], [141.9, 40.5], [140.3, 41.5], [141.5, 42.6],
+       [144, 42.9], [145.8, 44.1], [142, 45.4], [140.3, 43.3], [139.8, 41.5], [139.9, 40],
+       [138, 37.5], [136.7, 37.3], [135.9, 35.5], [133, 35.5], [130.9, 33.9], [129.6, 32.6],
+       [130.4, 31.3]],
+      // Taiwan
+      [[121, 25.3], [121.9, 25], [121.2, 22.5], [120.2, 22.6], [120.1, 23.8], [121, 25.3]],
+      // Britain & Ireland
+      [[-5.7, 50], [-3, 50.7], [1.4, 51.3], [1.7, 52.7], [-0.2, 54.5], [-2.5, 56], [-3.3, 58.6],
+       [-5, 58.6], [-6, 56], [-4.8, 54.5], [-3.1, 53.4], [-4.5, 52.5], [-5.3, 51.6], [-5.7, 50]],
+      [[-6.2, 52], [-9.5, 51.5], [-10, 53.5], [-8, 55.3], [-6, 54.5], [-6.2, 52]],
+      // Greenland
+      [[-45, 59.8], [-53, 65], [-55, 69], [-54, 72.5], [-58, 76], [-50, 79], [-38, 80],
+       [-25, 73.5], [-22, 70], [-32, 68], [-40, 64], [-43, 60], [-45, 59.8]],
+      // Madagascar
+      [[49.5, -12.2], [50.3, -15.5], [49.5, -19], [47, -24.5], [45, -25.5], [43.5, -21.5],
+       [44, -17], [46.5, -14], [49.5, -12.2]],
+      // Sumatra / Java / Borneo / Philippines / New Guinea
+      [[95.3, 5.5], [98, 3.5], [102, 0], [105.5, -4], [106, -6], [104, -5.5], [100, -1],
+       [96, 3], [95.3, 5.5]],
+      [[105.5, -6.1], [110, -6.5], [114.5, -7.7], [114, -8.6], [108, -7.7], [105.5, -6.1]],
+      [[109, 1.5], [113, 4.5], [117.5, 6.8], [119, 1], [116, -3.5], [113, -3.3], [110, -1], [109, 1.5]],
+      [[120, 18.5], [122, 18.3], [124, 13], [126.5, 7.5], [125.5, 6], [122, 8], [121.5, 13],
+       [119.8, 16.4], [120, 18.5]],
+      [[131, -1], [136, -2], [141, -3], [146, -6.5], [150.5, -10.3], [147, -10], [142, -9],
+       [138, -8], [134, -4], [131, -1]],
     ];
+    const LAND_FILL = "rgba(134,239,172,0.16)";
+    const LAND_STROKE = "rgba(134,239,172,0.4)";
 
     function worldPointFromGeo(lat, lon) {
       return {x: (lon / 180) * 760, y: -(lat / 90) * 350};
@@ -717,19 +797,20 @@
         ctx.lineTo(b.x, b.y);
         ctx.stroke();
       }
-      // continents
-      WORLD_CONTINENTS.forEach((blob) => {
-        const center = worldPointFromGeo(blob.lat, blob.lon);
-        ctx.save();
-        ctx.translate(center.x, center.y);
-        ctx.rotate(blob.rot);
-        ctx.fillStyle = "rgba(148,163,184,0.09)";
-        ctx.strokeStyle = "rgba(148,163,184,0.14)";
+      // light-green landmasses
+      WORLD_LAND.forEach((polygon) => {
+        ctx.fillStyle = LAND_FILL;
+        ctx.strokeStyle = LAND_STROKE;
+        ctx.lineWidth = 1.2;
         ctx.beginPath();
-        ctx.ellipse(0, 0, blob.rx, blob.ry, 0, 0, Math.PI * 2);
+        polygon.forEach(([lon, lat], index) => {
+          const point = worldPointFromGeo(lat, lon);
+          if (index) ctx.lineTo(point.x, point.y);
+          else ctx.moveTo(point.x, point.y);
+        });
+        ctx.closePath();
         ctx.fill();
         ctx.stroke();
-        ctx.restore();
       });
       ctx.fillStyle = "rgba(229,237,247,0.35)";
       ctx.font = "bold 12px Consolas, monospace";
@@ -830,9 +911,12 @@
         const depthScale = viewMode === "globe" && node.depth !== undefined
           ? 0.72 + 0.28 * ((node.depth + 1) / 2)
           : 1;
+        // Smaller circles in geographic modes so HQ positions stay readable;
+        // dense metro clusters shrink further (adaptive geoScale from the adapter).
+        const modeScale = viewMode === "chain" ? 1 : 0.58 * (node.geoScale || 1);
         ctx.save();
         ctx.translate(node.x, node.y);
-        ctx.scale(depthScale, depthScale);
+        ctx.scale(depthScale * modeScale, depthScale * modeScale);
         if (backSide) ctx.globalAlpha = 0.16;
         ctx.shadowColor = outlook ? outlook.color : node.color;
         ctx.shadowBlur = outlook ? 26 : node.isBottleneck || active || selected ? 24 : 0;

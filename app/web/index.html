@@ -526,6 +526,11 @@
       </div>
     </fieldset>
 
+    <div id="worldBar" style="margin:10px 0 6px;padding:10px 14px;border:1px solid rgba(125,211,252,0.35);border-radius:10px;background:rgba(125,211,252,0.06);font-size:12.5px;display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+      <span id="worldBarText">🌍 독립 실행 모드 — 실행 결과가 세계(세션)에 저장되지 않습니다.</span>
+      <button id="worldNewBtn" class="secondary" type="button" style="font-size:11.5px;padding:4px 10px">새 세계 시작</button>
+      <button id="worldDetachBtn" class="secondary" type="button" style="font-size:11.5px;padding:4px 10px">세계 없이 실행</button>
+    </div>
     <div class="actions">
       <button id="runBtn">Run Analysis</button>
       <button id="stopBtn" class="danger" disabled>Stop</button>
@@ -549,6 +554,7 @@
         <button class="tab" data-tab="evidence">Evidence</button>
         <button class="tab" data-tab="cache">Cache</button>
         <button class="tab" data-tab="history">History</button>
+        <button class="tab" data-tab="sessions">Worlds</button>
       </div>
       <pre id="monitor" class="output active">Ready.</pre>
       <pre id="report" class="output">The Markdown report will appear here.</pre>
@@ -632,6 +638,14 @@
           <span class="hint" id="historyStatus">Run history has not been loaded.</span>
         </div>
         <div id="historyList"></div>
+      </div>
+      <div id="sessions" class="output history-panel">
+        <div class="cache-toolbar">
+          <button id="newSessionBtn" type="button">🌍 New World</button>
+          <button id="refreshSessionsBtn" type="button">Refresh</button>
+          <span class="hint" id="sessionStatus">각 세계(세션)는 독립된 시뮬레이션 우주입니다. 타임스텝을 눌러 그 시점의 결과를 보거나, 그 시점에서 새 이벤트를 이어갈 수 있습니다.</span>
+        </div>
+        <div id="sessionList"></div>
       </div>
     </fieldset>
   </main>
@@ -721,12 +735,112 @@
       }
     }
 
+    let activeWorld = null;
+    try { activeWorld = JSON.parse(localStorage.getItem("epersonaWorld") || "null"); } catch (e) { activeWorld = null; }
+
+    function saveWorld() {
+      localStorage.setItem("epersonaWorld", JSON.stringify(activeWorld));
+      updateWorldBar();
+    }
+
+    function updateWorldBar() {
+      const text = $("worldBarText");
+      if (activeWorld && activeWorld.id) {
+        const at = activeWorld.parent === null || activeWorld.parent === undefined
+          ? "t0부터 시작" : `t${activeWorld.parent} 이후에서 이어감`;
+        text.innerHTML = `🌍 <b>${activeWorld.name || "World"}</b> — ${at}. 다음 실행은 이 세계의 새 타임스텝이 됩니다.`;
+      } else {
+        text.textContent = "🌍 독립 실행 모드 — 실행 결과가 세계(세션)에 저장되지 않습니다.";
+      }
+    }
+
+    async function newSession() {
+      const name = window.prompt("새 세계의 이름 (예: 2nm 전쟁 세계)", "") || "";
+      const res = await fetch(`${API_BASE}/api/sessions`, {
+        method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({name}),
+      });
+      const meta = await res.json();
+      activeWorld = {id: meta.id, name: meta.name, parent: null};
+      saveWorld();
+      loadSessions();
+      selectTab("sessions");
+    }
+
+    async function loadSessions() {
+      try {
+        const res = await fetch(`${API_BASE}/api/sessions`);
+        const data = await res.json();
+        renderSessionList(data.sessions || []);
+        $("sessionStatus").textContent = `${(data.sessions || []).length}개의 세계`;
+      } catch (err) {
+        $("sessionStatus").textContent = `세션 로드 실패: ${err}`;
+      }
+    }
+
+    function renderSessionList(sessions) {
+      const root = $("sessionList");
+      if (!sessions.length) {
+        root.innerHTML = '<div class="hint">아직 세계가 없습니다. "New World"로 시작하세요.</div>';
+        return;
+      }
+      root.innerHTML = sessions.map((session) => {
+        const isActive = activeWorld && activeWorld.id === session.id;
+        const steps = (session.timesteps || []).map((step) => {
+          const isHead = isActive && activeWorld.parent === step.index;
+          const branch = step.parent_index !== null && step.parent_index !== undefined && step.parent_index !== step.index - 1
+            ? ` <span class="hint">(t${step.parent_index}에서 분기)</span>` : "";
+          return `
+            <div style="display:flex;gap:8px;align-items:flex-start;padding:7px 10px;margin:4px 0;border-left:3px solid ${isHead ? "#7dd3fc" : "rgba(255,255,255,0.15)"};background:rgba(255,255,255,0.03);border-radius:0 8px 8px 0">
+              <div style="min-width:34px;font-weight:700;color:${isHead ? "#7dd3fc" : "#94a3b8"}">t${step.index}</div>
+              <div style="flex:1">
+                <div style="font-size:12.5px">${escapeText(step.event).slice(0, 140)}${branch}</div>
+                <div class="hint" style="margin-top:2px">${escapeText(step.summary || "").slice(0, 160)}</div>
+              </div>
+              <button class="secondary" style="font-size:11px;padding:3px 8px" onclick="viewTimestep('${session.id}', ${step.index})">보기</button>
+              <button class="secondary" style="font-size:11px;padding:3px 8px" onclick="continueFrom('${session.id}', ${step.index}, '${escapeText(session.name).replace(/'/g, "")}')">여기서 이어가기</button>
+            </div>`;
+        }).join("");
+        return `
+          <div style="margin:12px 0;padding:12px 14px;border:1px solid ${isActive ? "rgba(125,211,252,0.5)" : "rgba(255,255,255,0.12)"};border-radius:12px">
+            <div style="display:flex;align-items:center;gap:10px">
+              <strong>🌍 ${escapeText(session.name)}</strong>
+              <span class="hint">${(session.timesteps || []).length} timesteps</span>
+              ${isActive ? '<span style="color:#7dd3fc;font-size:11px">● 활성</span>' : `<button class="secondary" style="font-size:11px;padding:3px 8px" onclick="continueFrom('${session.id}', ${(session.timesteps || []).length ? (session.timesteps.length - 1) : "null"}, '${escapeText(session.name).replace(/'/g, "")}')">이 세계 활성화</button>`}
+            </div>
+            ${steps || '<div class="hint" style="margin-top:6px">아직 타임스텝이 없습니다. 이 세계를 활성화하고 실행하세요.</div>'}
+          </div>`;
+      }).join("");
+    }
+
+    function escapeText(value) {
+      return String(value || "").replace(/[&<>"]/g, (ch) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;"}[ch]));
+    }
+
+    async function viewTimestep(sessionId, index) {
+      setStatus(`t${index} 결과 불러오는 중...`);
+      const res = await fetch(`${API_BASE}/api/sessions/${sessionId}/timestep/${index}`);
+      if (!res.ok) { setStatus("타임스텝 로드 실패"); return; }
+      const payloadData = await res.json();
+      delete payloadData.session; // viewing must not re-advance the world head
+      renderResult(payloadData);
+      setStatus(`t${index} 시점의 세계를 보는 중`);
+    }
+
+    function continueFrom(sessionId, index, name) {
+      activeWorld = {id: sessionId, name: name || "World", parent: index === null ? null : index};
+      saveWorld();
+      loadSessions();
+      setStatus(index === null ? `세계 '${name}' 활성화 (처음부터)` : `t${index} 이후에서 이어갑니다. 이벤트를 입력하고 Run 하세요.`);
+    }
+
     function payload() {
       const autoSelect = $("autoSelect").checked;
       return {
         company_name: autoSelect ? "" : selectedCompanies[0],
         company_names: autoSelect ? [] : selectedCompanies,
         auto_select: autoSelect,
+        session_id: activeWorld && activeWorld.id ? activeWorld.id : "",
+        parent_timestep: activeWorld && activeWorld.parent !== null && activeWorld.parent !== undefined ? activeWorld.parent : null,
         event: $("event").value,
         mode: document.querySelector("input[name=mode]:checked").value,
         language: $("english").checked ? "english" : "default",
@@ -823,6 +937,18 @@
       }
 
       if (eventName === "result") {
+        renderResult(data);
+        return;
+      }
+
+      if (eventName === "done") {
+        append("monitor", `\n[monitor] ${data}\n`);
+        setRunning(false);
+        setStatus(data);
+      }
+    }
+
+    function renderResult(data) {
         if (data.result_type === "multi_company_comparison") {
           setText("report", data.comparison_markdown || "");
           setText("comparison", JSON.stringify(data.comparison, null, 2));
@@ -844,6 +970,12 @@
           ).join("\n");
           setText("evidence", evidence || "No evidence returned.");
           selectTab("comparison");
+          if (data.session) {
+            // Auto-advance the active world: the next run continues from this timestep.
+            activeWorld = {id: data.session.id, name: (activeWorld && activeWorld.name) || "World", parent: data.session.timestep};
+            saveWorld();
+            loadSessions();
+          }
           return;
         }
 
@@ -865,14 +997,6 @@
           `Claim: ${item.claim}\nSource: ${item.source_title}\nURL: ${item.source_url}\nRelevance: ${item.relevance}\n`
         ).join("\n");
         setText("evidence", evidence || "No evidence returned.");
-        return;
-      }
-
-      if (eventName === "done") {
-        append("monitor", `\n[monitor] ${data}\n`);
-        setRunning(false);
-        setStatus(data);
-      }
     }
 
     function dispatchSseBlock(block) {
@@ -1239,6 +1363,14 @@
     };
     $("refreshHistoryBtn").onclick = loadHistoryEntries;
     $("clearHistoryBtn").onclick = clearHistoryEntries;
+    $("newSessionBtn").onclick = newSession;
+    $("refreshSessionsBtn").onclick = loadSessions;
+    $("worldNewBtn").onclick = newSession;
+    $("worldDetachBtn").onclick = () => { activeWorld = null; saveWorld(); loadSessions(); };
+    window.viewTimestep = viewTimestep;
+    window.continueFrom = continueFrom;
+    updateWorldBar();
+    loadSessions();
   </script>
 </body>
 </html>

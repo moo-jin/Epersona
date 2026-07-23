@@ -34,39 +34,16 @@ def extract_style(index_html: str) -> str:
     return match.group(1) if match else ""
 
 
-def main() -> None:
-    args = sys.argv[1:]
-    graph_offset = 0
-    if "--graph-offset" in args:
-        index = args.index("--graph-offset")
-        graph_offset = int(args[index + 1])
-        del args[index : index + 2]
-    graph_only = "--graph-only" in args
-    if graph_only:
-        args.remove("--graph-only")
-    sys.argv = [sys.argv[0]] + args
-
-    round_simulation = None if graph_only else newest_payload("round_simulations")
-    interaction_graph = newest_payload("interaction_graphs", graph_offset)
-    scenario_branches = None if graph_only else newest_payload("scenario_branches")
-    comparison = newest_payload("comparisons")
-    if not interaction_graph:
-        raise SystemExit("No interaction graph found in cache; run a multi-company simulation first.")
-
-    result = {
-        "interaction_graph": interaction_graph,
-        "round_simulation": round_simulation,
-        "scenario_branches": scenario_branches,
-        "comparison": {"event_summary": (comparison or {}).get("event_summary", "")},
-    }
-
+def render_html(result: dict) -> str:
+    round_simulation = result.get("round_simulation") or {}
+    interaction_graph = result.get("interaction_graph") or {}
     index_html = (WEB / "index.html").read_text(encoding="utf-8")
     style = extract_style(index_html)
     adapter_js = (WEB / "value_chain_adapter.js").read_text(encoding="utf-8")
     canvas_js = (WEB / "value_chain_canvas.js").read_text(encoding="utf-8")
 
-    event_summary = (round_simulation or {}).get("event_summary") or interaction_graph.get("event_summary", "")
-    headline = (round_simulation or {}).get("headline", "")
+    event_summary = round_simulation.get("event_summary") or interaction_graph.get("event_summary", "")
+    headline = round_simulation.get("headline", "")
     generated_at = datetime.now().strftime("%Y-%m-%d %H:%M")
     # </script> inside the JSON would terminate the script block early.
     result_json = json.dumps(result, ensure_ascii=False).replace("</", "<\\/")
@@ -176,16 +153,73 @@ def main() -> None:
 </body>
 </html>
 """
+    return html
 
-    if len(sys.argv) > 1:
-        target = Path(sys.argv[1])
+
+def main() -> None:
+    args = sys.argv[1:]
+    graph_offset = 0
+    if "--graph-offset" in args:
+        index = args.index("--graph-offset")
+        graph_offset = int(args[index + 1])
+        del args[index : index + 2]
+    graph_only = "--graph-only" in args
+    if graph_only:
+        args.remove("--graph-only")
+
+    rebuild_source: Path | None = None
+    if "--rebuild" in args:
+        index = args.index("--rebuild")
+        rebuild_source = Path(args[index + 1])
+        del args[index : index + 2]
+
+    json_source: Path | None = None
+    if "--from-json" in args:
+        index = args.index("--from-json")
+        json_source = Path(args[index + 1])
+        del args[index : index + 2]
+
+    if json_source is not None:
+        # Render a hand-authored scenario file (same shape as the RESULT payload).
+        result = json.loads(json_source.read_text(encoding="utf-8"))
+    elif rebuild_source is not None:
+        # Re-render an existing export with the CURRENT JS/CSS, keeping its data.
+        old_html = rebuild_source.read_text(encoding="utf-8")
+        match = re.search(r"const RESULT = (\{.*?\});\n", old_html, re.S)
+        if not match:
+            raise SystemExit(f"Could not find RESULT data in {rebuild_source}")
+        result = json.loads(match.group(1).replace("<\\/", "</"))
+    else:
+        round_simulation = None if graph_only else newest_payload("round_simulations")
+        interaction_graph = newest_payload("interaction_graphs", graph_offset)
+        scenario_branches = None if graph_only else newest_payload("scenario_branches")
+        comparison = newest_payload("comparisons")
+        if not interaction_graph:
+            raise SystemExit("No interaction graph found in cache; run a multi-company simulation first.")
+        result = {
+            "interaction_graph": interaction_graph,
+            "round_simulation": round_simulation,
+            "scenario_branches": scenario_branches,
+            "comparison": {"event_summary": (comparison or {}).get("event_summary", "")},
+        }
+
+    html = render_html(result)
+    if args:
+        target = Path(args[0])
+    elif rebuild_source is not None:
+        target = rebuild_source
+    elif json_source is not None:
+        OUTPUTS.mkdir(parents=True, exist_ok=True)
+        target = OUTPUTS / f"{json_source.stem}.html"
     else:
         OUTPUTS.mkdir(parents=True, exist_ok=True)
         target = OUTPUTS / f"value_chain_{datetime.now().strftime('%Y%m%d_%H%M')}.html"
     target.write_text(html, encoding="utf-8")
-    actors = [o.get("actor") for o in (round_simulation or {}).get("actor_outlooks", [])]
+    round_simulation = result.get("round_simulation") or {}
+    interaction_graph = result.get("interaction_graph") or {}
+    actors = [o.get("actor") for o in round_simulation.get("actor_outlooks", [])]
     print(f"exported: {target}")
-    print(f"nodes={len(interaction_graph.get('nodes', []))} rounds={len((round_simulation or {}).get('rounds', []))} outlooks={len(actors)}")
+    print(f"nodes={len(interaction_graph.get('nodes', []))} rounds={len(round_simulation.get('rounds', []))} outlooks={len(actors)}")
     if actors:
         print("actors:", ", ".join(str(a) for a in actors))
 

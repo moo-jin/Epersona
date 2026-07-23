@@ -1,0 +1,81 @@
+{
+  "comparison": {"event_summary": "2027년까지 블록버스터 다수의 특허가 만료되며 바이오시밀러 공세가 시작된다. 오리지널 제약사는 매출 절벽, CDMO와 시밀러 업체는 기회를 맞는다."},
+  "interaction_graph": {
+    "event_summary": "특허절벽이 제약 가치사슬의 이익 배분을 오리지널에서 시밀러·CDMO·PBM으로 이동시킨다.",
+    "nodes": [
+      {"id": "pfizer", "label": "Pfizer", "node_type": "company", "value_chain_stage": "core", "stage_detail": "Pharma & Biotech Owners", "importance": "high", "summary": "주력 품목 특허 만료 직격. 파이프라인과 M&A로 방어.", "sector": "pharma_biotech_life_sciences", "hq_country": "United States"},
+      {"id": "novartis", "label": "Novartis", "node_type": "company", "value_chain_stage": "core", "stage_detail": "Pharma & Biotech Owners", "importance": "high", "summary": "오리지널과 시밀러(산도스 분사 이후에도 관계) 양쪽에 노출.", "sector": "pharma_biotech_life_sciences", "hq_country": "Switzerland"},
+      {"id": "samsungbio", "label": "Samsung Biologics", "node_type": "company", "value_chain_stage": "resource", "stage_detail": "API & CDMO Manufacturing", "importance": "high", "summary": "시밀러 물량 폭증의 최대 수혜 CDMO. 캐파가 곧 협상력.", "sector": "pharma_biotech_life_sciences", "hq_country": "South Korea"},
+      {"id": "celltrion", "label": "Celltrion", "node_type": "company", "value_chain_stage": "core", "stage_detail": "Pharma & Biotech Owners", "importance": "medium", "summary": "시밀러 선두. 만료 즉시 출시가 생명.", "sector": "pharma_biotech_life_sciences", "hq_country": "South Korea"},
+      {"id": "pbm", "label": "유통·PBM 클러스터", "node_type": "company", "value_chain_stage": "downstream", "stage_detail": "Distribution & PBMs", "importance": "medium", "summary": "시밀러 등재로 리베이트 구조 재편의 키를 쥠.", "sector": "pharma_biotech_life_sciences", "members": ["CVS Caremark", "Express Scripts"]},
+      {"id": "fda", "label": "FDA", "node_type": "regulator", "value_chain_stage": "external", "importance": "medium", "summary": "상호교환성 지정 속도가 시밀러 침투율을 좌우."},
+      {"id": "cdmo_capacity", "label": "바이오 CDMO 캐파", "node_type": "resource", "value_chain_stage": "resource", "importance": "high", "summary": "시밀러 생산의 병목."},
+      {"id": "payers", "label": "보험자·환자", "node_type": "market_segment", "value_chain_stage": "market", "importance": "medium", "summary": "약가 인하 압력의 원천이자 수혜자."}
+    ],
+    "edges": [
+      {"source": "celltrion", "target": "pfizer", "relationship": "competes_with", "strength": "high", "value_flow": "demand", "rationale": "만료 품목 시장 잠식"},
+      {"source": "samsungbio", "target": "celltrion", "relationship": "supplies_to", "strength": "high", "value_flow": "capacity", "rationale": "시밀러 위탁 생산"},
+      {"source": "cdmo_capacity", "target": "celltrion", "relationship": "constrains", "strength": "high", "value_flow": "constraint", "rationale": "출시 물량 제약"},
+      {"source": "fda", "target": "celltrion", "relationship": "regulates", "strength": "medium", "value_flow": "policy", "rationale": "상호교환성 지정"},
+      {"source": "pbm", "target": "pfizer", "relationship": "pressures", "strength": "high", "value_flow": "demand", "rationale": "등재 협상에서 가격 압박"},
+      {"source": "payers", "target": "pbm", "relationship": "pressures", "strength": "medium", "value_flow": "demand", "rationale": "약가 인하 요구"},
+      {"source": "pfizer", "target": "samsungbio", "relationship": "depends_on", "strength": "medium", "value_flow": "capacity", "rationale": "신약 생산도 CDMO 의존 확대"}
+    ],
+    "bottleneck_nodes": ["바이오 CDMO 캐파"],
+    "leverage_shifts": ["가격 결정권이 오리지널에서 PBM·시밀러로 이동", "CDMO 캐파가 새 병목 자산화"],
+    "unknowns": ["상호교환성 지정 속도", "오리지널의 소송 지연 전략 효과"],
+    "confidence": 0.78
+  },
+  "round_simulation": {
+    "event_summary": "특허 만료 개시 후 3라운드: 오리지널의 방어, 시밀러의 속도전, CDMO의 캐파 장사.",
+    "headline": "시밀러와 CDMO가 이익을 가져가고, 오리지널은 절벽을 M&A와 소송으로 미루는 데 그친다.",
+    "rounds": [
+      {"round_number": 0, "title": "초기 충격: 만료 시계 가동", "actions": [], "market_effects": [
+        {"description": "만료 예정 품목 매출의 30~60% 잠식 전망이 컨센서스화된다.", "affected_parties": ["Pfizer", "Novartis"], "confidence": 0.85}
+      ], "updated_bottlenecks": ["바이오 CDMO 캐파"]},
+      {"round_number": 1, "title": "방어와 속도전", "actions": [
+        {"actor": "Pfizer", "action": "만료 품목의 고용량·서방형 개량 특허 소송을 개시하고, 중형 바이오텍 인수를 발표.", "rationale": "절벽을 2년만 미뤄도 파이프라인이 메울 시간을 번다.", "public_signal": "\"혁신 파이프라인에 150억 달러를 재배치한다\"", "affects": ["Celltrion"], "internal_moves": ["만료 품목 마케팅비 50% 삭감, 신약으로 재배치"], "public_messages": [{"to": "유통·PBM 클러스터", "message": "오리지널 유지 시 리베이트를 상향하는 3년 계약을 제안한다."}]},
+        {"actor": "Celltrion", "action": "만료 당일 출시(Day-1 launch)를 위해 재고를 선생산하고 미국 판매망을 직접 구축.", "rationale": "시밀러는 1등 침투가 전부다. 소송 리스크는 안고 간다.", "public_signal": "\"주요 시밀러 3종의 Day-1 출시를 확정했다\"", "affects": ["Pfizer", "바이오 CDMO 캐파"], "internal_moves": ["선생산 재고 6개월분 적재", "미국 직판 조직 채용"], "public_messages": [{"to": "Samsung Biologics", "message": "2027년 상반기 캐파 추가 예약을 원한다. 장기 계약 조건을 논의하자."}]},
+        {"actor": "Samsung Biologics", "action": "신규 공장 캐파를 경쟁 입찰형 장기 계약으로 배정하고 단가를 인상.", "rationale": "시밀러 수요 폭증 국면에서 캐파가 곧 가격 결정권.", "public_signal": "\"5공장 캐파의 70%가 장기 계약으로 선판매됐다\"", "affects": ["Celltrion", "Pfizer"], "internal_moves": ["6공장 착공 결정 앞당김"], "public_messages": [{"to": "Celltrion", "message": "상반기 슬롯은 3년 약정+선지급 조건으로 배정 가능하다."}]}
+      ], "market_effects": [
+        {"description": "CDMO 장기 계약 단가가 두 자릿수 상승한다.", "affected_parties": ["Samsung Biologics"], "confidence": 0.8},
+        {"description": "PBM들이 오리지널 리베이트와 시밀러 저가를 저울질하며 등재 협상을 지연시킨다.", "affected_parties": ["유통·PBM 클러스터"], "confidence": 0.75}
+      ], "updated_bottlenecks": ["바이오 CDMO 캐파(타이트)", "PBM 등재 결정"]},
+      {"round_number": 2, "title": "PBM의 캐스팅보트", "actions": [
+        {"actor": "유통·PBM 클러스터", "action": "듀얼 등재(오리지널+시밀러)를 채택하되 시밀러에 우선 티어를 부여.", "rationale": "리베이트는 챙기고 약가 인하 실적도 만든다. 양쪽에서 받는 구조가 최선.", "public_signal": "\"환자 부담을 낮추는 시밀러 우선 정책을 도입한다\"", "affects": ["Pfizer", "Celltrion"], "internal_moves": ["시밀러 전환 인센티브 설계"], "public_messages": [{"to": "Pfizer", "message": "리베이트 상향안은 수용하되, 시밀러 우선 티어는 유지된다."}]},
+        {"actor": "Novartis", "action": "만료 임박 품목을 신흥시장 전용으로 돌리고 선진시장은 차세대 적응증에 집중.", "rationale": "절벽을 정면돌파하기보다 시장을 나눠 마진을 지킨다.", "public_signal": "\"포트폴리오를 고성장 적응증 중심으로 재편한다\"", "affects": ["payers"], "internal_moves": ["신흥시장 가격 차등화"], "public_messages": []},
+        {"actor": "Celltrion", "action": "삼성바이오 조건 수용 + FDA 상호교환성 신청을 앞당겨 약국 대체조제 시장을 연다.", "rationale": "상호교환성만 받으면 PBM 우선 티어의 효과가 배가된다.", "public_signal": "\"상호교환성 지정 신청 완료\"", "affects": ["FDA", "Pfizer"], "internal_moves": ["3년 약정 선지급 집행"], "public_messages": [{"to": "FDA", "message": "실사용 데이터 패키지를 제출했다. 신속 심사를 요청한다."}]}
+      ], "market_effects": [
+        {"description": "시밀러 침투율 전망이 상향되고 오리지널 매출 가이던스가 줄하향된다.", "affected_parties": ["Pfizer", "Novartis"], "confidence": 0.8}
+      ], "updated_bottlenecks": ["FDA 상호교환성 심사 속도"]},
+      {"round_number": 3, "title": "구조 재편 고착", "actions": [
+        {"actor": "Pfizer", "action": "인수한 파이프라인 3상 결과를 앞세워 '2028 성장 복귀' 로드맵을 공표.", "rationale": "절벽 서사를 성장 서사로 바꾸는 것이 밸류에이션 방어의 핵심.", "public_signal": "\"2028년 신제품 매출 200억 달러 목표\"", "affects": ["payers"], "internal_moves": ["배당 유지·자사주 축소로 현금 방어"], "public_messages": []},
+        {"actor": "Samsung Biologics", "action": "오리지널 신약 위탁까지 포트폴리오를 넓혀 시밀러 편중을 헤지.", "rationale": "절벽 이후에도 남는 것은 캐파 수요다. 고객 다변화로 사이클을 평탄화한다.", "public_signal": "\"빅파마 신약 위탁 계약 2건 추가\"", "affects": ["Pfizer"], "internal_moves": ["6공장 설계에 다품종 라인 반영"], "public_messages": [{"to": "Pfizer", "message": "신약 상업 생산 슬롯을 우선 제안한다. 시밀러와 방화벽은 계약으로 보장한다."}]}
+      ], "market_effects": [
+        {"description": "CDMO가 사이클 방어형 성장주로 리레이팅된다.", "affected_parties": ["Samsung Biologics"], "confidence": 0.75}
+      ], "updated_bottlenecks": ["오리지널 파이프라인 실행 리스크"]}
+    ],
+    "actor_outlooks": [
+      {"actor": "Samsung Biologics", "direction": "strong_up", "conviction": "high", "horizon": "6-12개월", "rationale": "캐파 선판매+단가 인상+고객 다변화로 사이클 양쪽에서 이긴다.", "is_selected_company": false},
+      {"actor": "Celltrion", "direction": "up", "conviction": "high", "horizon": "6-12개월", "rationale": "Day-1 출시와 PBM 우선 티어, 상호교환성 신청까지 침투 조건을 다 갖췄다.", "is_selected_company": true},
+      {"actor": "유통·PBM 클러스터", "direction": "up", "conviction": "medium", "horizon": "6-12개월", "rationale": "듀얼 등재로 양쪽에서 수취하는 구조를 만들었다.", "is_selected_company": false},
+      {"actor": "Novartis", "direction": "neutral", "conviction": "medium", "horizon": "6-12개월", "rationale": "시장 분할 전략으로 마진은 지키지만 성장 서사는 약하다.", "is_selected_company": true},
+      {"actor": "Pfizer", "direction": "down", "conviction": "medium", "horizon": "6-12개월", "rationale": "소송·리베이트 방어에도 PBM이 시밀러 우선 티어를 유지 — 절벽을 미뤘을 뿐 피하지 못했다.", "is_selected_company": true}
+    ],
+    "final_market_state": "이익 배분이 구조적으로 이동했다. CDMO는 캐파 장사로, 시밀러는 속도로, PBM은 중개력으로 이기고, 오리지널은 파이프라인 실행 증명 전까지 밸류에이션 디스카운트를 안고 간다.",
+    "winners": ["Samsung Biologics", "Celltrion", "보험자·환자"],
+    "losers_or_pressured_parties": ["Pfizer", "파이프라인 얇은 중형 오리지널"],
+    "watch_items": ["FDA 상호교환성 지정", "오리지널 3상 결과", "CDMO 증설 속도"],
+    "unknowns": ["소송 지연의 실제 연장 효과"],
+    "confidence": 0.76
+  },
+  "scenario_branches": {
+    "base_case": {"name": "질서 있는 침식", "headline": "시밀러가 2년에 걸쳐 절반을 잠식, CDMO·시밀러 승리.", "probability": "high", "core_assumption": "소송은 부분 지연만 성공.", "trigger_conditions": ["Day-1 출시 실현"], "company_impacts": ["오리지널 가이던스 하향", "CDMO 리레이팅"], "market_implications": ["약가 전반 하락"], "early_indicators": ["시밀러 처방 점유율"]},
+    "upside_case": {"name": "파이프라인 서프라이즈", "headline": "오리지널 신약 3상 대성공으로 절벽 서사가 성장 서사로 반전.", "probability": "low", "core_assumption": "주요 3상 성공.", "trigger_conditions": ["3상 톱라인 발표"], "company_impacts": ["Pfizer 리레이팅"], "market_implications": ["M&A 경쟁 심화"], "early_indicators": ["중간 데이터 유출"]},
+    "downside_case": {"name": "가격 전쟁", "headline": "시밀러 3파전이 가격을 급락시켜 시밀러 업체 마진도 붕괴.", "probability": "medium", "core_assumption": "후발 시밀러 동시 진입.", "trigger_conditions": ["3개사 이상 동시 승인"], "company_impacts": ["Celltrion 마진 압박", "CDMO만 생존"], "market_implications": ["시밀러 산업 통폐합"], "early_indicators": ["입찰 단가 하락 속도"]},
+    "policy_or_supply_shock_case": {"name": "약가 규제 쇼크", "headline": "정부 약가 협상 확대가 오리지널·시밀러 모두의 가격을 끌어내린다.", "probability": "medium", "core_assumption": "약가 협상 품목 대폭 확대.", "trigger_conditions": ["협상 대상 품목 발표"], "company_impacts": ["전 밸류체인 마진 압축"], "market_implications": ["제약 섹터 디레이팅"], "early_indicators": ["입법 일정"]},
+    "key_signposts": ["상호교환성 지정", "시밀러 처방 점유율", "CDMO 계약 단가"],
+    "unknowns": ["규제 확대 범위"],
+    "confidence": 0.74
+  }
+}

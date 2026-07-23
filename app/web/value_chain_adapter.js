@@ -12,13 +12,13 @@
   };
 
   const NODE_LABELS = {
-    company: "Company",
-    supplier: "Supplier",
-    customer: "Customer",
-    regulator: "Regulator",
-    market_segment: "Market",
-    resource: "Resource",
-    other: "Other",
+    company: "기업",
+    supplier: "공급사",
+    customer: "고객",
+    regulator: "규제기관",
+    market_segment: "수요 시장",
+    resource: "핵심 자원·캐파(병목)",
+    other: "기타",
   };
 
   const EDGE_COLORS = {
@@ -35,16 +35,16 @@
   };
 
   const EDGE_LABELS = {
-    depends_on: "Depends on",
-    supplies_to: "Supplies",
-    competes_with: "Competes",
-    pressures: "Pressures",
-    partners_with: "Partners",
-    substitutes_for: "Substitutes",
-    regulates: "Regulates",
-    constrains: "Constrains",
-    enables: "Enables",
-    other: "Other",
+    depends_on: "의존",
+    supplies_to: "공급",
+    competes_with: "경쟁",
+    pressures: "압박",
+    partners_with: "제휴",
+    substitutes_for: "대체",
+    regulates: "규제",
+    constrains: "병목·제약",
+    enables: "조력",
+    other: "기타",
   };
 
   const OUTLOOK_META = {
@@ -92,6 +92,63 @@
     "brazil": {lat: -10, lon: -55}, "mexico": {lat: 23, lon: -102}, "hong kong": {lat: 22.3, lon: 114.2},
   };
 
+  // City-level HQ coordinates for well-known companies: nodes map to real HQ
+  // locations instead of piling up on the country centroid.
+  const COMPANY_HQ = {
+    nvidia: {lat: 37.35, lon: -121.96}, advancedmicrodevices: {lat: 37.38, lon: -121.96},
+    amd: {lat: 37.38, lon: -121.96}, intel: {lat: 37.39, lon: -121.96},
+    apple: {lat: 37.33, lon: -122.03}, alphabet: {lat: 37.42, lon: -122.08},
+    google: {lat: 37.42, lon: -122.08}, meta: {lat: 37.48, lon: -122.15},
+    broadcom: {lat: 37.44, lon: -122.14}, openai: {lat: 37.77, lon: -122.42},
+    microsoft: {lat: 47.64, lon: -122.13}, amazon: {lat: 47.62, lon: -122.34},
+    amazoncom: {lat: 47.62, lon: -122.34}, aws: {lat: 47.62, lon: -122.34},
+    micron: {lat: 43.61, lon: -116.2}, microntechnology: {lat: 43.61, lon: -116.2},
+    qualcomm: {lat: 32.9, lon: -117.19}, tesla: {lat: 30.22, lon: -97.62},
+    oracle: {lat: 30.27, lon: -97.74}, ibm: {lat: 41.11, lon: -73.72},
+    skhynix: {lat: 37.28, lon: 127.44}, samsung: {lat: 37.26, lon: 127.03},
+    samsungelectronics: {lat: 37.26, lon: 127.03}, lgenergysolution: {lat: 37.53, lon: 126.92},
+    hyundai: {lat: 37.54, lon: 127.04},
+    tsmc: {lat: 24.81, lon: 120.97}, taiwansemiconductor: {lat: 24.81, lon: 120.97},
+    taiwansemiconductormanufacturing: {lat: 24.81, lon: 120.97},
+    mediatek: {lat: 24.78, lon: 121.0}, foxconn: {lat: 25.07, lon: 121.52}, honhai: {lat: 25.07, lon: 121.52},
+    tokyoelectron: {lat: 35.68, lon: 139.76}, sony: {lat: 35.63, lon: 139.74},
+    toyota: {lat: 35.08, lon: 137.15}, shinetsu: {lat: 35.68, lon: 139.76}, softbank: {lat: 35.66, lon: 139.75},
+    asml: {lat: 51.42, lon: 5.4}, nxp: {lat: 51.44, lon: 5.47},
+    arm: {lat: 52.2, lon: 0.12}, astrazeneca: {lat: 52.2, lon: 0.13}, shell: {lat: 51.51, lon: -0.13},
+    sap: {lat: 49.29, lon: 8.64}, siemens: {lat: 48.14, lon: 11.58}, infineon: {lat: 48.26, lon: 11.66},
+    tencent: {lat: 22.54, lon: 114.06}, alibaba: {lat: 30.19, lon: 120.19},
+    byd: {lat: 22.56, lon: 114.06}, smic: {lat: 31.18, lon: 121.6},
+    nestle: {lat: 46.46, lon: 6.84}, roche: {lat: 47.56, lon: 7.61}, novartis: {lat: 47.56, lon: 7.59},
+    novonordisk: {lat: 55.73, lon: 12.4}, ericsson: {lat: 59.4, lon: 17.95},
+    nextera: {lat: 26.71, lon: -80.05}, nexteraenergy: {lat: 26.71, lon: -80.05},
+    dukeenergy: {lat: 35.23, lon: -80.84},
+  };
+
+  function lookupCompanyCountry(label) {
+    const token = normalize(label);
+    if (!token) return "";
+    if (COMPANY_COUNTRY[token]) return COMPANY_COUNTRY[token];
+    const keys = Object.keys(COMPANY_COUNTRY).sort((a, b) => b.length - a.length);
+    for (const key of keys) {
+      if (key.length >= 5 && token.includes(key)) return COMPANY_COUNTRY[key];
+    }
+    return "";
+  }
+
+  function lookupCompanyGeo(label) {
+    const token = normalize(label);
+    if (!token) return null;
+    if (COMPANY_HQ[token]) return COMPANY_HQ[token];
+    // Substring match handles labels like "SK hynix / HBM & Memory".
+    // Longest keys first; short keys (< 5 chars) require exact match to avoid
+    // false hits like "arm" inside "pharma".
+    const keys = Object.keys(COMPANY_HQ).sort((a, b) => b.length - a.length);
+    for (const key of keys) {
+      if (key.length >= 5 && token.includes(key)) return COMPANY_HQ[key];
+    }
+    return null;
+  }
+
   // Fallback HQ lookup for well-known companies when the model left hq_country empty.
   const COMPANY_COUNTRY = {
     nvidia: "united states", amd: "united states", advancedmicrodevices: "united states",
@@ -122,34 +179,77 @@
   }
 
   function assignGeoPositions(nodes) {
-    const byCountry = new Map();
+    const placed = [];
     nodes.forEach((node) => {
       node.geoX = null;
       node.geoY = null;
-      if (!node.hqCountry || !geoPosition(node.hqCountry)) return;
-      if (!byCountry.has(node.hqCountry)) byCountry.set(node.hqCountry, []);
-      byCountry.get(node.hqCountry).push(node);
+      node.geoLat = null;
+      node.geoLon = null;
+      // Prefer the company's actual HQ city; fall back to the country centroid.
+      const city = lookupCompanyGeo(node.name);
+      let lat = null;
+      let lon = null;
+      if (city) {
+        lat = city.lat;
+        lon = city.lon;
+      } else {
+        const base = COUNTRY_COORDS[String(node.hqCountry || "").trim().toLowerCase()];
+        if (base) {
+          lat = base.lat;
+          lon = base.lon;
+        }
+      }
+      if (lat === null) return;
+      node.geoLat = lat;
+      node.geoLon = lon;
+      placed.push(node);
     });
-    byCountry.forEach((group, country) => {
-      const base = geoPosition(country);
-      const meta = COUNTRY_COORDS[String(country || "").trim().toLowerCase()];
-      group.forEach((node, index) => {
-        const angle = (index / group.length) * Math.PI * 2 - Math.PI / 2;
-        const radius = group.length > 1 ? 58 + 16 * (index % 2) : 0;
-        node.geoX = base.x + Math.cos(angle) * radius;
-        node.geoY = base.y + Math.sin(angle) * radius;
-        // Spherical coordinates for the 3D globe mode (small per-node jitter).
-        node.geoLat = meta.lat + (group.length > 1 ? Math.sin(angle) * 4 : 0);
-        node.geoLon = meta.lon + (group.length > 1 ? Math.cos(angle) * 5 : 0);
-      });
+
+    // Adaptive dense-region handling: nodes packed into one metro area (e.g.
+    // Silicon Valley) get a slightly exaggerated ring spread around the true
+    // location plus a smaller circle scale, so every company stays readable.
+    const clusters = [];
+    placed.forEach((node) => {
+      const home = clusters.find((cluster) =>
+        cluster.some(
+          (member) =>
+            Math.abs(member.geoLat - node.geoLat) < 3.0 && Math.abs(member.geoLon - node.geoLon) < 4.0
+        )
+      );
+      if (home) home.push(node);
+      else clusters.push([node]);
     });
+    clusters.forEach((cluster) => {
+      if (cluster.length === 1) {
+        cluster[0].geoScale = 1;
+        return;
+      }
+      const count = cluster.length;
+      const centerLat = cluster.reduce((sum, n) => sum + n.geoLat, 0) / count;
+      const centerLon = cluster.reduce((sum, n) => sum + n.geoLon, 0) / count;
+      const ring = Math.min(1.6 + count * 0.9, 7.5); // degrees, exaggerated on purpose
+      const scale = Math.max(0.55, 1 - 0.07 * (count - 1));
+      [...cluster]
+        .sort((a, b) => a.name.localeCompare(b.name))
+        .forEach((node, index) => {
+          // Start the ring pointing west so pairs spread east-west (reads better on a map).
+          const angle = (index / count) * Math.PI * 2 + Math.PI;
+          node.geoLat = Math.max(-84, Math.min(84, centerLat + Math.sin(angle) * ring * 0.6));
+          node.geoLon = centerLon + Math.cos(angle) * ring;
+          node.geoScale = scale;
+        });
+    });
+    placed.forEach((node) => {
+      node.geoX = (node.geoLon / 180) * 760;
+      node.geoY = -(node.geoLat / 90) * 350;
+    });
+
     // Park nodes without a known HQ (clusters, markets, resources) along the bottom.
     const unknown = nodes.filter((node) => node.geoX === null);
     unknown.forEach((node, index) => {
       node.geoX = -420 + (index % 7) * 140;
       node.geoY = 440 + Math.floor(index / 7) * 110;
-      node.geoLat = null;
-      node.geoLon = null;
+      node.geoScale = 1;
     });
   }
 
@@ -321,12 +421,12 @@
       return {
         id: String(node.id || `node_${index}`),
         name: String(node.label || node.name || node.id || `Node ${index + 1}`),
-        role: titleCase(type),
+        role: NODE_LABELS[type] || titleCase(type),
         type,
         stage,
         stageDetail: String(node.stage_detail || ""),
         members: Array.isArray(node.members) ? node.members : [],
-        hqCountry: String(node.hq_country || "") || (type === "company" ? COMPANY_COUNTRY[normalize(node.label || node.id)] || "" : ""),
+        hqCountry: String(node.hq_country || "") || (type === "company" ? lookupCompanyCountry(node.label || node.id) : ""),
         importance: node.importance || "medium",
         color: NODE_COLORS[type] || NODE_COLORS.other,
         radius: radiusFor(type, isBottleneck),
@@ -361,7 +461,7 @@
         strength: edge.strength || "medium",
         value_flow: edge.value_flow || edge.valueFlow || "other",
         rationale: edge.rationale || "",
-        label: edge.label || titleCase(edge.relationship || "other"),
+        label: edge.label || EDGE_LABELS[edge.relationship] || titleCase(edge.relationship || "other"),
       }))
       .filter((edge) => ids.has(edge.source) && ids.has(edge.target))
       .map((edge) => ({
