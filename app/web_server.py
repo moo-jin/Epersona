@@ -142,6 +142,7 @@ class RunState:
                             for company_result in result.company_results
                         ],
                         "cache_hit": result.cache_hit,
+                        "used_web_search": controller.uses_web_search,
                 }
                 if session_id:
                     prior_state = (
@@ -197,6 +198,7 @@ class RunState:
                     "markdown_report": result.markdown_report,
                     "evidence_quality": model_to_dict(result.evidence_quality),
                     "cache_hit": result.cache_hit,
+                    "used_web_search": controller.uses_web_search,
                 },
             )
             append_run_history(
@@ -241,6 +243,23 @@ class Handler(BaseHTTPRequestHandler):
 
         if self.path == "/api/cache":
             self._json({"entries": list_cache_entries()})
+            return
+
+        if self.path == "/api/demos":
+            from app.core.demo_scenarios import list_demo_scenarios
+
+            self._json({"demos": list_demo_scenarios()})
+            return
+
+        if self.path.startswith("/api/demos/"):
+            from app.core.demo_scenarios import load_demo_scenario
+
+            demo_id = unquote(self.path.rsplit("/", 1)[-1])
+            payload = load_demo_scenario(demo_id)
+            if payload is None:
+                self.send_error(HTTPStatus.NOT_FOUND, "demo not found")
+            else:
+                self._json(payload)
             return
 
         if self.path == "/api/history":

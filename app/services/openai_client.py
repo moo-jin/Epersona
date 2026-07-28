@@ -120,7 +120,10 @@ Rules:
    - at most 3 actions per strategy phase; action, rationale, expected_effect, risk each ONE sentence.
    - at most 4 pressure points, tradeoffs, second-order effects, and unknowns; one line each.
    - likely_public_message <= 2 sentences. Cut hedging filler.
-10. Output valid structured JSON only.
+10. executive_answer: after completing the analysis fields, write 3-5 plain-language sentences that
+    directly answer what the company will most likely do and what the reader should watch next.
+    No headings, no hedging boilerplate; use the requested output language.
+11. Output valid structured JSON only.
 """.strip()
 
 
@@ -138,7 +141,10 @@ Rules:
 5. Include unknowns and confidence.
 6. BREVITY: per-company fields ONE short sentence each (likely_first_move = one concrete move);
    at most 5 items per shared list, one line each.
-7. Output valid structured JSON only.
+7. executive_answer: after completing the analysis fields, write 3-5 plain-language sentences that
+   directly answer how the companies' responses will differ and who is best positioned, so a reader
+   gets the conclusion without reading the tables. Use the requested output language.
+8. Output valid structured JSON only.
 """.strip()
 
 

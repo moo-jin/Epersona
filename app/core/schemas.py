@@ -254,6 +254,8 @@ class SimulationResponse(BaseModel):
     # Consensus-only fields: how strongly the cluster agrees and who deviates.
     agreement_level: Literal["low", "medium", "high"] | None = None
     dissenting_views: list[str] = Field(default_factory=list)
+    # Direct plain-language answer for the reader; defaulted so pre-existing caches stay valid.
+    executive_answer: str = ""
 
     @field_validator(
         "pressure_points",
@@ -311,6 +313,7 @@ class MultiCompanyComparison(BaseModel):
     key_bottlenecks: list[str] = Field(default_factory=list)
     unknowns: list[str] = Field(default_factory=list)
     overall_confidence: float = Field(..., ge=0.0, le=1.0)
+    executive_answer: str = ""
 
     @field_validator(
         "companies",
