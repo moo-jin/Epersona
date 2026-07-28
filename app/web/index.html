@@ -853,9 +853,25 @@
       };
     }
 
+    let runtimeConfig = null;
+
     function estimatedUncachedCalls() {
-      if (selectedCompanies.length <= 1) return 5;
-      return selectedCompanies.length * 3 + 5;
+      const n = selectedCompanies.length;
+      if (n <= 1) return 5;
+      const cfg = runtimeConfig || {};
+      const competitors = cfg.competitor_link_max ?? 4;
+      const clusters = cfg.ecosystem_cluster_max ?? 3;
+      const rounds = cfg.round_sim_rounds ?? 5;
+      const maxActors = cfg.round_sim_max_actors ?? 10;
+      const multiAgent = cfg.round_sim_multi_agent ?? true;
+      const actors = Math.min(n + competitors + clusters, maxActors);
+      const casting = 3;                 // classification + competitor discovery + ecosystem mapping
+      const shared = 2;                  // macro + behavior
+      const perCompany = 3 * n;          // profile + event research + simulation
+      const consensus = competitors + clusters;
+      const synthesis = 3;               // comparison + graph + scenarios
+      const roundCalls = multiAgent ? rounds * actors + rounds + 1 : 1;
+      return casting + shared + perCompany + consensus + synthesis + roundCalls;
     }
 
     function updateRunEstimate() {
@@ -867,7 +883,10 @@
       const count = selectedCompanies.length;
       const calls = estimatedUncachedCalls();
       const mode = count > 1 ? "Comparison mode" : "Single-company mode";
-      $("runEstimate").textContent = `${mode}. Selected ${count} ${count === 1 ? "company" : "companies"}. Estimated uncached AI calls: ${calls}. Cache hits can reduce this.`;
+      const detail = count > 1
+        ? " (rounds dominate: auto-linked competitors/clusters join as actors; lower COMPETITOR_LINK_MAX / ECOSYSTEM_CLUSTER_MAX to reduce)"
+        : "";
+      $("runEstimate").textContent = `${mode}. Selected ${count} ${count === 1 ? "company" : "companies"}. Estimated uncached AI calls: ~${calls}${detail}. Cache hits reduce this.`;
     }
 
     function initValueChainView() {
@@ -1359,6 +1378,8 @@
         // The server's .env models are the source of truth; add and select them.
         ensureModelOption("fastModel", data.default_model, true);
         ensureModelOption("hqModel", data.high_quality_model, true);
+        runtimeConfig = data;
+        updateRunEstimate();
       } catch (error) {
         $("runtimeStatus").textContent = `Runtime check failed: ${error}`;
       }

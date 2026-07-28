@@ -34,4 +34,18 @@ def collect_runtime_diagnostics() -> dict[str, Any]:
         "default_model": os.getenv("DEFAULT_MODEL", "gpt-5.4-mini"),
         "high_quality_model": os.getenv("HIGH_QUALITY_MODEL", "gpt-5.5"),
         "working_directory": os.getcwd(),
+        # Pipeline sizing knobs so the UI can estimate uncached call counts honestly.
+        "competitor_link_max": _int_env("COMPETITOR_LINK_MAX", 4),
+        "ecosystem_cluster_max": _int_env("ECOSYSTEM_CLUSTER_MAX", 3),
+        "round_sim_rounds": _int_env("ROUND_SIM_ROUNDS", 5),
+        "round_sim_max_actors": _int_env("ROUND_SIM_MAX_ACTORS", 10),
+        "round_sim_multi_agent": os.getenv("ROUND_SIM_MULTI_AGENT", "1").strip().lower()
+        not in {"0", "false", "no"},
     }
+
+
+def _int_env(name: str, default: int) -> int:
+    try:
+        return int(os.getenv(name, str(default)))
+    except ValueError:
+        return default
