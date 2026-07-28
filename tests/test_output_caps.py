@@ -87,3 +87,39 @@ def test_brevity_rules_present_in_prompts() -> None:
         CONSENSUS_SIMULATION_SYSTEM_INSTRUCTION,
     ):
         assert "BREVITY" in instruction
+
+
+def test_compact_shared_context_drops_indicators_and_evidence() -> None:
+    from app.core.schemas import BehaviorFramework, Indicator, MacroContext
+    from app.services.openai_client import OpenAIClient
+
+    macro = MacroContext(
+        scope="global",
+        summary="short summary",
+        key_indicators=[Indicator(name="rate", value="5%", interpretation="high")],
+        market_trends=["t1"],
+        risks=["r1"],
+        unknowns=["u1"],
+    )
+    behavior = BehaviorFramework(
+        scenario_type="supply constraint",
+        principles=["p1"],
+        typical_actions=["a1"],
+        tradeoffs=["t1"],
+        failure_modes=["f1"],
+    )
+    compact = OpenAIClient._compact_shared_context(macro, behavior)
+    assert compact["macro_context"] == {"summary": "short summary", "risks": ["r1"]}
+    assert compact["behavior_framework"] == {"scenario_type": "supply constraint", "principles": ["p1"]}
+    assert "key_indicators" not in str(compact)
+
+
+def test_compact_graph_payload_keeps_only_ids_and_labels() -> None:
+    from app.services.openai_client import OpenAIClient
+    from tests.test_formatter import sample_interaction_graph
+
+    graph = sample_interaction_graph()
+    compact = OpenAIClient._compact_graph_payload(graph)
+    assert set(compact.keys()) == {"event_summary", "nodes", "bottleneck_nodes", "leverage_shifts"}
+    assert all(set(node.keys()) == {"id", "label"} for node in compact["nodes"])
+    assert "rationale" not in str(compact)

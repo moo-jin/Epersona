@@ -207,13 +207,10 @@ class ComparisonSynthesizer:
             emit(f"[rounds] Actor cap {self.max_round_actors} reached; excluded from rounds: {', '.join(dropped)}\n")
             actors = actors[: self.max_round_actors]
 
+        # Round prompts only reference nodes by label/id for `affects` targeting, and this
+        # list is re-sent to every actor in every round — keep it minimal.
         graph_nodes = [
-            {
-                "id": node.id,
-                "label": self._clip(node.label, 60),
-                "type": node.node_type,
-                "stage": node.value_chain_stage,
-            }
+            {"id": node.id, "label": self._clip(node.label, 60)}
             for node in interaction_graph.nodes
         ]
         actors = [(name, self._compress_briefing(briefing)) for name, briefing in actors]

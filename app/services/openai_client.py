@@ -994,7 +994,7 @@ class OpenAIClient:
             "event": event,
             "output_language": self._language_instruction(language),
             "comparison": comparison.model_dump(mode="json"),
-            "interaction_graph": interaction_graph.model_dump(mode="json"),
+            "interaction_graph": self._compact_graph_payload(interaction_graph),
         }
         self._check_cancel(cancel_event, monitor_callback, "before round-0 shock assessment")
         return self._structured_response(
@@ -1383,10 +1383,9 @@ class OpenAIClient:
             "member_roles": member_roles or {},
             "event": event,
             "output_language": self._language_instruction(language),
-            "context_bundle": {
-                "macro_context": macro_context.model_dump(mode="json"),
-                "behavior_framework": behavior_framework.model_dump(mode="json"),
-            },
+            # Shared context is repeated for every consensus actor, so only the parts the
+            # consensus prompt actually reasons over are sent (not indicators/trends/evidence).
+            "context_bundle": self._compact_shared_context(macro_context, behavior_framework),
         }
         self._check_cancel(cancel_event, monitor_callback, "before consensus simulation API request")
         return self._structured_response(
@@ -1648,6 +1647,32 @@ class OpenAIClient:
             )
             self._check_cancel(cancel_event, monitor_callback, "before non-stream fallback")
             return self.client.responses.create(**request_payload)
+
+    @staticmethod
+    def _compact_shared_context(
+        macro_context: MacroContext, behavior_framework: BehaviorFramework
+    ) -> dict[str, Any]:
+        """Slim macro/behavior view for calls that repeat per actor."""
+        return {
+            "macro_context": {
+                "summary": macro_context.summary,
+                "risks": macro_context.risks,
+            },
+            "behavior_framework": {
+                "scenario_type": behavior_framework.scenario_type,
+                "principles": behavior_framework.principles,
+            },
+        }
+
+    @staticmethod
+    def _compact_graph_payload(interaction_graph: InteractionGraph) -> dict[str, Any]:
+        """Graph view for round prompts, which only reference node labels/ids."""
+        return {
+            "event_summary": interaction_graph.event_summary,
+            "nodes": [{"id": node.id, "label": node.label} for node in interaction_graph.nodes],
+            "bottleneck_nodes": interaction_graph.bottleneck_nodes,
+            "leverage_shifts": interaction_graph.leverage_shifts,
+        }
 
     @staticmethod
     def _is_request_too_large(error_text: str) -> bool:
