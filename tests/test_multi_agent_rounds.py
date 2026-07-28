@@ -1,0 +1,103 @@
+import threading
+
+from app.core.comparator import ComparisonSynthesizer
+from app.core.schemas import (
+    ActorOutlook,
+    AgentRoundMove,
+    RoundEffect,
+    RoundFinalSynthesis,
+    RoundMarketAssessment,
+)
+from tests.test_formatter import sample_comparison, sample_interaction_graph
+
+
+class FakeRoundClient:
+    def __init__(self):
+        self.move_calls = 0
+        self.referee_calls = 0
+        self.web_search_tool = None
+
+    def generate_round_shock_assessment(self, **kwargs):
+        return RoundMarketAssessment(
+            title="Initial shock",
+            market_effects=[RoundEffect(description="shock", affected_parties=["NVIDIA"], confidence=0.5)],
+            updated_bottlenecks=["hbm"],
+        )
+
+    def generate_agent_round_move(self, actor, round_number, **kwargs):
+        self.move_calls += 1
+        return AgentRoundMove(
+            actor=actor,
+            action=f"round {round_number} action",
+            rationale="private",
+            public_signal="signal",
+            affects=["nvidia"],
+            internal_moves=["shift capex"],
+            public_messages=[],
+            confidence=0.5,
+        )
+
+    def generate_round_market_assessment(self, round_number, **kwargs):
+        self.referee_calls += 1
+        return RoundMarketAssessment(
+            title=f"Round {round_number} assessment",
+            market_effects=[RoundEffect(description="effect", affected_parties=["NVIDIA"], confidence=0.5)],
+            updated_bottlenecks=[],
+        )
+
+    def generate_round_final_synthesis(self, **kwargs):
+        return RoundFinalSynthesis(
+            headline="Done.",
+            final_market_state="stable",
+            actor_outlooks=[ActorOutlook(actor="NVIDIA", direction="up", conviction="medium", rationale="r")],
+            winners=["NVIDIA"],
+            losers_or_pressured_parties=["x"],
+            watch_items=["w"],
+            unknowns=["u"],
+            confidence=0.6,
+        )
+
+
+def _payload(company):
+    return {
+        "company": company,
+        "context_bundle": {"company_name": company, "company_profile": {"business_model": "b"}},
+        "simulation": {"company": company, "core_assumption": "a", "pressure_points": []},
+    }
+
+
+def test_multi_agent_rounds_honor_round_count_override(monkeypatch):
+    monkeypatch.setenv("ROUND_SIM_MULTI_AGENT", "1")
+    monkeypatch.setenv("ROUND_SIM_PARALLEL", "0")
+    synthesizer = ComparisonSynthesizer(openai_client=FakeRoundClient())
+    result = synthesizer.simulate_rounds(
+        event="HBM shortage",
+        company_payloads=[_payload("NVIDIA"), _payload("SK hynix")],
+        comparison=sample_comparison(),
+        interaction_graph=sample_interaction_graph(),
+        selected_companies=["NVIDIA", "SK hynix"],
+        round_count=2,
+        stream_api_output=False,
+    )
+    client = synthesizer.openai_client
+    # round 0 (shock) + 2 interaction rounds
+    assert len(result.rounds) == 3
+    assert client.move_calls == 2 * 2  # rounds x actors
+    assert client.referee_calls == 2
+
+
+def test_multi_agent_rounds_default_env_count(monkeypatch):
+    monkeypatch.setenv("ROUND_SIM_MULTI_AGENT", "1")
+    monkeypatch.setenv("ROUND_SIM_PARALLEL", "0")
+    monkeypatch.setenv("ROUND_SIM_ROUNDS", "1")
+    synthesizer = ComparisonSynthesizer(openai_client=FakeRoundClient())
+    result = synthesizer.simulate_rounds(
+        event="HBM shortage",
+        company_payloads=[_payload("NVIDIA")],
+        comparison=sample_comparison(),
+        interaction_graph=sample_interaction_graph(),
+        selected_companies=["NVIDIA"],
+        stream_api_output=False,
+    )
+    assert len(result.rounds) == 2  # shock + 1
+    assert synthesizer.openai_client.move_calls == 1

@@ -577,13 +577,17 @@ class AppController:
             if monitor_callback:
                 monitor_callback(f"[cache] classification hit={classification_resp is not None}\n")
         if classification_resp is not None:
-            classifications = classification_resp.classifications
+            # normalize_schema_keys mangles company-name dict keys on cache read
+            # ("SK hynix" -> "sk_hynix"), which silently degraded every company to the
+            # general/core fallback and broke the downstream cache chain. Remap to the
+            # requested names.
+            classifications = self._remap_classification_keys(companies, classification_resp.classifications)
         else:
             try:
                 classification_resp = self.openai_client.categorize_companies_into_clusters(
                     companies, event, mode=mode, monitor_callback=monitor_callback, cancel_event=cancel_event
                 )
-                classifications = classification_resp.classifications
+                classifications = self._remap_classification_keys(companies, classification_resp.classifications)
                 write_cache(classification_cache_path, classification_resp)
             except Exception as exc:
                 if monitor_callback:
@@ -1014,6 +1018,27 @@ class AppController:
             evidence_quality=combine_quality_reports([result.evidence_quality for result in company_results]),
             cache_hit=cache_hit,
         )
+
+    @staticmethod
+    def _remap_classification_keys(
+        companies: list[str], classifications: dict[str, "CompanyClassification"]
+    ) -> dict[str, "CompanyClassification"]:
+        """Match classification entries back to the requested company names.
+
+        Keys may arrive mangled from cache reads ("SK hynix" -> "sk_hynix"); compare on
+        an alphanumeric token so both original and mangled forms resolve.
+        """
+
+        def token(value: str) -> str:
+            return "".join(ch for ch in value.casefold() if ch.isalnum())
+
+        by_token = {token(key): value for key, value in classifications.items()}
+        remapped = {}
+        for company in companies:
+            match = classifications.get(company) or by_token.get(token(company))
+            if match is not None:
+                remapped[company] = match
+        return remapped
 
     @staticmethod
     def _compact_profile_payload(profile: CompanyProfile) -> dict[str, Any]:

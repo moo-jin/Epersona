@@ -74,3 +74,26 @@ def test_old_run_does_not_predict_cache(tmp_path, monkeypatch):
     )
     plan = cache_probe.estimate_cache_plan(["NVIDIA", "SK hynix"], event)
     assert plan["chained_predicted_from_history"] is False
+
+
+def test_classification_cache_read_remaps_mangled_company_keys(tmp_path):
+    from app.core.controller import AppController
+    from app.core.schemas import ClusterClassificationResponse, CompanyClassification
+    from app.utils import file_utils
+
+    response = ClusterClassificationResponse(
+        classifications={
+            "NVIDIA": CompanyClassification(sector="semiconductors_semi_equipment", stage="core"),
+            "SK hynix": CompanyClassification(sector="semiconductors_semi_equipment", stage="core"),
+        }
+    )
+    path = tmp_path / "cls.json"
+    file_utils.write_cache(path, response)
+    reread = file_utils.read_cache(path, ClusterClassificationResponse, 24)
+
+    # read_cache mangles the company-name keys...
+    assert "NVIDIA" not in reread.classifications
+    # ...and the remap restores them for the requested companies.
+    remapped = AppController._remap_classification_keys(["NVIDIA", "SK hynix"], reread.classifications)
+    assert set(remapped.keys()) == {"NVIDIA", "SK hynix"}
+    assert remapped["SK hynix"].sector == "semiconductors_semi_equipment"
