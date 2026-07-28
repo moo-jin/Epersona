@@ -79,6 +79,52 @@
       flex-wrap: wrap;
       align-items: center;
     }
+    .demo-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      background: var(--primary-soft);
+      border: 1px solid #b6d4ee;
+      border-radius: 8px;
+      padding: 10px 14px;
+      margin: 0 0 14px;
+      font-size: 13.5px;
+    }
+    .demo-strip .demo-label { color: #17405f; font-weight: 600; }
+    .demo-strip button { padding: 6px 12px; font-size: 13px; }
+    .progress-banner {
+      border: 1px solid #b6d4ee;
+      background: #f2f8fd;
+      border-radius: 8px;
+      padding: 12px 16px;
+      margin: 10px 0 4px;
+    }
+    .progress-phase { font-size: 15px; font-weight: 700; color: #17405f; }
+    .progress-stats { font: 12.5px var(--mono); color: var(--muted); margin-top: 4px; }
+    .summary-strip {
+      border: 1px solid var(--line);
+      border-left: 4px solid var(--primary);
+      background: var(--panel);
+      border-radius: 8px;
+      padding: 14px 18px;
+      margin: 10px 0 4px;
+    }
+    .summary-badges { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+    .summary-badge {
+      display: inline-block;
+      border-radius: 999px;
+      padding: 2px 10px;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .summary-badge.ok { background: #e6f4ea; color: #196127; }
+    .summary-badge.warn { background: #fdf3e0; color: #8a5a1f; }
+    .summary-badge.info { background: var(--primary-soft); color: #17405f; }
+    .summary-headline { font-size: 16px; font-weight: 700; margin-bottom: 6px; }
+    .summary-answer { font-size: 14px; line-height: 1.55; }
+    .summary-meta { margin-top: 10px; font-size: 12.5px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 14px; }
+    .summary-meta b { color: var(--text); }
     button {
       border: 0;
       border-radius: 6px;
@@ -460,6 +506,10 @@
 <body>
   <main>
     <h1>Corporate Persona Simulator v0.1</h1>
+    <div id="demoStrip" class="demo-strip" style="display:none">
+      <span class="demo-label">처음이신가요? 완성된 예시 결과를 바로 볼 수 있습니다 (API 호출 0회):</span>
+      <span id="demoButtons"></span>
+    </div>
 
     <fieldset>
       <legend>1. Input</legend>
@@ -546,6 +596,19 @@
     <fieldset>
       <legend>2. Output</legend>
       <div class="hint">Monitor shows live pipeline/API events. Report, Comparison, Context, JSON, and Evidence fill after completion.</div>
+
+      <div id="progressBanner" class="progress-banner" style="display:none">
+        <div id="progressPhase" class="progress-phase">준비 중...</div>
+        <div id="progressStats" class="progress-stats"></div>
+      </div>
+
+      <div id="summaryStrip" class="summary-strip" style="display:none">
+        <div id="summaryBadges" class="summary-badges"></div>
+        <div id="summaryHeadline" class="summary-headline"></div>
+        <div id="summaryAnswer" class="summary-answer"></div>
+        <div id="summaryMeta" class="summary-meta"></div>
+      </div>
+
       <div class="tabs">
         <button class="tab active" data-tab="monitor">Monitor</button>
         <button class="tab" data-tab="report">Report</button>
@@ -697,13 +760,22 @@
       }
       if (running) {
         elapsed = 0;
+        apiCallCount = 0;
+        $("summaryStrip").style.display = "none";
+        $("progressBanner").style.display = "";
+        $("progressPhase").textContent = "준비 중...";
+        updateProgressStats();
         elapsedTimer = setInterval(() => {
           elapsed += 1;
           $("status").textContent = `${lastStatus} elapsed ${elapsed}s`;
+          updateProgressStats();
         }, 1000);
-      } else if (elapsedTimer) {
-        clearInterval(elapsedTimer);
-        elapsedTimer = null;
+      } else {
+        if (elapsedTimer) {
+          clearInterval(elapsedTimer);
+          elapsedTimer = null;
+        }
+        $("progressBanner").style.display = "none";
       }
     }
 
@@ -915,6 +987,7 @@
         if (!res.ok) return;
         const data = await res.json();
         if (!data.total_calls) return;
+        lastLiveEstimate = data.live_calls;
         const mode = count > 1 ? "Comparison mode" : "Single-company mode";
         const note = data.chained_predicted_from_history
           ? " (recent identical run found; synthesis stages expected cached)"
@@ -985,11 +1058,17 @@
 
       if (eventName === "monitor") {
         append("monitor", data);
+        const started = String(data).match(/request started/g);
+        if (started) {
+          apiCallCount += started.length;
+          updateProgressStats();
+        }
         return;
       }
 
       if (eventName === "status") {
         setStatus(data);
+        $("progressPhase").textContent = humanizeStatus(String(data));
         return;
       }
 
@@ -1005,7 +1084,139 @@
       }
     }
 
+    // ── Onboarding demos: replay bundled results with zero AI calls ──
+    async function loadDemos() {
+      try {
+        const res = await fetch(`${API_BASE}/api/demos`);
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!data.demos || !data.demos.length) return;
+        const box = $("demoButtons");
+        for (const demo of data.demos) {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "secondary";
+          const label = demo.companies.length
+            ? `${demo.companies.slice(0, 2).join(" · ")} 외`
+            : demo.id;
+          button.textContent = `▶ ${label} — ${demo.event_summary.slice(0, 28)}...`;
+          button.title = demo.event_summary;
+          button.onclick = () => runDemo(demo.id);
+          box.appendChild(button);
+        }
+        $("demoStrip").style.display = "";
+      } catch (error) { /* demos are optional */ }
+    }
+
+    async function runDemo(demoId) {
+      try {
+        setStatus("예시 시나리오 로드 중...");
+        const res = await fetch(`${API_BASE}/api/demos/${encodeURIComponent(demoId)}`);
+        if (!res.ok) throw new Error(await res.text());
+        const payload = await res.json();
+        renderResult(payload);
+        selectTab("interactions");
+        setStatus("예시 시나리오 로드 완료 — API 호출 0회. Value Chain의 Play Round를 눌러보세요.");
+      } catch (error) {
+        setStatus(`예시 로드 실패: ${error}`);
+      }
+    }
+
+    // ── Conclusion-first summary strip + trust badges ──
+    function firstSentence(text) {
+      const match = String(text || "").split(/(?<=[.!?。])\s+/)[0];
+      return match || "";
+    }
+
+    function renderSummary(data) {
+      const strip = $("summaryStrip");
+      const badges = [];
+      if (data.demo) badges.push(["info", "예시 데이터 — 실제 분석 아님"]);
+      if (data.used_web_search === false && !data.demo) {
+        badges.push(["warn", "모델 지식 기반 — 웹 근거 미확인"]);
+      } else if (data.used_web_search) {
+        badges.push(["ok", "웹서치 근거 포함"]);
+      }
+      if (data.cache_hit) badges.push(["info", "캐시 재사용"]);
+      const quality = data.evidence_quality;
+      if (quality && typeof quality.quality_score === "number") {
+        const pct = Math.round(quality.quality_score * 100);
+        badges.push([pct >= 60 ? "ok" : "warn", `근거 품질 ${pct}% · 출처 ${quality.source_count}건`]);
+      }
+      $("summaryBadges").innerHTML = badges
+        .map(([kind, text]) => `<span class="summary-badge ${kind}">${text}</span>`)
+        .join("");
+
+      let headline = "";
+      let answer = "";
+      const metaParts = [];
+      if (data.result_type === "multi_company_comparison") {
+        const rounds = data.round_simulation || {};
+        headline = firstSentence(rounds.final_market_state) || firstSentence((data.comparison || {}).event_summary);
+        answer = (data.comparison || {}).executive_answer || "";
+        if (rounds.winners && rounds.winners.length) {
+          metaParts.push(`<span>유리: <b>${rounds.winners.slice(0, 3).join(", ")}</b></span>`);
+        }
+        if (rounds.losers_or_pressured_parties && rounds.losers_or_pressured_parties.length) {
+          metaParts.push(`<span>압박: <b>${rounds.losers_or_pressured_parties.slice(0, 3).join(", ")}</b></span>`);
+        }
+        const signposts = ((data.scenario_branches || {}).key_signposts || []).slice(0, 2);
+        if (signposts.length) {
+          metaParts.push(`<span>관찰 신호: ${signposts.join(" · ")}</span>`);
+        }
+      } else if (data.result_type === "single_company") {
+        const sim = data.simulation || {};
+        headline = firstSentence(sim.event_summary);
+        answer = sim.executive_answer || "";
+      }
+      $("summaryHeadline").textContent = headline;
+      $("summaryHeadline").style.display = headline ? "" : "none";
+      $("summaryAnswer").textContent = answer;
+      $("summaryAnswer").style.display = answer ? "" : "none";
+      $("summaryMeta").innerHTML = metaParts.join("");
+      $("summaryMeta").style.display = metaParts.length ? "" : "none";
+      strip.style.display = badges.length || headline || answer ? "" : "none";
+    }
+
+    // ── Progress storytelling: humanized phase + call counter ──
+    let apiCallCount = 0;
+    let lastLiveEstimate = null;
+    const STATUS_TRANSLATIONS = [
+      [/Auto-selecting/i, "이벤트에 중요한 기업들을 자동 선정하는 중..."],
+      [/Auto-selected companies: (.+)/i, "기업 캐스팅 완료: $1"],
+      [/Clustering companies/i, "기업들을 섹터·가치사슬 위치로 분류하는 중..."],
+      [/Linking key competitors/i, "핵심 경쟁사를 시장에 참전시키는 중..."],
+      [/Mapping adjacent sectors/i, "이벤트가 번지는 인접 섹터를 찾는 중..."],
+      [/Simulating selected company: (.+)/i, "$1의 대응 전략을 시뮬레이션하는 중..."],
+      [/Simulating adjacent-sector cluster: (.+)/i, "인접 섹터($1)의 공동 대응을 계산하는 중..."],
+      [/Simulating linked competitor: (.+)/i, "경쟁사 $1의 대응을 계산하는 중..."],
+      [/refreshing macro context/i, "거시 시장 상황을 조사하는 중 (웹서치)..."],
+      [/refreshing company profile/i, "기업 프로필을 조사하는 중 (웹서치)..."],
+      [/refreshing event context/i, "이벤트 근거를 웹에서 수집하는 중..."],
+      [/loaded .* from cache/i, "캐시에서 불러오는 중 (호출 절약)..."],
+      [/generating structured corporate response/i, "전략 보고서를 작성하는 중..."],
+      [/Synthesizing multi-company comparison/i, "기업 간 비교표를 합성하는 중..."],
+      [/Building interaction graph/i, "가치사슬 관계 그래프를 그리는 중..."],
+      [/Running round-based market simulation/i, "시장 라운드를 진행하는 중 — 액터들이 서로 반응합니다..."],
+      [/Round (\d+)/i, "라운드 $1 진행 중..."],
+      [/Branching scenarios/i, "미래 시나리오 4갈래를 분기하는 중..."],
+      [/Formatting/i, "결과를 정리하는 중..."],
+    ];
+
+    function humanizeStatus(text) {
+      for (const [pattern, replacement] of STATUS_TRANSLATIONS) {
+        if (pattern.test(text)) return text.replace(pattern, replacement);
+      }
+      return text;
+    }
+
+    function updateProgressStats() {
+      const expected = lastLiveEstimate ? ` / 예상 ~${lastLiveEstimate}회` : "";
+      $("progressStats").textContent = `API 호출 ${apiCallCount}회${expected} · 경과 ${elapsed}s`;
+    }
+
     function renderResult(data) {
+        renderSummary(data);
         if (data.result_type === "multi_company_comparison") {
           setText("report", data.comparison_markdown || "");
           setText("comparison", JSON.stringify(data.comparison, null, 2));
@@ -1439,6 +1650,7 @@
     renderPresets();
     initValueChainView();
     loadRuntimeDiagnostics();
+    loadDemos();
     $("roundCount").oninput = updateRunEstimate;
     $("event").addEventListener("input", updateRunEstimate);
     document.querySelectorAll(".tab").forEach((tab) => tab.onclick = () => selectTab(tab.dataset.tab));
