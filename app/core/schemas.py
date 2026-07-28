@@ -36,6 +36,19 @@ class MacroContext(BaseModel):
     risks: list[str] = Field(default_factory=list)
     unknowns: list[str] = Field(default_factory=list)
 
+    # Output caps clip instead of failing validation: an over-long response would otherwise
+    # trigger a retry (another paid call), and every extra item here rides into downstream
+    # prompts. Prompts state the same limits, so clipping rarely fires.
+    @field_validator("key_indicators")
+    @classmethod
+    def cap_indicators(cls, value: list) -> list:
+        return value[:6]
+
+    @field_validator("market_trends", "risks", "unknowns")
+    @classmethod
+    def cap_macro_lists(cls, value: list) -> list:
+        return value[:5]
+
 
 class BehaviorFramework(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -45,6 +58,11 @@ class BehaviorFramework(BaseModel):
     typical_actions: list[str] = Field(default_factory=list)
     tradeoffs: list[str] = Field(default_factory=list)
     failure_modes: list[str] = Field(default_factory=list)
+
+    @field_validator("principles", "typical_actions", "tradeoffs", "failure_modes")
+    @classmethod
+    def cap_behavior_lists(cls, value: list) -> list:
+        return value[:5]
 
 
 class CompanyProfile(BaseModel):
@@ -73,6 +91,29 @@ class CompanyProfile(BaseModel):
         description="Bottleneck assets or capabilities the company controls, if any.",
     )
 
+    @field_validator(
+        "revenue_drivers",
+        "major_products",
+        "major_customers",
+        "supply_chain_dependencies",
+        "financial_signals",
+        "strategic_priorities",
+        "risks",
+    )
+    @classmethod
+    def cap_profile_lists(cls, value: list) -> list:
+        return value[:5]
+
+    @field_validator("evidence_summary")
+    @classmethod
+    def cap_profile_evidence(cls, value: list) -> list:
+        return value[:6]
+
+    @field_validator("unknowns")
+    @classmethod
+    def cap_profile_unknowns(cls, value: list) -> list:
+        return value[:4]
+
 
 class EventContext(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -84,6 +125,21 @@ class EventContext(BaseModel):
     likely_constraints: list[str] = Field(default_factory=list)
     evidence_summary: list[EvidenceItem] = Field(default_factory=list)
     unknowns: list[str] = Field(default_factory=list)
+
+    @field_validator("affected_segments", "pressure_points", "likely_constraints")
+    @classmethod
+    def cap_event_lists(cls, value: list) -> list:
+        return value[:5]
+
+    @field_validator("evidence_summary")
+    @classmethod
+    def cap_event_evidence(cls, value: list) -> list:
+        return value[:6]
+
+    @field_validator("unknowns")
+    @classmethod
+    def cap_event_unknowns(cls, value: list) -> list:
+        return value[:4]
 
 
 class ContextBundle(BaseModel):
@@ -214,6 +270,21 @@ class SimulationResponse(BaseModel):
             raise ValueError("simulation output lists must not be empty")
         return value
 
+    @field_validator("immediate_response", "medium_term_strategy", "long_term_strategy")
+    @classmethod
+    def cap_strategy_actions(cls, value: list) -> list:
+        return value[:3]
+
+    @field_validator("pressure_points", "tradeoffs", "second_order_effects", "unknowns")
+    @classmethod
+    def cap_simulation_lists(cls, value: list) -> list:
+        return value[:4]
+
+    @field_validator("dissenting_views")
+    @classmethod
+    def cap_dissenting_views(cls, value: list) -> list:
+        return value[:3]
+
 
 class CompanyComparisonItem(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -254,6 +325,18 @@ class MultiCompanyComparison(BaseModel):
         if not value:
             raise ValueError("comparison output lists must not be empty")
         return value
+
+    @field_validator(
+        "shared_pressure_points",
+        "divergent_incentives",
+        "likely_tensions",
+        "potential_coalitions",
+        "key_bottlenecks",
+        "unknowns",
+    )
+    @classmethod
+    def cap_comparison_lists(cls, value: list) -> list:
+        return value[:5]
 
 
 class InteractionNode(BaseModel):

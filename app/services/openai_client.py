@@ -44,6 +44,7 @@ Focus on broad market direction, rates, inflation, capital spending, industry cy
 geopolitical constraints, supply-chain climate, demand conditions, and major risks.
 
 Do not generate company-specific strategy recommendations.
+BREVITY: summary <= 4 sentences; at most 6 key indicators and 5 items per list, one line each.
 Output valid structured JSON only.
 """.strip()
 
@@ -77,6 +78,8 @@ Also assess the company's market position from searched evidence:
 Use null / empty strings when the evidence is insufficient.
 
 Do not generate final strategic recommendations for the event.
+BREVITY: business_model <= 2 sentences; at most 5 items per list field, one line each;
+at most 6 evidence items with one-sentence claims.
 Output valid structured JSON only.
 """.strip()
 
@@ -88,6 +91,8 @@ Build a compact context for how a specific event affects a specific company.
 Focus on affected segments, pressure points, constraints, evidence, and unknowns.
 
 Do not generate final strategic recommendations.
+BREVITY: event_summary <= 3 sentences; at most 5 items per list (4 unknowns), one line each;
+at most 6 evidence items — each claim is ONE sentence stating a verifiable fact.
 Output valid structured JSON only.
 """.strip()
 
@@ -111,7 +116,11 @@ Rules:
    plan against known rivals: anticipate those participants' likely reactions and factor them into
    your strategy (best-response reasoning). You know only their public information — never assume
    knowledge of their private plans, and do not coordinate with them.
-9. Output valid structured JSON only.
+9. BREVITY — depth comes from specificity, not length:
+   - at most 3 actions per strategy phase; action, rationale, expected_effect, risk each ONE sentence.
+   - at most 4 pressure points, tradeoffs, second-order effects, and unknowns; one line each.
+   - likely_public_message <= 2 sentences. Cut hedging filler.
+10. Output valid structured JSON only.
 """.strip()
 
 
@@ -127,7 +136,9 @@ Rules:
 3. Identify shared pressure points, divergent incentives, likely tensions, potential coalitions, and key bottlenecks.
 4. Do not claim certainty.
 5. Include unknowns and confidence.
-6. Output valid structured JSON only.
+6. BREVITY: per-company fields ONE short sentence each (likely_first_move = one concrete move);
+   at most 5 items per shared list, one line each.
+7. Output valid structured JSON only.
 """.strip()
 
 
@@ -513,7 +524,9 @@ Rules:
    cluster position, not a per-company list.
 4. Identify second-order market effects and unknowns.
 5. Do not claim certainty and do not invent unsupported facts.
-6. Output valid structured JSON only.
+6. BREVITY: same limits as an individual simulation — at most 3 actions per strategy phase with
+   one-sentence fields; at most 4 items per list; at most 3 dissenting_views, one line each.
+7. Output valid structured JSON only.
 """.strip()
 
 
