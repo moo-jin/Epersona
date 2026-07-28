@@ -513,6 +513,11 @@
             <label for="timeout">Timeout seconds</label>
             <input id="timeout" type="number" min="30" max="600" step="30" value="120">
           </div>
+          <div>
+            <label for="roundCount">Rounds</label>
+            <input id="roundCount" type="number" min="1" max="10" step="1" value="5">
+            <div class="hint">시장 상호작용 라운드 수. 호출 수 = 라운드 × 액터라 비용에 직결.</div>
+          </div>
         </div>
 
         <div><label>Monitor options</label></div>
@@ -848,6 +853,7 @@
         default_model: $("fastModel").value,
         high_quality_model: $("hqModel").value,
         web_search_tool: $("webSearch").checked ? "web_search_preview" : "",
+        round_count: Number($("roundCount").value) || null,
         timeout_seconds: Number($("timeout").value),
         stream_api_output: $("stream").checked,
       };
@@ -861,7 +867,7 @@
       const cfg = runtimeConfig || {};
       const competitors = cfg.competitor_link_max ?? 4;
       const clusters = cfg.ecosystem_cluster_max ?? 3;
-      const rounds = cfg.round_sim_rounds ?? 5;
+      const rounds = Number($("roundCount") && $("roundCount").value) || (cfg.round_sim_rounds ?? 5);
       const maxActors = cfg.round_sim_max_actors ?? 10;
       const multiAgent = cfg.round_sim_multi_agent ?? true;
       const actors = Math.min(n + competitors + clusters, maxActors);
@@ -1379,6 +1385,7 @@
         ensureModelOption("fastModel", data.default_model, true);
         ensureModelOption("hqModel", data.high_quality_model, true);
         runtimeConfig = data;
+        if (data.round_sim_rounds && $("roundCount")) $("roundCount").value = data.round_sim_rounds;
         updateRunEstimate();
       } catch (error) {
         $("runtimeStatus").textContent = `Runtime check failed: ${error}`;
@@ -1400,6 +1407,7 @@
     renderPresets();
     initValueChainView();
     loadRuntimeDiagnostics();
+    $("roundCount").oninput = updateRunEstimate;
     document.querySelectorAll(".tab").forEach((tab) => tab.onclick = () => selectTab(tab.dataset.tab));
     $("runBtn").onclick = run;
     $("stopBtn").onclick = stop;

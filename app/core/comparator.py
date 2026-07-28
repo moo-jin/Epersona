@@ -149,10 +149,12 @@ class ComparisonSynthesizer:
         selected_companies: list[str] | None = None,
         mode: str = "fast",
         language: str = "default",
+        round_count: int | None = None,
         monitor_callback: Callable[[str], None] | None = None,
         stream_api_output: bool = True,
         cancel_event: threading.Event | None = None,
     ) -> RoundSimulation:
+        effective_rounds = max(1, round_count) if round_count else self.round_count
         if not self.multi_agent_rounds:
             # Legacy mode: one LLM call narrates every actor's rounds at once.
             return self.openai_client.generate_round_simulation(
@@ -217,8 +219,8 @@ class ComparisonSynthesizer:
         actors = [(name, self._compress_briefing(briefing)) for name, briefing in actors]
 
         emit(
-            f"[rounds] Multi-agent simulation: {len(actors)} actors x {self.round_count} rounds "
-            f"(+shock +referees +final = ~{self.round_count * (len(actors) + 1) + 2} calls).\n"
+            f"[rounds] Multi-agent simulation: {len(actors)} actors x {effective_rounds} rounds "
+            f"(+shock +referees +final = ~{effective_rounds * (len(actors) + 1) + 2} calls).\n"
         )
 
         # Round 0: initial shock before any actor responds.
@@ -268,7 +270,7 @@ class ComparisonSynthesizer:
                     return actor_name
             return None
 
-        for round_number in range(1, self.round_count + 1):
+        for round_number in range(1, effective_rounds + 1):
             emit(f"\n[rounds] === Round {round_number}: collecting actor moves ===\n")
 
             compressed_history = self._compress_history_for_agents(observable_history)

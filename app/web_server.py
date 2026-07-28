@@ -110,6 +110,7 @@ class RunState:
                     mode=self.payload.get("mode", "fast"),
                     language=self.payload.get("language", "default"),
                     bypass_cache=bool(self.payload.get("bypass_cache", False)),
+                    round_count=int(self.payload.get("round_count") or 0) or None,
                     status_callback=lambda message: self.emit("status", message),
                     monitor_callback=lambda message: self.emit("monitor", message),
                     stream_api_output=bool(self.payload.get("stream_api_output", True)),

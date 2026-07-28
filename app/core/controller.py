@@ -529,6 +529,7 @@ class AppController:
         mode: str = "fast",
         language: str = "default",
         bypass_cache: bool = False,
+        round_count: int | None = None,
         status_callback: Callable[[str], None] | None = None,
         monitor_callback: Callable[[str], None] | None = None,
         stream_api_output: bool = True,
@@ -933,12 +934,14 @@ class AppController:
                     node.members = members
                     break
 
+        effective_round_count = max(1, round_count) if round_count else getattr(self.comparator, "round_count", 5)
         round_hash = payload_hash(
             {
                 "contract_version": ROUND_SIMULATION_CONTRACT_VERSION,
                 "company_payloads": combined_payload,
                 "comparison": model_to_dict(comparison),
                 "interaction_graph": model_to_dict(interaction_graph),
+                "round_count": effective_round_count,
             }
         )
         round_cache_path = ROUND_SIMULATION_CACHE_DIR / (
@@ -959,6 +962,7 @@ class AppController:
                 selected_companies=companies,
                 mode=mode,
                 language=language,
+                round_count=effective_round_count,
                 monitor_callback=monitor_callback,
                 stream_api_output=stream_api_output,
                 cancel_event=cancel_event,
