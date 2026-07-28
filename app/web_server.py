@@ -293,6 +293,25 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_error(HTTPStatus.INTERNAL_SERVER_ERROR, str(exc))
             return
 
+        if self.path == "/api/estimate":
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                payload = json.loads(self.rfile.read(length).decode("utf-8")) if length else {}
+                from app.core.cache_probe import estimate_cache_plan
+
+                self._json(
+                    estimate_cache_plan(
+                        company_names=[str(name) for name in payload.get("company_names", [])],
+                        event=str(payload.get("event", "")),
+                        mode=str(payload.get("mode", "fast")),
+                        language=str(payload.get("language", "default")),
+                        round_count=int(payload.get("round_count") or 0) or None,
+                    )
+                )
+            except Exception as exc:
+                self.send_error(HTTPStatus.BAD_REQUEST, str(exc))
+            return
+
         if self.path == "/api/run-stream":
             self._run_stream()
             return

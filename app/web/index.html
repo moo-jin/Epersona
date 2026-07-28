@@ -880,6 +880,8 @@
       return casting + shared + perCompany + consensus + synthesis + roundCalls;
     }
 
+    let estimateTimer = null;
+
     function updateRunEstimate() {
       const autoSelectInput = document.getElementById("autoSelect");
       if (autoSelectInput && autoSelectInput.checked) {
@@ -889,10 +891,40 @@
       const count = selectedCompanies.length;
       const calls = estimatedUncachedCalls();
       const mode = count > 1 ? "Comparison mode" : "Single-company mode";
-      const detail = count > 1
-        ? " (rounds dominate: auto-linked competitors/clusters join as actors; lower COMPETITOR_LINK_MAX / ECOSYSTEM_CLUSTER_MAX to reduce)"
-        : "";
-      $("runEstimate").textContent = `${mode}. Selected ${count} ${count === 1 ? "company" : "companies"}. Estimated uncached AI calls: ~${calls}${detail}. Cache hits reduce this.`;
+      $("runEstimate").textContent = `${mode}. Selected ${count} ${count === 1 ? "company" : "companies"}. Estimated AI calls (cold): ~${calls}. Checking cache...`;
+      clearTimeout(estimateTimer);
+      estimateTimer = setTimeout(refreshServerEstimate, 500);
+    }
+
+    async function refreshServerEstimate() {
+      const count = selectedCompanies.length;
+      const event = $("event").value.trim();
+      if (!count || !event) return;
+      try {
+        const res = await fetch(`${API_BASE}/api/estimate`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            company_names: selectedCompanies,
+            event,
+            mode: document.querySelector("input[name=mode]:checked").value,
+            language: $("english").checked ? "english" : "default",
+            round_count: Number($("roundCount").value) || null,
+          }),
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!data.total_calls) return;
+        const mode = count > 1 ? "Comparison mode" : "Single-company mode";
+        const note = data.chained_predicted_from_history
+          ? " (recent identical run found; synthesis stages expected cached)"
+          : "";
+        $("runEstimate").textContent =
+          `${mode}. Selected ${count} ${count === 1 ? "company" : "companies"}. ` +
+          `AI calls: ~${data.live_calls} live of ~${data.total_calls} total — cache saves ~${data.cached_calls}${note}.`;
+      } catch (error) {
+        /* estimate is best-effort; the cold estimate above stays visible */
+      }
     }
 
     function initValueChainView() {
@@ -1408,6 +1440,7 @@
     initValueChainView();
     loadRuntimeDiagnostics();
     $("roundCount").oninput = updateRunEstimate;
+    $("event").addEventListener("input", updateRunEstimate);
     document.querySelectorAll(".tab").forEach((tab) => tab.onclick = () => selectTab(tab.dataset.tab));
     $("runBtn").onclick = run;
     $("stopBtn").onclick = stop;
