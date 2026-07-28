@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 import threading
 from pathlib import Path
-from typing import Callable
+from typing import Any, Callable
 
 from dotenv import load_dotenv
 
@@ -845,6 +845,8 @@ class AppController:
             for result in company_results
         ]
         comparison_hash = payload_hash(combined_payload)
+        # Prompts receive compact per-actor highlights; hashes keep the full bundles.
+        compact_prompt_payload = [self._compact_company_prompt_payload(result) for result in company_results]
         comparison_cache_path = COMPARISON_CACHE_DIR / (
             f"{cache_key('|'.join(sorted(companies)), event, mode, language, comparison_hash)}.json"
         )
@@ -862,17 +864,9 @@ class AppController:
 
         if comparison is None:
             status("Synthesizing multi-company comparison...")
-            company_payloads = [
-                {
-                    "company": result.simulation.company,
-                    "context_bundle": model_to_dict(result.context_bundle),
-                    "simulation": model_to_dict(result.simulation),
-                }
-                for result in company_results
-            ]
             comparison = self.comparator.compare(
                 event=event,
-                company_payloads=company_payloads,
+                company_payloads=compact_prompt_payload,
                 mode=mode,
                 language=language,
                 monitor_callback=monitor_callback,
@@ -902,7 +896,7 @@ class AppController:
             status("Building interaction graph...")
             interaction_graph = self.comparator.build_interaction_graph(
                 event=event,
-                company_payloads=combined_payload,
+                company_payloads=compact_prompt_payload,
                 comparison=comparison,
                 mode=mode,
                 language=language,
@@ -959,7 +953,7 @@ class AppController:
             status("Running round-based market simulation...")
             round_simulation = self.comparator.simulate_rounds(
                 event=event,
-                company_payloads=combined_payload,
+                company_payloads=compact_prompt_payload,
                 comparison=comparison,
                 interaction_graph=interaction_graph,
                 selected_companies=companies,
@@ -1016,6 +1010,55 @@ class AppController:
             evidence_quality=combine_quality_reports([result.evidence_quality for result in company_results]),
             cache_hit=cache_hit,
         )
+
+    @staticmethod
+    def _compact_profile_payload(profile: CompanyProfile) -> dict[str, Any]:
+        return {
+            "company_name": profile.company_name,
+            "business_model": profile.business_model,
+            "revenue_drivers": profile.revenue_drivers,
+            "major_products": profile.major_products,
+            "major_customers": profile.major_customers,
+            "supply_chain_dependencies": profile.supply_chain_dependencies,
+            "financial_signals": profile.financial_signals,
+            "strategic_priorities": profile.strategic_priorities,
+            "risks": profile.risks,
+            "market_position": profile.market_position,
+            "market_share_estimate": profile.market_share_estimate,
+            "pricing_power": profile.pricing_power,
+            "supply_chain_leverage": profile.supply_chain_leverage,
+        }
+
+    @staticmethod
+    def _compact_company_prompt_payload(result: SimulationRunResult) -> dict[str, Any]:
+        """Compact per-company payload for multi-actor synthesis prompts.
+
+        The full context bundle repeats the identical macro context and behavior framework
+        for every actor and carries evidence source URLs; with auto-selected companies,
+        competitors, and ecosystem clusters the actor count multiplies that duplication.
+        The simulations already internalized that context, so downstream synthesis stages
+        get highlights only. The nested "context_bundle" shape is preserved (minus the
+        shared/expensive parts) so actor-briefing readers keep working unchanged. Cache
+        hashes keep using the full bundles for identity.
+        """
+        bundle = result.context_bundle
+        event_context = bundle.event_context
+        return {
+            "company": result.simulation.company,
+            "context_bundle": {
+                "company_name": bundle.company_name,
+                "company_profile": AppController._compact_profile_payload(bundle.company_profile),
+                "event_context": {
+                    "event_summary": event_context.event_summary,
+                    "affected_segments": event_context.affected_segments,
+                    "pressure_points": event_context.pressure_points,
+                    "likely_constraints": event_context.likely_constraints,
+                    "unknowns": event_context.unknowns,
+                    "evidence_claims": [item.claim for item in event_context.evidence_summary[:6]],
+                },
+            },
+            "simulation": model_to_dict(result.simulation),
+        }
 
     @staticmethod
     def _normalize_company_names(company_names: list[str]) -> list[str]:
