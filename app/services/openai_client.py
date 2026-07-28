@@ -1389,7 +1389,10 @@ class OpenAIClient:
         cancel_event: threading.Event | None = None,
     ) -> Any:
         last_error: Exception | None = None
-        for attempt in range(2):
+        validation_retries = 0
+        generic_retries = 0
+        rate_limit_retries = 0
+        for attempt in range(6):
             try:
                 self._check_cancel(cancel_event, monitor_callback, f"before {schema_name} request")
                 self._emit(
@@ -1430,7 +1433,8 @@ class OpenAIClient:
             except (ValidationError, json.JSONDecodeError, OpenAIServiceError) as exc:
                 last_error = exc
                 self._emit(monitor_callback, f"\n[API] {schema_name} validation/parsing failed: {exc}\n")
-                if attempt == 0:
+                if validation_retries == 0:
+                    validation_retries += 1
                     self._emit(monitor_callback, f"[API] Retrying {schema_name} once...\n")
                     time.sleep(0.5)
                     continue
@@ -1444,8 +1448,36 @@ class OpenAIClient:
                         f"OpenAI request timed out after {self.timeout_seconds:.0f} seconds. "
                         "Try Fast mode, a shorter event description, or run again later."
                     ) from exc
+                if self._is_request_too_large(str(exc)):
+                    raise OpenAIServiceError(
+                        f"A single request exceeds the provider's token limit for model {model}. "
+                        "Select fewer companies, or switch to a model/provider with higher token limits."
+                    ) from exc
+                is_rate_limit, is_daily_quota, retry_delay = self._rate_limit_info(str(exc))
+                if is_rate_limit:
+                    if is_daily_quota:
+                        raise OpenAIServiceError(
+                            f"Daily free-tier quota is exhausted for model {model}. "
+                            "Pick a different model in the UI or .env (each model has its own daily limit), "
+                            "or wait for the daily reset."
+                        ) from exc
+                    if rate_limit_retries < 3:
+                        rate_limit_retries += 1
+                        wait_seconds = min(max(retry_delay, 5.0), 60.0)
+                        self._emit(
+                            monitor_callback,
+                            f"\n[API] Rate limited; waiting {wait_seconds:.0f}s before retry "
+                            f"{rate_limit_retries}/3.\n",
+                        )
+                        deadline = time.time() + wait_seconds
+                        while time.time() < deadline:
+                            self._check_cancel(cancel_event, monitor_callback, "rate limit wait")
+                            time.sleep(min(1.0, max(0.0, deadline - time.time())))
+                        continue
+                    break
                 self._emit(monitor_callback, f"\n[API] {schema_name} request failed: {exc}\n")
-                if attempt == 0:
+                if generic_retries == 0:
+                    generic_retries += 1
                     self._emit(monitor_callback, f"[API] Retrying {schema_name} once...\n")
                     time.sleep(0.5)
                     continue
@@ -1493,6 +1525,37 @@ class OpenAIClient:
             )
             self._check_cancel(cancel_event, monitor_callback, "before non-stream fallback")
             return self.client.responses.create(**request_payload)
+
+    @staticmethod
+    def _is_request_too_large(error_text: str) -> bool:
+        """A single request over the provider's per-request token cap can never succeed by retrying."""
+        lowered = error_text.lower()
+        return "request too large" in lowered or "error code: 413" in lowered or "'code': 413" in lowered
+
+    @staticmethod
+    def _rate_limit_info(error_text: str) -> tuple[bool, bool, float]:
+        """Classify a provider error: (is_rate_limit, is_daily_quota, suggested_retry_seconds)."""
+        lowered = error_text.lower()
+        is_rate_limit = (
+            "resource_exhausted" in lowered
+            or "rate limit" in lowered
+            or "rate_limit_exceeded" in lowered
+            or "error code: 429" in lowered
+            or "'code': 429" in lowered
+        )
+        if not is_rate_limit:
+            return False, False, 0.0
+        is_daily_quota = "perday" in lowered.replace(" ", "") or "per day" in lowered
+        delay = 0.0
+        match = re.search(r"(?:retry|try again) in ([0-9.]+)m?s", lowered)
+        if match is None:
+            match = re.search(r"retrydelay[^0-9]*([0-9.]+)", lowered)
+        if match:
+            try:
+                delay = float(match.group(1))
+            except ValueError:
+                delay = 0.0
+        return True, is_daily_quota, delay
 
     @staticmethod
     def _extract_text(response: Any) -> str:
