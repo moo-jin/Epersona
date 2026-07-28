@@ -1319,6 +1319,18 @@
       }
     }
 
+    function ensureModelOption(selectId, model, select = false) {
+      if (!model) return;
+      const el = $(selectId);
+      if (!el) return;
+      if (![...el.options].some((option) => option.value === model)) {
+        const option = document.createElement("option");
+        option.textContent = model;
+        el.appendChild(option);
+      }
+      if (select) el.value = model;
+    }
+
     async function loadRuntimeDiagnostics() {
       try {
         const res = await fetch(`${API_BASE}/api/diagnostics`);
@@ -1327,7 +1339,26 @@
         const env = data.venv_active ? "venv" : "base";
         const openai = data.openai_installed ? `openai ${data.openai_version}` : "openai missing";
         const key = data.openai_api_key_configured ? "API key set" : "API key missing";
-        $("runtimeStatus").textContent = `${env} | ${openai} | ${key} | ${data.python_executable}`;
+        const compat = data.api_base_url && !data.api_base_url.startsWith("https://api.openai.com");
+        const provider = compat
+          ? `compat:${data.api_style} ${data.api_base_url}`
+          : `openai:${data.api_style || "responses"}`;
+        $("runtimeStatus").textContent = `${env} | ${openai} | ${key} | ${provider} | ${data.python_executable}`;
+        if (compat && String(data.api_base_url).includes("generativelanguage")) {
+          for (const model of ["gemini-flash-lite-latest", "gemini-flash-latest", "gemini-pro-latest", "gemini-2.5-flash"]) {
+            ensureModelOption("fastModel", model);
+            ensureModelOption("hqModel", model);
+          }
+        }
+        if (compat && String(data.api_base_url).includes("groq")) {
+          for (const model of ["llama-3.3-70b-versatile", "openai/gpt-oss-120b", "openai/gpt-oss-20b", "llama-3.1-8b-instant"]) {
+            ensureModelOption("fastModel", model);
+            ensureModelOption("hqModel", model);
+          }
+        }
+        // The server's .env models are the source of truth; add and select them.
+        ensureModelOption("fastModel", data.default_model, true);
+        ensureModelOption("hqModel", data.high_quality_model, true);
       } catch (error) {
         $("runtimeStatus").textContent = `Runtime check failed: ${error}`;
       }
