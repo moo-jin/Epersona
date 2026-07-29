@@ -442,9 +442,9 @@
           messages: (action.publicMessages || []).filter((message) => message.targetId),
         });
         // One-line headline per beat; click the node for the full action text.
+        // Anchored by node id so it follows the node in map/globe modes.
         bubbles.push({
-          x: node.x,
-          y: node.y - node.radius - 24,
+          nodeId: node.id,
           text: oneLineSummary(action.text, 46),
           color: node.color,
           opacity: 1,
@@ -1108,15 +1108,27 @@
         if (!node || !isNodeVisible(node)) return;
         if (viewMode === "globe" && (node.depth ?? 1) <= 0) return;
         const progress = flash.t / 0.7;
+        const radius = node.radius * nodeScale(node);
         ctx.save();
         ctx.globalAlpha = 0.8 * (1 - progress);
         ctx.strokeStyle = "#e5edf7";
         ctx.lineWidth = 2.4;
         ctx.beginPath();
-        ctx.arc(node.x, node.y, node.radius + 6 + progress * 34, 0, Math.PI * 2);
+        ctx.arc(node.x, node.y, radius + 6 + progress * 34, 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
       });
+    }
+
+    // Screen scale of a node in the current view mode: geographic modes shrink
+    // circles (dense metros further, via adapter geoScale) and the globe adds
+    // perspective depth.
+    function nodeScale(node) {
+      const depthScale = viewMode === "globe" && node.depth !== undefined
+        ? 0.72 + 0.28 * ((node.depth + 1) / 2)
+        : 1;
+      const modeScale = viewMode === "chain" ? 1 : 0.58 * (node.geoScale || 1);
+      return depthScale * modeScale;
     }
 
     function drawNodes() {
@@ -1134,13 +1146,7 @@
         const dimmed = Boolean(spot) && !spot.has(node.id) && !selected;
         const outlook = node.outlook;
         const backSide = viewMode === "globe" && (node.depth ?? 1) <= 0;
-        const depthScale = viewMode === "globe" && node.depth !== undefined
-          ? 0.72 + 0.28 * ((node.depth + 1) / 2)
-          : 1;
-        // Smaller circles in geographic modes so HQ positions stay readable;
-        // dense metro clusters shrink further (adaptive geoScale from the adapter).
-        const modeScale = viewMode === "chain" ? 1 : 0.58 * (node.geoScale || 1);
-        const scale = depthScale * modeScale;
+        const scale = nodeScale(node);
         ctx.save();
         ctx.translate(node.x, node.y);
         ctx.scale(scale, scale);
@@ -1233,11 +1239,16 @@
     function drawBubbles() {
       bubbles.forEach((bubble) => {
         if (bubble.delay > 0) return;
+        // Re-anchor every frame so the bubble rides its node through map/globe
+        // layout changes and globe rotation.
+        const node = nodeById(bubble.nodeId);
+        if (!node || !isNodeVisible(node)) return;
+        if (viewMode === "globe" && (node.depth ?? 1) <= 0) return;
         const width = 250;
         const lines = wrapText(bubble.text, width - 24);
         const height = lines.length * 17 + 24;
-        const x = bubble.x - width / 2;
-        const y = bubble.y - height;
+        const x = node.x - width / 2;
+        const y = node.y - node.radius * nodeScale(node) - 24 - height;
         ctx.save();
         ctx.globalAlpha = bubble.opacity;
         ctx.shadowColor = bubble.color;
@@ -1382,9 +1393,6 @@
             }
           });
           if (viewMode === "globe") updateGlobePositions();
-          flows = [];
-          flashes = [];
-          bubbles = [];
         }
         fitView();
         return viewMode;
