@@ -541,11 +541,12 @@
           <label><input id="autoSelect" type="checkbox"> Auto-select companies (AI picks 5-8 from the event)</label>
           <label>실행 깊이
             <select id="runDepth" style="width:auto; padding:6px 8px;">
-              <option value="fast">빠름 — 핵심만 (경쟁사1·라운드2)</option>
-              <option value="standard" selected>표준 (경쟁사2·클러스터1·라운드3)</option>
-              <option value="deep">정밀 — 쇼케이스급 (경쟁사4·클러스터3·라운드5)</option>
+              <option value="fast">빠름 — 선택한 기업 위주, 결과 2~3분</option>
+              <option value="standard" selected>표준 — 주요 경쟁사까지 (권장)</option>
+              <option value="deep">정밀 — 인접 산업까지 전체 시장, 5분+</option>
             </select>
           </label>
+          <span class="hint" id="depthHint" style="margin:0"></span>
         </div>
 
         <div><label>API options</label></div>
@@ -1699,10 +1700,18 @@
     loadDemos();
     $("roundCount").oninput = updateRunEstimate;
     $("event").addEventListener("input", updateRunEstimate);
+    function updateDepthHint() {
+      const depth = currentDepth();
+      const clusters = depth.clusters ? `인접 섹터 ${depth.clusters}개` : "인접 섹터 없음";
+      $("depthHint").textContent =
+        `자동 참전: 경쟁사 최대 ${depth.competitors} · ${clusters} · ${depth.rounds}라운드`;
+    }
     $("runDepth").onchange = () => {
       $("roundCount").value = currentDepth().rounds;
+      updateDepthHint();
       updateRunEstimate();
     };
+    updateDepthHint();
     document.querySelectorAll(".tab").forEach((tab) => tab.onclick = () => selectTab(tab.dataset.tab));
     $("runBtn").onclick = run;
     $("stopBtn").onclick = stop;
