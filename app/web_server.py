@@ -14,7 +14,16 @@ from urllib.parse import unquote, urlparse
 
 from app.core.controller import AppController
 from app.utils.errors import SimulationCancelledError
-from app.utils.file_utils import cache_entry_detail, delete_cache_entry, list_cache_entries, model_to_dict
+from app.utils.file_utils import (
+    OUTPUT_DIR,
+    cache_entry_detail,
+    delete_cache_entry,
+    list_cache_entries,
+    model_to_dict,
+    read_json,
+    utc_now_iso,
+    write_json,
+)
 from app.utils.history import append_run_history, clear_run_history, list_run_history
 from app.utils.world_sessions import (
     add_timestep,
@@ -30,6 +39,39 @@ from app.utils.runtime_diagnostics import collect_runtime_diagnostics
 HOST = "127.0.0.1"
 PORT = 8765
 WEB_ROOT = Path(__file__).resolve().parent / "web"
+LAST_RESULT_PATH = OUTPUT_DIR / "last_result.json"
+
+
+def save_last_result(payload: dict[str, Any]) -> None:
+    """Persist the most recent run so a page refresh can restore the view."""
+    try:
+        write_json(LAST_RESULT_PATH, {"saved_at": utc_now_iso(), "payload": payload})
+    except OSError:
+        pass
+
+
+def load_last_result() -> dict[str, Any] | None:
+    if LAST_RESULT_PATH.exists():
+        try:
+            return read_json(LAST_RESULT_PATH)
+        except (OSError, ValueError):
+            pass
+    # Fallback: runs made before this feature live on as world-session timesteps.
+    newest_path: Path | None = None
+    sessions_dir = OUTPUT_DIR / "sessions"
+    if sessions_dir.exists():
+        candidates = sorted(sessions_dir.glob("*/t*.json"), key=lambda p: p.stat().st_mtime)
+        newest_path = candidates[-1] if candidates else None
+    if newest_path is None:
+        return None
+    try:
+        return {
+            "saved_at": utc_now_iso(),
+            "restored_from": "world_session",
+            "payload": read_json(newest_path),
+        }
+    except (OSError, ValueError):
+        return None
 
 
 def payload_company_names(payload: dict[str, Any]) -> list[str]:
@@ -172,6 +214,7 @@ class RunState:
                         result_payload["session"] = {"id": session_id, "timestep": timestep["index"]}
                         self.emit("monitor", f"[world] Saved as timestep t{timestep['index']}.\n")
                 self.emit("result", result_payload)
+                save_last_result(result_payload)
                 append_run_history(
                     {
                         "result_type": "multi_company_comparison",
@@ -199,9 +242,7 @@ class RunState:
             if self.cancel_event.is_set():
                 raise SimulationCancelledError("Simulation stopped by user.")
 
-            self.emit(
-                "result",
-                {
+            single_payload = {
                     "result_type": "single_company",
                     "context_bundle": model_to_dict(result.context_bundle),
                     "prompt_bundle": model_to_dict(result.prompt_bundle),
@@ -210,8 +251,9 @@ class RunState:
                     "evidence_quality": model_to_dict(result.evidence_quality),
                     "cache_hit": result.cache_hit,
                     "used_web_search": controller.uses_web_search,
-                },
-            )
+            }
+            self.emit("result", single_payload)
+            save_last_result(single_payload)
             append_run_history(
                 {
                     "result_type": "single_company",
@@ -254,6 +296,14 @@ class Handler(BaseHTTPRequestHandler):
 
         if self.path == "/api/cache":
             self._json({"entries": list_cache_entries()})
+            return
+
+        if self.path == "/api/last-result":
+            data = load_last_result()
+            if data is None:
+                self.send_error(HTTPStatus.NOT_FOUND, "no previous result")
+            else:
+                self._json(data)
             return
 
         if self.path == "/api/demos":

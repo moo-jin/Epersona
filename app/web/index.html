@@ -1227,6 +1227,19 @@
       } catch (error) { /* demos are optional */ }
     }
 
+    async function loadLastResult() {
+      try {
+        const res = await fetch(`${API_BASE}/api/last-result`);
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!data.payload) return;
+        renderResult(data.payload);
+        selectTab("overview");
+        const when = data.saved_at ? new Date(data.saved_at).toLocaleString() : "";
+        setStatus(`이전 실행 결과를 복원했습니다${when ? ` (${when})` : ""} — 새 실행은 Run Analysis.`);
+      } catch (error) { /* nothing to restore */ }
+    }
+
     async function runDemo(demoId) {
       try {
         setStatus("예시 시나리오 로드 중...");
@@ -1899,6 +1912,7 @@
     initValueChainView();
     loadRuntimeDiagnostics();
     loadDemos();
+    loadLastResult();
     $("roundCount").oninput = updateRunEstimate;
     $("event").addEventListener("input", updateRunEstimate);
     function updateDepthHint() {
