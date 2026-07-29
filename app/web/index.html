@@ -287,6 +287,76 @@
       background: var(--panel);
       padding: 12px;
     }
+    /* ── 종합(overview) 탭: 밸류체인과 같은 다크 톤의 통합 대시보드 ── */
+    .ov-root {
+      height: auto;
+      min-height: 620px;
+      max-height: 78vh;
+      overflow-y: auto;
+      border: 1px solid var(--line);
+      background:
+        radial-gradient(circle at 18% 12%, rgba(56, 189, 248, .10), transparent 30%),
+        radial-gradient(circle at 85% 80%, rgba(168, 85, 247, .10), transparent 32%),
+        #070a12;
+      color: #e5edf7;
+      padding: 22px 24px;
+    }
+    .ov-empty { color: #93a4b8; text-align: center; padding: 120px 20px; }
+    .ov-head { margin-bottom: 18px; }
+    .ov-headline { font-size: 19px; font-weight: 800; line-height: 1.4; letter-spacing: -0.01em; }
+    .ov-answer { margin-top: 8px; font-size: 13.5px; line-height: 1.6; color: #b9c8da; max-width: 900px; }
+    .ov-signals { margin-top: 8px; font-size: 12px; color: #7dd3fc; }
+    .ov-section-title {
+      font: 700 11px var(--mono);
+      letter-spacing: .14em;
+      text-transform: uppercase;
+      color: #64748b;
+      margin: 22px 0 10px;
+    }
+    .ov-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 12px; }
+    .ov-card {
+      border: 1px solid rgba(148, 163, 184, .22);
+      background: rgba(11, 17, 28, .92);
+      border-radius: 10px;
+      padding: 14px 16px;
+    }
+    .ov-card-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+    .ov-card-name { font-weight: 700; font-size: 14.5px; }
+    .ov-card-name .ov-kind { font-size: 11px; color: #94a3b8; font-weight: 500; margin-left: 4px; }
+    .ov-outlook { font: 700 12.5px var(--mono); white-space: nowrap; }
+    .ov-outlook.up { color: #4ade80; }
+    .ov-outlook.down { color: #f87171; }
+    .ov-outlook.neutral { color: #94a3b8; }
+    .ov-position { margin-top: 6px; font-size: 12.5px; color: #b9c8da; line-height: 1.5; }
+    .ov-conf { margin-top: 4px; font-size: 11px; color: #64748b; }
+    .ov-timeline { margin-top: 10px; border-top: 1px dashed rgba(148,163,184,.2); padding-top: 8px; }
+    .ov-round { display: flex; gap: 8px; margin: 6px 0; font-size: 12.5px; line-height: 1.5; }
+    .ov-round-num {
+      flex: 0 0 auto;
+      font: 700 10.5px var(--mono);
+      color: #38bdf8;
+      border: 1px solid rgba(56,189,248,.35);
+      border-radius: 5px;
+      padding: 1px 5px;
+      height: fit-content;
+      margin-top: 2px;
+    }
+    .ov-round-text { color: #cbd8e8; }
+    .ov-round-text .ov-msg { color: #7dd3fc; }
+    .ov-scenarios { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
+    .ov-scenario {
+      border: 1px solid rgba(148, 163, 184, .22);
+      background: rgba(11, 17, 28, .92);
+      border-radius: 10px;
+      padding: 12px 14px;
+      font-size: 12.5px;
+    }
+    .ov-scenario-kind { font: 700 10.5px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: #94a3b8; }
+    .ov-scenario-kind .ov-prob { float: right; }
+    .ov-prob.high { color: #4ade80; } .ov-prob.medium { color: #fbbf24; } .ov-prob.low { color: #94a3b8; }
+    .ov-scenario-head { margin: 6px 0; font-weight: 700; line-height: 1.45; color: #e5edf7; }
+    .ov-scenario-trigger { color: #94a3b8; line-height: 1.5; }
+
     .value-chain-output {
       height: auto;
       min-height: 620px;
@@ -618,6 +688,7 @@
       </div>
 
       <div class="tabs">
+        <button class="tab" data-tab="overview">종합</button>
         <button class="tab active" data-tab="monitor">Monitor</button>
         <button class="tab" data-tab="report">Report</button>
         <button class="tab" data-tab="comparison">Comparison</button>
@@ -631,6 +702,9 @@
         <button class="tab" data-tab="cache">Cache</button>
         <button class="tab" data-tab="history">History</button>
         <button class="tab" data-tab="sessions">Worlds</button>
+      </div>
+      <div id="overview" class="output ov-root">
+        <div class="ov-empty">실행이 끝나면 기업별 전망·라운드 전개·시나리오가 여기에 정리됩니다.</div>
       </div>
       <pre id="monitor" class="output active">Ready.</pre>
       <pre id="report" class="output">The Markdown report will appear here.</pre>
@@ -1118,6 +1192,7 @@
 
       if (eventName === "result") {
         renderResult(data);
+        selectTab("overview");
         return;
       }
 
@@ -1159,8 +1234,8 @@
         if (!res.ok) throw new Error(await res.text());
         const payload = await res.json();
         renderResult(payload);
-        selectTab("interactions");
-        setStatus("예시 시나리오 로드 완료 — API 호출 0회. Value Chain의 Play Round를 눌러보세요.");
+        selectTab("overview");
+        setStatus("예시 시나리오 로드 완료 — API 호출 0회. Value Chain 탭에서 Play Round도 눌러보세요.");
       } catch (error) {
         setStatus(`예시 로드 실패: ${error}`);
       }
@@ -1262,8 +1337,134 @@
       $("progressStats").textContent = `API 호출 ${apiCallCount}회${expected} · 경과 ${elapsed}s`;
     }
 
+    function escapeHtml(text) {
+      return String(text ?? "").replace(/[&<>"']/g, (ch) => (
+        { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]
+      ));
+    }
+
+    function clipText(text, limit) {
+      const value = String(text ?? "");
+      return value.length <= limit ? value : value.slice(0, limit - 1) + "…";
+    }
+
+    const OV_DIRECTIONS = {
+      strong_up: ["▲▲ 강한 상승", "up"],
+      up: ["▲ 상승", "up"],
+      neutral: ["→ 중립", "neutral"],
+      down: ["▼ 하락", "down"],
+      strong_down: ["▼▼ 강한 하락", "down"],
+    };
+    const OV_LEVELS = { low: "낮음", medium: "보통", high: "높음" };
+
+    function renderOverview(data) {
+      const root = $("overview");
+      const rounds = data.round_simulation || {};
+      const comparison = data.comparison || {};
+      const scenarios = data.scenario_branches || {};
+
+      const outlooks = {};
+      for (const item of rounds.actor_outlooks || []) outlooks[item.actor] = item;
+      const compByName = {};
+      for (const item of comparison.companies || []) compByName[item.company] = item;
+      const simByName = {};
+      for (const result of data.company_results || []) simByName[result.simulation.company] = result.simulation;
+      if (data.result_type === "single_company" && data.simulation) simByName[data.simulation.company] = data.simulation;
+
+      const actorOrder = [];
+      const roundsByActor = {};
+      for (const rnd of rounds.rounds || []) {
+        for (const action of rnd.actions || []) {
+          if (!roundsByActor[action.actor]) { roundsByActor[action.actor] = []; actorOrder.push(action.actor); }
+          roundsByActor[action.actor].push({
+            n: rnd.round_number,
+            action: action.action,
+            messages: action.public_messages || [],
+          });
+        }
+      }
+      for (const name of Object.keys(simByName)) {
+        if (!roundsByActor[name]) { actorOrder.push(name); roundsByActor[name] = []; }
+      }
+      if (!actorOrder.length) {
+        root.innerHTML = '<div class="ov-empty">실행이 끝나면 기업별 전망·라운드 전개·시나리오가 여기에 정리됩니다.</div>';
+        return;
+      }
+
+      const headline = rounds.headline || firstSentence(rounds.final_market_state)
+        || comparison.event_summary || (data.simulation || {}).event_summary || "";
+      const answer = comparison.executive_answer || (data.simulation || {}).executive_answer || "";
+      const signals = (scenarios.key_signposts || []).slice(0, 3);
+
+      let html = `<div class="ov-head"><div class="ov-headline">${escapeHtml(headline)}</div>`;
+      if (answer) html += `<div class="ov-answer">${escapeHtml(answer)}</div>`;
+      if (signals.length) html += `<div class="ov-signals">관찰 신호: ${signals.map(escapeHtml).join(" · ")}</div>`;
+      html += `</div>`;
+
+      html += `<div class="ov-section-title">기업별 전망 · 라운드 전개</div><div class="ov-cards">`;
+      for (const actor of actorOrder) {
+        const outlook = outlooks[actor];
+        const comp = compByName[actor];
+        const sim = simByName[actor];
+        const isCluster = actor.includes("합의") || actor.toLowerCase().includes("consensus");
+        html += `<div class="ov-card"><div class="ov-card-top"><span class="ov-card-name">${escapeHtml(actor)}`
+          + (isCluster ? '<span class="ov-kind">섹터 합의</span>' : "") + `</span>`;
+        if (outlook) {
+          const [label, cls] = OV_DIRECTIONS[outlook.direction] || ["→", "neutral"];
+          html += `<span class="ov-outlook ${cls}">${label}</span>`;
+        }
+        html += `</div>`;
+        const position = (comp && comp.strategic_position) || (outlook && outlook.rationale)
+          || (sim && firstSentence(sim.executive_answer)) || "";
+        if (position) html += `<div class="ov-position">${escapeHtml(clipText(position, 160))}</div>`;
+        const confidenceBits = [];
+        if (outlook && outlook.conviction) confidenceBits.push(`전망 확신 ${OV_LEVELS[outlook.conviction] || outlook.conviction}`);
+        if (sim && typeof sim.overall_confidence === "number") confidenceBits.push(`전략 확신도 ${Math.round(sim.overall_confidence * 100)}%`);
+        if (comp && comp.bargaining_power) confidenceBits.push(`협상력 ${OV_LEVELS[comp.bargaining_power] || comp.bargaining_power}`);
+        if (confidenceBits.length) html += `<div class="ov-conf">${confidenceBits.join(" · ")}</div>`;
+        const timeline = roundsByActor[actor] || [];
+        if (timeline.length) {
+          html += `<div class="ov-timeline">`;
+          for (const step of timeline) {
+            const message = step.messages.length
+              ? ` <span class="ov-msg">✉ ${escapeHtml(step.messages[0].to)}</span>` : "";
+            html += `<div class="ov-round"><span class="ov-round-num">R${step.n}</span>`
+              + `<span class="ov-round-text">${escapeHtml(clipText(step.action, 160))}${message}</span></div>`;
+          }
+          html += `</div>`;
+        }
+        html += `</div>`;
+      }
+      html += `</div>`;
+
+      const branchDefs = [
+        ["base_case", "기준 경로"],
+        ["upside_case", "긍정 전개"],
+        ["downside_case", "부정 전개"],
+        ["policy_or_supply_shock_case", "외부 충격"],
+      ];
+      const branches = branchDefs.filter(([key]) => scenarios[key]);
+      if (branches.length) {
+        const probLabels = { high: "확률 높음", medium: "확률 중간", low: "확률 낮음" };
+        html += `<div class="ov-section-title">시나리오 분기</div><div class="ov-scenarios">`;
+        for (const [key, label] of branches) {
+          const branch = scenarios[key];
+          const head = branch.headline || branch.name || branch.core_assumption || "";
+          const trigger = (branch.trigger_conditions || [])[0] || "";
+          html += `<div class="ov-scenario"><div class="ov-scenario-kind">${label}`
+            + `<span class="ov-prob ${escapeHtml(branch.probability || "")}">${probLabels[branch.probability] || ""}</span></div>`
+            + `<div class="ov-scenario-head">${escapeHtml(clipText(head, 110))}</div>`
+            + (trigger ? `<div class="ov-scenario-trigger">발동: ${escapeHtml(clipText(trigger, 90))}</div>` : "")
+            + `</div>`;
+        }
+        html += `</div>`;
+      }
+      root.innerHTML = html;
+    }
+
     function renderResult(data) {
         renderSummary(data);
+        renderOverview(data);
         if (data.result_type === "multi_company_comparison") {
           setText("report", data.comparison_markdown || "");
           setText("comparison", JSON.stringify(data.comparison, null, 2));
