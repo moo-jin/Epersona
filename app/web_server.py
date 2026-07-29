@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import queue
+import socket
 import threading
 import time
 import uuid
@@ -518,8 +519,34 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Origin", "*")
 
 
+class ExclusiveThreadingHTTPServer(ThreadingHTTPServer):
+    """Refuse to share the port.
+
+    Windows treats SO_REUSEADDR as "bind even if another process already listens
+    here", so a second server instance silently coexists and browser requests get
+    routed between the two — which surfaces as random 'Failed to fetch' errors.
+    """
+
+    allow_reuse_address = False
+
+    def server_bind(self) -> None:
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+
 def main() -> None:
-    server = ThreadingHTTPServer((HOST, PORT), Handler)
+    try:
+        server = ExclusiveThreadingHTTPServer((HOST, PORT), Handler)
+    except OSError:
+        try:
+            print(
+                f"포트 {PORT}가 이미 사용 중입니다. 다른 서버 인스턴스가 실행 중입니다.\n"
+                f"기존 창의 서버를 그대로 쓰거나, 종료한 뒤 다시 실행하세요."
+            )
+        except (OSError, UnicodeEncodeError):
+            print(f"Port {PORT} is already in use by another server instance.")
+        raise SystemExit(1) from None
     try:
         print(f"Corporate Persona Simulator web UI: http://{HOST}:{PORT}")
     except (AttributeError, OSError):

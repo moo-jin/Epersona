@@ -101,3 +101,51 @@ def test_multi_agent_rounds_default_env_count(monkeypatch):
     )
     assert len(result.rounds) == 2  # shock + 1
     assert synthesizer.openai_client.move_calls == 1
+
+
+class TargetingFakeClient(FakeRoundClient):
+    """NVIDIA's round-1 move targets SK hynix; capture what each actor receives."""
+
+    def __init__(self):
+        super().__init__()
+        self.received = {}
+
+    def generate_agent_round_move(self, actor, round_number, moves_that_targeted_you=None, **kwargs):
+        self.received.setdefault(round_number, {})[actor] = list(moves_that_targeted_you or [])
+        self.move_calls += 1
+        affects = ["sk hynix"] if actor == "NVIDIA" else ["nvidia"]
+        return AgentRoundMove(
+            actor=actor,
+            action=f"{actor} r{round_number} strike",
+            rationale="private",
+            public_signal="signal",
+            affects=affects,
+            internal_moves=["move"],
+            public_messages=[],
+            confidence=0.5,
+        )
+
+
+def test_targeted_moves_are_routed_to_the_target_next_round(monkeypatch):
+    monkeypatch.setenv("ROUND_SIM_MULTI_AGENT", "1")
+    monkeypatch.setenv("ROUND_SIM_PARALLEL", "0")
+    synthesizer = ComparisonSynthesizer(openai_client=TargetingFakeClient())
+    synthesizer.simulate_rounds(
+        event="HBM shortage",
+        company_payloads=[_payload("NVIDIA"), _payload("SK hynix")],
+        comparison=sample_comparison(),
+        interaction_graph=sample_interaction_graph(),
+        selected_companies=["NVIDIA", "SK hynix"],
+        round_count=2,
+        stream_api_output=False,
+    )
+    received = synthesizer.openai_client.received
+    # Round 1: nothing targeted anyone yet.
+    assert received[1]["NVIDIA"] == []
+    assert received[1]["SK hynix"] == []
+    # Round 2: each actor receives the move that targeted them in round 1.
+    assert any("NVIDIA r1" in item["action"] for item in received[2]["SK hynix"])
+    assert any(item["from"] == "NVIDIA" for item in received[2]["SK hynix"])
+    assert any(item["from"] == "SK hynix" for item in received[2]["NVIDIA"])
+    # Nobody receives their own move back.
+    assert all(item["from"] != "NVIDIA" for item in received[2]["NVIDIA"])

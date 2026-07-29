@@ -264,6 +264,11 @@ Round dynamics (critical):
   exact names from the observable record.
 - If nothing new happened that affects you, create the new fact yourself: preempt, provoke,
   or consolidate.
+- MANDATORY RESPONSES: moves_that_targeted_you lists last round's actions aimed at YOU, and
+  messages_addressed_to_you lists public statements sent to YOU. If either is non-empty, your
+  rationale MUST explicitly address EACH item by the sender's name — counter it, absorb it,
+  negotiate, or deliberately let it pass with a stated reason. Silently ignoring an attack or
+  an offer is not a strategy; real markets read silence as weakness.
 
 Information rules (strict):
 1. You know: your own briefing, the event, the value-chain graph, your OWN previous moves with
@@ -1028,6 +1033,7 @@ class OpenAIClient:
         graph_nodes: list[dict[str, Any]],
         your_previous_moves: list[dict[str, Any]] | None = None,
         messages_addressed_to_you: list[dict[str, Any]] | None = None,
+        moves_that_targeted_you: list[dict[str, Any]] | None = None,
         mode: str = "fast",
         language: str = "default",
         monitor_callback: Callable[[str], None] | None = None,
@@ -1043,6 +1049,7 @@ class OpenAIClient:
             "your_briefing": actor_briefing,
             "your_previous_moves": your_previous_moves or [],
             "messages_addressed_to_you": messages_addressed_to_you or [],
+            "moves_that_targeted_you": moves_that_targeted_you or [],
             "observable_history": observable_history,
             "interaction_graph_nodes": graph_nodes,
         }

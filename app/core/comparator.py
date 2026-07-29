@@ -258,6 +258,7 @@ class ComparisonSynthesizer:
         # Public statements addressed to a specific actor last round, delivered to that
         # actor (and only highlighted to them) at the start of the next round.
         pending_messages: dict[str, list[dict[str, Any]]] = {}
+        pending_targeted: dict[str, list[dict[str, Any]]] = {}
 
         def match_actor_name(raw: str) -> str | None:
             token = "".join(ch for ch in str(raw).casefold() if ch.isalnum())
@@ -284,6 +285,7 @@ class ComparisonSynthesizer:
                     graph_nodes=graph_nodes,
                     your_previous_moves=private_memory.get(actor_name, [])[-2:],
                     messages_addressed_to_you=pending_messages.get(actor_name, []),
+                    moves_that_targeted_you=pending_targeted.get(actor_name, []),
                     mode=mode,
                     language=language,
                     monitor_callback=monitor_callback,
@@ -319,10 +321,23 @@ class ComparisonSynthesizer:
             round_actions: list[RoundAction] = []
             public_moves: list[dict[str, Any]] = []
             pending_messages = {}
+            pending_targeted = {}
             for actor_name, _ in actors:
                 move = moves_by_actor.get(actor_name)
                 if move is None:
                     continue
+                # A move whose affects resolve to another actor is a targeted action:
+                # the target receives it next round and must visibly respond to it.
+                for affected in move.affects:
+                    target = match_actor_name(str(affected))
+                    if target and target != actor_name:
+                        pending_targeted.setdefault(target, []).append(
+                            {
+                                "from": actor_name,
+                                "action": self._clip(move.action, 200),
+                                "public_signal": self._clip(move.public_signal, 140),
+                            }
+                        )
                 directed = []
                 for message in move.public_messages:
                     recipient = match_actor_name(message.to)
