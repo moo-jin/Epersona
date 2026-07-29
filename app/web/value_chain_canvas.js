@@ -47,8 +47,13 @@
     let globeSpinPauseUntil = 0;
     const GLOBE_RADIUS = 400;
     const GLOBE_TILT = 0.42;
-    let particles = [];
+    let flows = [];
+    let flashes = [];
     let bubbles = [];
+    let beats = [];
+    let roundClock = 0;
+    let beatsActivated = 0;
+    const BEAT_SECONDS = 2.6; // one actor's move is spotlighted per beat
     let activeNodeIds = [];
     let activeEdgeKeys = [];
     let selectedNodeId = "";
@@ -146,8 +151,12 @@
 
     function clear(message) {
       data = null;
-      particles = [];
+      flows = [];
+      flashes = [];
       bubbles = [];
+      beats = [];
+      roundClock = 0;
+      beatsActivated = 0;
       activeNodeIds = [];
       activeEdgeKeys = [];
       selectedNodeId = "";
@@ -168,8 +177,12 @@
 
     function load(nextData) {
       data = nextData;
-      particles = [];
+      flows = [];
+      flashes = [];
       bubbles = [];
+      beats = [];
+      roundClock = 0;
+      beatsActivated = 0;
       activeNodeIds = [];
       activeEdgeKeys = [];
       selectedNodeId = "";
@@ -225,6 +238,14 @@
         </div>
         <div class="value-chain-legend-row">
           ${relationshipItems.map((item) => legendItem(item)).join("")}
+        </div>
+        <div class="value-chain-list-title" style="margin-top:8px">라운드 영향 흐름</div>
+        <div class="value-chain-legend-row">
+          ${legendItem({color: "#f87171", label: "압박·제약"})}
+          ${legendItem({color: "#4ade80", label: "공급·협력"})}
+          ${legendItem({color: "#facc15", label: "규제"})}
+          ${legendItem({color: "#60a5fa", label: "의존·기타"})}
+          ${legendItem({color: "#7dd3fc", label: "공개 메시지"})}
         </div>
       `;
     }
@@ -379,38 +400,92 @@
       activeNodeIds = [];
       activeEdgeKeys = [];
       bubbles = [];
-      let bubbleDelay = 0;
+      flows = [];
+      flashes = [];
+      beats = [];
+      roundClock = 0;
+      beatsActivated = 0;
       for (const action of round.actions) {
         if (!action.actorId) continue;
         const node = nodeById(action.actorId);
         if (!node) continue;
-        activeNodeIds.push(node.id);
-        // Bubbles appear one at a time so they stop piling on top of each other.
+        const beatIndex = beats.length;
+        beats.push({
+          actorId: node.id,
+          targets: (action.targets.length ? action.targets : connectedTargets(node.id)).slice(0, 3),
+          messages: (action.publicMessages || []).filter((message) => message.targetId),
+        });
+        // One bubble per beat; it stays visible (dimmed) until the round ends.
         bubbles.push({
           x: node.x,
           y: node.y - node.radius - 24,
           text: clipBubbleText(action.text, 90),
           color: node.color,
           opacity: 1,
-          life: 5.2,
-          delay: bubbleDelay,
-        });
-        bubbleDelay += 1.1;
-        const targets = action.targets.length ? action.targets : connectedTargets(node.id);
-        targets.slice(0, 3).forEach((targetId) => {
-          activeEdgeKeys.push(edgeKey(node.id, targetId));
-          launchParticles(node.id, targetId, node.color);
-        });
-        // Directed public messages fly as light-blue particles to their recipients.
-        (action.publicMessages || []).forEach((message) => {
-          if (!message.targetId) return;
-          activeEdgeKeys.push(edgeKey(node.id, message.targetId));
-          launchParticles(node.id, message.targetId, "#7dd3fc");
+          beatIndex,
+          delay: beatIndex * BEAT_SECONDS,
         });
       }
-      focusActiveNodes();
+      focusActiveNodes(beats.map((beat) => beat.actorId));
       renderRoundLog();
       setPanel("round");
+    }
+
+    // Influence flows are colored by the relationship they travel on, so the
+    // animation itself says whether a move is pressure, supply, or regulation.
+    const FLOW_COLORS = {
+      pressures: "#f87171",
+      constrains: "#f87171",
+      competes_with: "#fb923c",
+      supplies_to: "#4ade80",
+      enables: "#4ade80",
+      partners_with: "#4ade80",
+      regulates: "#facc15",
+    };
+
+    function addFlow(fromId, toId, beatIndex, isMessage) {
+      if (!nodeById(fromId) || !nodeById(toId)) return;
+      const edge = data.edges.find((item) =>
+        (item.from === fromId && item.to === toId) || (item.from === toId && item.to === fromId));
+      const color = isMessage ? "#7dd3fc" : (edge && FLOW_COLORS[edge.relationship]) || "#60a5fa";
+      flows.push({fromId, toId, color, beatIndex, isMessage, dashOffset: 0});
+    }
+
+    function activateBeat(index) {
+      const beat = beats[index];
+      if (!beat) return;
+      if (!activeNodeIds.includes(beat.actorId)) activeNodeIds.push(beat.actorId);
+      beat.targets.forEach((targetId) => {
+        activeEdgeKeys.push(edgeKey(beat.actorId, targetId));
+        addFlow(beat.actorId, targetId, index, false);
+        flashes.push({nodeId: targetId, t: 0});
+      });
+      beat.messages.forEach((message) => {
+        activeEdgeKeys.push(edgeKey(beat.actorId, message.targetId));
+        addFlow(beat.actorId, message.targetId, index, true);
+        flashes.push({nodeId: message.targetId, t: 0});
+      });
+    }
+
+    function currentBeatIndex() {
+      return beats.length ? Math.floor(roundClock / BEAT_SECONDS) : -1;
+    }
+
+    // While a beat is playing, only its actor and targets stay bright.
+    function spotlightSet() {
+      const index = currentBeatIndex();
+      if (index < 0 || index >= beats.length) return null;
+      const beat = beats[index];
+      return new Set([beat.actorId, ...beat.targets, ...beat.messages.map((message) => message.targetId)]);
+    }
+
+    function scheduleNextRound() {
+      // Wait for every beat of the current round plus a reading pause.
+      const duration = Math.max(7.6, beats.length * BEAT_SECONDS + 3) * 1000;
+      autoPlayTimer = window.setTimeout(() => {
+        playRound();
+        scheduleNextRound();
+      }, duration);
     }
 
     function startAutoPlay() {
@@ -419,11 +494,11 @@
       autoPlaying = true;
       if (autoButton) autoButton.textContent = "일시정지";
       playRound(currentRoundIndex < 0 ? 0 : currentRoundIndex);
-      autoPlayTimer = window.setInterval(() => playRound(), 7600);
+      scheduleNextRound();
     }
 
     function stopAutoPlay() {
-      if (autoPlayTimer) window.clearInterval(autoPlayTimer);
+      if (autoPlayTimer) window.clearTimeout(autoPlayTimer);
       autoPlayTimer = null;
       autoPlaying = false;
       if (autoButton) autoButton.textContent = "자동 재생";
@@ -454,28 +529,12 @@
         || activeNodeIds.includes(edge.to);
     }
 
-    function launchParticles(fromId, toId, color) {
-      const from = nodeById(fromId);
-      const to = nodeById(toId);
-      if (!from || !to) return;
-      for (let i = 0; i < 3; i += 1) {
-        particles.push({
-          fromX: from.x,
-          fromY: from.y,
-          toX: to.x,
-          toY: to.y,
-          color,
-          progress: Math.random() * 0.18,
-          speed: 0.18 + Math.random() * 0.22,
-          offset: (Math.random() - 0.5) * 18,
-        });
-      }
-    }
-
-    function focusActiveNodes() {
-      if (!activeNodeIds.length) return;
+    function focusActiveNodes(ids) {
+      const focusIds = ids && ids.length ? ids : activeNodeIds;
+      if (!focusIds.length) return;
       const rect = canvas.getBoundingClientRect();
-      const activeNodes = activeNodeIds.map(nodeById).filter(Boolean);
+      const activeNodes = focusIds.map(nodeById).filter(Boolean);
+      if (!activeNodes.length) return;
       const avgX = activeNodes.reduce((sum, node) => sum + node.x, 0) / activeNodes.length;
       const avgY = activeNodes.reduce((sum, node) => sum + node.y, 0) / activeNodes.length;
       camera.targetZoom = Math.max(camera.targetZoom, 0.9);
@@ -492,18 +551,29 @@
         if (!dragging && performance.now() > globeSpinPauseUntil) globeTheta += dt * 0.1;
         updateGlobePositions();
       }
-      particles = particles.filter((particle) => {
-        particle.progress += particle.speed * dt;
-        return particle.progress < 1;
-      });
-      bubbles = bubbles.filter((bubble) => {
-        if (bubble.delay && bubble.delay > 0) {
-          bubble.delay -= dt;
-          return true;
+      if (beats.length) {
+        roundClock += dt;
+        while (beatsActivated < beats.length && roundClock >= beatsActivated * BEAT_SECONDS) {
+          activateBeat(beatsActivated);
+          beatsActivated += 1;
         }
-        bubble.life -= dt;
-        if (bubble.life < 0.6) bubble.opacity = Math.max(0, bubble.life / 0.6);
-        return bubble.life > 0;
+      }
+      flows.forEach((flow) => {
+        flow.dashOffset -= dt * 46;
+      });
+      flashes = flashes.filter((flash) => {
+        flash.t += dt;
+        return flash.t < 0.7;
+      });
+      // Bubbles persist for the whole round; past beats settle to half opacity.
+      const beatNow = currentBeatIndex();
+      bubbles.forEach((bubble) => {
+        if (bubble.delay > 0) {
+          bubble.delay -= dt;
+          return;
+        }
+        const target = bubble.beatIndex === beatNow ? 1 : 0.5;
+        bubble.opacity += (target - bubble.opacity) * Math.min(1, dt * 5);
       });
     }
 
@@ -525,9 +595,38 @@
         drawStageLanes();
       }
       drawEdges();
-      drawParticles();
+      drawFlows();
       drawNodes();
+      drawFlashes();
       drawBubbles();
+      ctx.restore();
+      drawRoundBanner(rect);
+    }
+
+    function drawRoundBanner(rect) {
+      if (!data || currentRoundIndex < 0 || !data.rounds[currentRoundIndex]) return;
+      const round = data.rounds[currentRoundIndex];
+      const title = String(round.title || "").slice(0, 60);
+      ctx.save();
+      ctx.fillStyle = "rgba(5,8,13,0.78)";
+      ctx.fillRect(0, 0, rect.width, 34);
+      ctx.fillStyle = "#e5edf7";
+      ctx.font = "bold 14px Segoe UI, Arial";
+      ctx.textAlign = "left";
+      ctx.fillText(`라운드 ${round.number}/${data.rounds.length}`, 14, 22);
+      ctx.fillStyle = "rgba(229,237,247,0.72)";
+      ctx.font = "12.5px Segoe UI, Arial";
+      ctx.fillText(title, 118, 22);
+      // Beat progress dots along the banner's right edge.
+      const beatNow = currentBeatIndex();
+      beats.forEach((beat, index) => {
+        ctx.fillStyle = index < beatsActivated
+          ? (index === beatNow ? "#67e8f9" : "rgba(229,237,247,0.55)")
+          : "rgba(229,237,247,0.18)";
+        ctx.beginPath();
+        ctx.arc(rect.width - 16 - (beats.length - 1 - index) * 14, 17, 3.4, 0, Math.PI * 2);
+        ctx.fill();
+      });
       ctx.restore();
     }
 
@@ -908,18 +1007,52 @@
       ctx.restore();
     }
 
-    function drawParticles() {
-      particles.forEach((particle) => {
-        const t = particle.progress;
-        const x = particle.fromX + (particle.toX - particle.fromX) * t;
-        const y = particle.fromY + (particle.toY - particle.fromY) * t + particle.offset * Math.sin(t * Math.PI);
-        ctx.fillStyle = particle.color;
-        ctx.shadowColor = particle.color;
-        ctx.shadowBlur = 12;
+    // Influence travels along the drawn relationship curve as an animated dash,
+    // so causality reads on the edge itself. The current beat's flows are bright
+    // and moving; past beats settle into a faint persistent tint so the round's
+    // "who hit whom" stays reconstructable until the next round plays.
+    function drawFlows() {
+      const beatNow = currentBeatIndex();
+      flows.forEach((flow) => {
+        const from = nodeById(flow.fromId);
+        const to = nodeById(flow.toId);
+        if (!from || !to) return;
+        if (!isNodeVisible(from) || !isNodeVisible(to)) return;
+        if (viewMode === "globe" && ((from.depth ?? 1) <= 0 || (to.depth ?? 1) <= 0)) return;
+        const live = flow.beatIndex === beatNow;
+        ctx.save();
+        ctx.globalAlpha = live ? 0.95 : 0.32;
+        ctx.strokeStyle = flow.color;
+        ctx.lineWidth = live ? (flow.isMessage ? 2 : 3.2) : 1.6;
+        ctx.setLineDash(live ? (flow.isMessage ? [4, 10] : [13, 9]) : [3, 7]);
+        ctx.lineDashOffset = flow.dashOffset;
+        ctx.shadowColor = flow.color;
+        ctx.shadowBlur = live ? 10 : 0;
+        const dx = to.x - from.x;
         ctx.beginPath();
-        ctx.arc(x, y, 3.5, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.shadowBlur = 0;
+        ctx.moveTo(from.x, from.y);
+        ctx.bezierCurveTo(from.x + dx * 0.5, from.y, from.x + dx * 0.5, to.y, to.x, to.y);
+        ctx.stroke();
+        ctx.restore();
+      });
+      ctx.setLineDash([]);
+    }
+
+    // A one-shot expanding ring marks the recipient the moment a move lands.
+    function drawFlashes() {
+      flashes.forEach((flash) => {
+        const node = nodeById(flash.nodeId);
+        if (!node || !isNodeVisible(node)) return;
+        if (viewMode === "globe" && (node.depth ?? 1) <= 0) return;
+        const progress = flash.t / 0.7;
+        ctx.save();
+        ctx.globalAlpha = 0.8 * (1 - progress);
+        ctx.strokeStyle = "#e5edf7";
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.arc(node.x, node.y, node.radius + 6 + progress * 34, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
       });
     }
 
@@ -929,9 +1062,11 @@
         nodes = [...nodes].sort((a, b) => (a.depth ?? 1) - (b.depth ?? 1));
       }
       const labelJobs = [];
+      const spot = spotlightSet();
       nodes.forEach((node) => {
         const active = activeNodeIds.includes(node.id);
         const selected = selectedNodeId === node.id;
+        const dimmed = Boolean(spot) && !spot.has(node.id) && !selected;
         const outlook = node.outlook;
         const backSide = viewMode === "globe" && (node.depth ?? 1) <= 0;
         const depthScale = viewMode === "globe" && node.depth !== undefined
@@ -945,6 +1080,7 @@
         ctx.translate(node.x, node.y);
         ctx.scale(scale, scale);
         if (backSide) ctx.globalAlpha = 0.16;
+        else if (dimmed) ctx.globalAlpha = 0.4;
         ctx.shadowColor = outlook ? outlook.color : node.color;
         ctx.shadowBlur = outlook ? 26 : node.isBottleneck || active || selected ? 24 : 0;
         ctx.fillStyle = "rgba(12,17,27,0.96)";
@@ -958,11 +1094,11 @@
         ctx.stroke();
         ctx.shadowBlur = 0;
         ctx.strokeStyle = node.color;
-        ctx.globalAlpha = backSide ? 0.16 : 0.5;
+        ctx.globalAlpha = backSide ? 0.16 : dimmed ? 0.24 : 0.5;
         ctx.beginPath();
         ctx.arc(0, 0, node.radius - 8, 0, Math.PI * 2);
         ctx.stroke();
-        ctx.globalAlpha = backSide ? 0.16 : 1;
+        ctx.globalAlpha = backSide ? 0.16 : dimmed ? 0.4 : 1;
         if (outlook) {
           // The outlook arrow is a key signal and tiny, so it always draws.
           ctx.textAlign = "center";
@@ -971,7 +1107,7 @@
           ctx.fillText(outlook.arrow, 0, node.isBottleneck ? node.radius + 22 : -node.radius - 12);
         }
         ctx.restore();
-        if (!backSide) labelJobs.push({node, scale, active, selected});
+        if (!backSide) labelJobs.push({node, scale, active, selected, dimmed});
       });
       drawNodeLabels(labelJobs);
     }
@@ -1003,6 +1139,7 @@
         if (collides && !mustShow) return;
         placed.push(rect);
         ctx.save();
+        if (job.dimmed) ctx.globalAlpha = 0.45;
         ctx.translate(node.x, node.y);
         ctx.scale(scale, scale);
         ctx.textAlign = "center";
@@ -1029,8 +1166,10 @@
     }
 
     function drawBubbles() {
-      bubbles.forEach((bubble) => {
-        if (bubble.delay && bubble.delay > 0) return;
+      // Faded past-beat bubbles draw first so the current beat sits on top.
+      const visible = bubbles.filter((bubble) => !(bubble.delay > 0));
+      visible.sort((a, b) => a.opacity - b.opacity);
+      visible.forEach((bubble) => {
         const width = 250;
         const lines = wrapText(bubble.text, width - 24);
         const height = lines.length * 17 + 24;
@@ -1180,7 +1319,8 @@
             }
           });
           if (viewMode === "globe") updateGlobePositions();
-          particles = [];
+          flows = [];
+          flashes = [];
           bubbles = [];
         }
         fitView();
@@ -1193,7 +1333,11 @@
         activeNodeIds = [];
         activeEdgeKeys = [];
         bubbles = [];
-        particles = [];
+        flows = [];
+        flashes = [];
+        beats = [];
+        roundClock = 0;
+        beatsActivated = 0;
         currentRoundIndex = -1;
         renderRoundLog();
         fitView();
