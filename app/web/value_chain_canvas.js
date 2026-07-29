@@ -1012,6 +1012,7 @@
         flowPairs.add(`${flow.fromId}→${flow.toId}`);
         flowPairs.add(`${flow.toId}→${flow.fromId}`);
       });
+      const selecting = Boolean(selectedNodeId && nodeById(selectedNodeId));
       data.edges.forEach((edge) => {
         const from = edgeEndpoint(edge, "from");
         const to = edgeEndpoint(edge, "to");
@@ -1020,7 +1021,11 @@
         if (viewMode === "globe" && ((from.depth ?? 1) <= 0 || (to.depth ?? 1) <= 0)) return;
         const hasFlow = flowPairs.has(`${edge.from}→${edge.to}`);
         const selTouch = selectedNodeId && (edge.from === selectedNodeId || edge.to === selectedNodeId);
+        // While a node is selected, everything not touching it goes near-black.
+        const mutedBySelection = selecting && !selTouch;
         const active = !hasFlow && (isActiveEdge(edge) || selTouch);
+        ctx.save();
+        if (mutedBySelection) ctx.globalAlpha = 0.12;
         ctx.strokeStyle = hasFlow
           ? "rgba(255,255,255,0.06)"
           : active ? edge.color : "rgba(255,255,255,0.13)";
@@ -1031,12 +1036,13 @@
         ctx.bezierCurveTo(from.x + dx * 0.5, from.y, from.x + dx * 0.5, to.y, to.x, to.y);
         ctx.stroke();
         drawArrowHead(from, to, edge, active);
-        if (active || camera.zoom > 0.8) {
+        if (!mutedBySelection && (active || camera.zoom > 0.8)) {
           ctx.fillStyle = active ? edge.color : "rgba(255,255,255,0.42)";
           ctx.font = "9px Consolas, monospace";
           ctx.textAlign = "center";
           ctx.fillText(edge.label, (from.x + to.x) / 2, (from.y + to.y) / 2 - 8);
         }
+        ctx.restore();
       });
     }
 
@@ -1065,6 +1071,7 @@
     // "who hit whom" stays reconstructable until the next round plays.
     function drawFlows() {
       const beatNow = currentBeatIndex();
+      const selecting = Boolean(selectedNodeId && nodeById(selectedNodeId));
       flows.forEach((flow) => {
         const from = nodeById(flow.fromId);
         const to = nodeById(flow.toId);
@@ -1072,8 +1079,12 @@
         if (!isNodeVisible(from) || !isNodeVisible(to)) return;
         if (viewMode === "globe" && ((from.depth ?? 1) <= 0 || (to.depth ?? 1) <= 0)) return;
         const live = flow.beatIndex === beatNow;
+        const involvesSelection = flow.fromId === selectedNodeId || flow.toId === selectedNodeId;
         ctx.save();
-        ctx.globalAlpha = live ? 0.95 : 0.32;
+        // Flows unrelated to the selected node go near-black with the edges.
+        ctx.globalAlpha = selecting && !involvesSelection
+          ? (live ? 0.08 : 0.04)
+          : live ? 0.95 : 0.32;
         ctx.strokeStyle = flow.color;
         ctx.lineWidth = live ? (flow.isMessage ? 2 : 3.2) : 1.6;
         ctx.setLineDash(live ? (flow.isMessage ? [4, 10] : [13, 9]) : [3, 7]);
