@@ -385,7 +385,7 @@
     }
     .value-chain-shell {
       display: grid;
-      grid-template-columns: minmax(0, 1fr) 340px;
+      grid-template-columns: minmax(0, 1fr) 400px;
       min-height: 620px;
       color: #e5edf7;
     }
@@ -441,6 +441,7 @@
     }
     .value-chain-panel {
       min-height: 620px;
+      max-height: 620px;
       border-left: 1px solid rgba(148, 163, 184, .22);
       background: rgba(8, 13, 24, .96);
       display: grid;
@@ -492,6 +493,9 @@
       margin: 6px 0 14px;
       padding-left: 18px;
       color: #cbd5e1;
+    }
+    .value-chain-panel li {
+      margin: 5px 0;
     }
     .value-chain-panel-title {
       color: #67e8f9;
@@ -588,7 +592,7 @@
       .grid { grid-template-columns: 1fr; }
       .api-row { grid-template-columns: 1fr; }
       .value-chain-shell { grid-template-columns: 1fr; }
-      .value-chain-panel { border-left: 0; border-top: 1px solid rgba(148, 163, 184, .22); }
+      .value-chain-panel { border-left: 0; border-top: 1px solid rgba(148, 163, 184, .22); min-height: 0; max-height: 480px; }
     }
   </style>
 </head>

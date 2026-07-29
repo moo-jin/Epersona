@@ -188,6 +188,9 @@ Rules:
 8. Keep relationships grounded in the provided inputs. Use unknowns instead of inventing unsupported facts.
 9. Use stable, simple node ids and make RoundAction.affects easy to match to node labels later.
 10. Include bottleneck nodes, leverage shifts, unknowns, and confidence.
+    bottleneck_nodes must list node LABELS (short, in the output language), never raw node ids
+    like "hbm" or "datacenter". leverage_shifts and unknowns are shown to the user verbatim:
+    write them in the output language as one short sentence each.
 11. LABELS: node labels are painted directly on a canvas, so keep them SHORT — at most 18
     characters, in the requested output language (keep real company names as-is). NEVER put
     parenthetical example lists in a label ("Cloud Buyers (e.g. Amazon, ...)" is wrong);
@@ -1766,4 +1769,9 @@ class OpenAIClient:
     def _language_instruction(language: str) -> str:
         if language == "english":
             return "Write all user-facing fields in English."
-        return "Write user-facing fields in the same language as the event when practical; otherwise use Korean."
+        return (
+            "EVERY free-text field is user-facing — including list items such as "
+            "leverage_shifts, unknowns, bottlenecks, watch_items, and trigger conditions. "
+            "Write them all in the same language as the event (otherwise Korean); never mix "
+            "languages within one response. Keep proper nouns, company names, and tickers as-is."
+        )
