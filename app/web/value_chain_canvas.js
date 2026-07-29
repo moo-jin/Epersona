@@ -11,6 +11,21 @@
     }[char]));
   }
 
+  // Cut at a sentence end (or a word boundary) so bubble text never stops mid-word.
+  function clipBubbleText(text, limit) {
+    const value = String(text || "").trim();
+    if (value.length <= limit) return value;
+    const head = value.slice(0, limit);
+    let cut = -1;
+    ["다. ", ". ", "! ", "? "].forEach((mark) => {
+      const idx = head.lastIndexOf(mark);
+      if (idx >= 0 && idx + mark.length - 1 > cut) cut = idx + mark.length - 1;
+    });
+    if (cut >= limit * 0.35) return head.slice(0, cut).trim();
+    const space = head.lastIndexOf(" ");
+    return (space > limit * 0.5 ? head.slice(0, space) : head).trim() + "…";
+  }
+
   function createValueChainCanvas(options) {
     const canvas = options.canvas;
     const empty = options.empty;
@@ -29,6 +44,7 @@
     let companiesOnly = false;
     let viewMode = "chain"; // chain | map | globe
     let globeTheta = 0;
+    let globeSpinPauseUntil = 0;
     const GLOBE_RADIUS = 400;
     const GLOBE_TILT = 0.42;
     let particles = [];
@@ -138,15 +154,15 @@
       currentRoundIndex = -1;
       stopAutoPlay();
       setPanel("overview");
-      empty.textContent = message || "Run a multi-company comparison to render an AI-generated value chain.";
+      empty.textContent = message || "여러 기업 비교를 실행하면 AI 가치사슬이 그려집니다.";
       empty.style.display = "grid";
-      detail.innerHTML = "<div class=\"value-chain-panel-title\">Node Detail</div><p>Select a node after rendering.</p>";
-      if (overview) overview.innerHTML = "<div class=\"value-chain-panel-title\">Overview</div><p>No value chain loaded.</p>";
-      if (scenarioDetail) scenarioDetail.innerHTML = "<div class=\"value-chain-panel-title\">Scenario</div><p>No scenario loaded.</p>";
-      summary.innerHTML = "No value chain loaded.";
+      detail.innerHTML = "<div class=\"value-chain-panel-title\">노드 상세</div><p>렌더링 후 노드를 선택하세요.</p>";
+      if (overview) overview.innerHTML = "<div class=\"value-chain-panel-title\">개요</div><p>가치사슬이 아직 없습니다.</p>";
+      if (scenarioDetail) scenarioDetail.innerHTML = "<div class=\"value-chain-panel-title\">시나리오</div><p>시나리오가 아직 없습니다.</p>";
+      summary.innerHTML = "가치사슬이 아직 없습니다.";
       scenarioBar.innerHTML = "";
       if (legend) legend.innerHTML = "";
-      roundTitle.textContent = "No round loaded.";
+      roundTitle.textContent = "라운드 없음";
       roundLog.innerHTML = "";
     }
 
@@ -180,14 +196,14 @@
         ? `<p style="color:#facc15;font-weight:700;margin-top:6px">${escapeHtml(data.verdict.headline)}</p>`
         : "";
       summary.innerHTML = `
-        <div class="value-chain-panel-title">AI Value Chain</div>
-        <p>${escapeHtml(data.eventSummary || "No event summary returned.")}</p>
+        <div class="value-chain-panel-title">AI 가치사슬</div>
+        <p>${escapeHtml(data.eventSummary || "이벤트 요약이 없습니다.")}</p>
         ${headline}
         <div class="value-chain-metrics">
-          <span>${data.nodes.length} nodes</span>
-          <span>${data.edges.length} edges</span>
-          <span>${data.rounds.length} rounds</span>
-          <span>${Math.round((data.confidence || 0) * 100)}% confidence</span>
+          <span>노드 ${data.nodes.length}</span>
+          <span>연결 ${data.edges.length}</span>
+          <span>라운드 ${data.rounds.length}</span>
+          <span>확신도 ${Math.round((data.confidence || 0) * 100)}%</span>
         </div>
       `;
     }
@@ -203,7 +219,7 @@
       const nodeItems = (data.legend.nodeTypes || []).filter((item) => usedTypes.has(item.key));
       const relationshipItems = (data.legend.relationships || []).filter((item) => usedRelationships.has(item.key));
       legend.innerHTML = `
-        <div class="value-chain-list-title">Legend</div>
+        <div class="value-chain-list-title">범례</div>
         <div class="value-chain-legend-row">
           ${nodeItems.map((item) => legendItem(item)).join("")}
         </div>
@@ -223,7 +239,7 @@
 
     function renderScenarios() {
       if (!data || !data.scenarios.length) {
-        scenarioBar.innerHTML = "<span class=\"value-chain-muted\">No scenario branches returned.</span>";
+        scenarioBar.innerHTML = "<span class=\"value-chain-muted\">시나리오 분기가 없습니다.</span>";
         return;
       }
       scenarioBar.innerHTML = data.scenarios.map((scenario) => `
@@ -249,7 +265,7 @@
       const outlooks = (data.verdict && data.verdict.outlooks) || [];
       const outlookHtml = outlooks.length
         ? `
-        <div class="value-chain-list-title">Actor Outlooks</div>
+        <div class="value-chain-list-title">액터 전망</div>
         <ul>${outlooks.map((item) => `
           <li>
             <span style="color:${escapeHtml(item.color)};font-weight:700">${escapeHtml(item.arrow)}</span>
@@ -258,14 +274,14 @@
             ${escapeHtml(item.rationale)}
           </li>`).join("")}
         </ul>
-        <div class="value-chain-muted" style="font-size:11px">Scenario-based directional view, not investment advice.</div>`
+        <div class="value-chain-muted" style="font-size:11px">시나리오 기반 방향성 판단이며 투자 조언이 아닙니다.</div>`
         : "";
       overview.innerHTML = `
-        <div class="value-chain-panel-title">Overview</div>
+        <div class="value-chain-panel-title">개요</div>
         ${outlookHtml}
-        ${listSection("Bottlenecks", data.bottlenecks)}
-        ${listSection("Leverage Shifts", data.leverageShifts)}
-        ${listSection("Unknowns", data.unknowns)}
+        ${listSection("병목", data.bottlenecks)}
+        ${listSection("협상력 이동", data.leverageShifts)}
+        ${listSection("미확인 요소", data.unknowns)}
       `;
     }
 
@@ -275,17 +291,17 @@
       if (scenario) {
         scenarioDetail.innerHTML = `
           <div class="value-chain-panel-title">${escapeHtml(scenario.name)}</div>
-          <p><strong>Probability:</strong> ${escapeHtml(scenario.probability || "-")}</p>
+          <p><strong>확률:</strong> ${escapeHtml(scenario.probability || "-")}</p>
           <p>${escapeHtml(scenario.coreAssumption)}</p>
-          ${listSection("Trigger Conditions", scenario.triggerConditions)}
-          ${listSection("Market Implications", scenario.marketImplications)}
-          ${listSection("Early Indicators", scenario.earlyIndicators)}
+          ${listSection("발동 조건", scenario.triggerConditions)}
+          ${listSection("시장 영향", scenario.marketImplications)}
+          ${listSection("조기 신호", scenario.earlyIndicators)}
         `;
         return;
       }
       scenarioDetail.innerHTML = `
-        <div class="value-chain-panel-title">Scenario</div>
-        <p>Select Base, Upside, Downside, or Shock to inspect a branch.</p>
+        <div class="value-chain-panel-title">시나리오</div>
+        <p>기준·긍정·부정·외부 충격 분기를 선택하면 상세가 표시됩니다.</p>
       `;
     }
 
@@ -294,8 +310,8 @@
       const node = nodeById(selectedNodeId);
       if (!node) {
         detail.innerHTML = `
-          <div class="value-chain-panel-title">Node Detail</div>
-          <p>Select a node to inspect its AI-generated role and relationship context.</p>
+          <div class="value-chain-panel-title">노드 상세</div>
+          <p>노드를 클릭하면 AI가 부여한 역할과 관계가 표시됩니다.</p>
         `;
         return;
       }
@@ -307,16 +323,16 @@
         : "";
       detail.innerHTML = `
         <div class="value-chain-panel-title">${escapeHtml(node.name)}</div>
-        <p><strong>${escapeHtml(node.role)}</strong>${node.isBottleneck ? " · Bottleneck" : ""}</p>
+        <p><strong>${escapeHtml(node.role)}</strong>${node.isBottleneck ? " · 병목" : ""}</p>
         ${outlookHtml}
         <div class="value-chain-metrics">
-          <span>stage: ${escapeHtml(node.stageDetail || node.stage || "other")}</span>
-          <span>importance: ${escapeHtml(node.importance || "medium")}</span>
-          ${node.hqCountry ? `<span>HQ: ${escapeHtml(node.hqCountry)}</span>` : ""}
+          <span>단계: ${escapeHtml(node.stageDetail || node.stage || "other")}</span>
+          <span>중요도: ${escapeHtml(node.importance || "medium")}</span>
+          ${node.hqCountry ? `<span>본사: ${escapeHtml(node.hqCountry)}</span>` : ""}
         </div>
         <p>${escapeHtml(node.summary)}</p>
-        ${listSection("Representative Companies", node.members)}
-        ${listSection("Related Edges", related.map((edge) => `${edge.from} ${edge.label} ${edge.to} (${edge.valueFlow || "other"})`))}
+        ${listSection("대표 기업", node.members)}
+        ${listSection("관련 연결", related.map((edge) => `${edge.from} ${edge.label} ${edge.to} (${edge.valueFlow || "other"})`))}
       `;
     }
 
@@ -331,14 +347,14 @@
 
     function renderRoundLog() {
       if (!data || currentRoundIndex < 0 || !data.rounds[currentRoundIndex]) {
-        roundTitle.textContent = data && data.rounds.length ? "Round playback ready." : "No round loaded.";
+        roundTitle.textContent = data && data.rounds.length ? "라운드 재생 준비 완료" : "라운드 없음";
         roundLog.innerHTML = data && data.rounds.length
-          ? "<div class=\"value-chain-muted\">Use Play Round to animate AI-generated actions.</div>"
+          ? "<div class=\"value-chain-muted\">라운드 재생을 누르면 AI 행동이 순서대로 표시됩니다.</div>"
           : "";
         return;
       }
       const round = data.rounds[currentRoundIndex];
-      roundTitle.textContent = `Round ${round.number}: ${round.title}`;
+      roundTitle.textContent = `라운드 ${round.number}: ${round.title}`;
       const clampText = (text, limit) => {
         const value = String(text || "");
         return value.length > limit ? `${value.slice(0, limit - 1)}…` : value;
@@ -363,19 +379,23 @@
       activeNodeIds = [];
       activeEdgeKeys = [];
       bubbles = [];
+      let bubbleDelay = 0;
       for (const action of round.actions) {
         if (!action.actorId) continue;
         const node = nodeById(action.actorId);
         if (!node) continue;
         activeNodeIds.push(node.id);
+        // Bubbles appear one at a time so they stop piling on top of each other.
         bubbles.push({
           x: node.x,
           y: node.y - node.radius - 24,
-          text: action.text,
+          text: clipBubbleText(action.text, 90),
           color: node.color,
           opacity: 1,
-          life: 7.5,
+          life: 5.2,
+          delay: bubbleDelay,
         });
+        bubbleDelay += 1.1;
         const targets = action.targets.length ? action.targets : connectedTargets(node.id);
         targets.slice(0, 3).forEach((targetId) => {
           activeEdgeKeys.push(edgeKey(node.id, targetId));
@@ -397,7 +417,7 @@
       if (!data || !data.rounds.length) return;
       stopAutoPlay();
       autoPlaying = true;
-      if (autoButton) autoButton.textContent = "Pause";
+      if (autoButton) autoButton.textContent = "일시정지";
       playRound(currentRoundIndex < 0 ? 0 : currentRoundIndex);
       autoPlayTimer = window.setInterval(() => playRound(), 7600);
     }
@@ -406,7 +426,7 @@
       if (autoPlayTimer) window.clearInterval(autoPlayTimer);
       autoPlayTimer = null;
       autoPlaying = false;
-      if (autoButton) autoButton.textContent = "Auto Play";
+      if (autoButton) autoButton.textContent = "자동 재생";
     }
 
     function toggleAutoPlay() {
@@ -468,7 +488,8 @@
       camera.y += (camera.targetY - camera.y) * 0.12;
       camera.zoom += (camera.targetZoom - camera.zoom) * 0.12;
       if (viewMode === "globe") {
-        globeTheta += dt * 0.1;
+        // Auto-spin resumes a moment after the user stops dragging.
+        if (!dragging && performance.now() > globeSpinPauseUntil) globeTheta += dt * 0.1;
         updateGlobePositions();
       }
       particles = particles.filter((particle) => {
@@ -476,6 +497,10 @@
         return particle.progress < 1;
       });
       bubbles = bubbles.filter((bubble) => {
+        if (bubble.delay && bubble.delay > 0) {
+          bubble.delay -= dt;
+          return true;
+        }
         bubble.life -= dt;
         if (bubble.life < 0.6) bubble.opacity = Math.max(0, bubble.life / 0.6);
         return bubble.life > 0;
@@ -609,7 +634,7 @@
       ctx.fillStyle = "rgba(229,237,247,0.35)";
       ctx.font = "bold 12px Consolas, monospace";
       ctx.textAlign = "left";
-      ctx.fillText("3D GLOBE MODE — rotating by HQ location", -GLOBE_RADIUS - 60, -GLOBE_RADIUS - 40);
+      ctx.fillText("3D 지구 — 본사 위치 기준 · 드래그로 회전", -GLOBE_RADIUS - 60, -GLOBE_RADIUS - 40);
       ctx.restore();
     }
 
@@ -855,7 +880,7 @@
         ctx.bezierCurveTo(from.x + dx * 0.5, from.y, from.x + dx * 0.5, to.y, to.x, to.y);
         ctx.stroke();
         drawArrowHead(from, to, edge, active);
-        if (camera.zoom > 0.65) {
+        if (active || camera.zoom > 0.8) {
           ctx.fillStyle = active ? edge.color : "rgba(255,255,255,0.42)";
           ctx.font = "9px Consolas, monospace";
           ctx.textAlign = "center";
@@ -903,6 +928,7 @@
       if (viewMode === "globe") {
         nodes = [...nodes].sort((a, b) => (a.depth ?? 1) - (b.depth ?? 1));
       }
+      const labelJobs = [];
       nodes.forEach((node) => {
         const active = activeNodeIds.includes(node.id);
         const selected = selectedNodeId === node.id;
@@ -914,9 +940,10 @@
         // Smaller circles in geographic modes so HQ positions stay readable;
         // dense metro clusters shrink further (adaptive geoScale from the adapter).
         const modeScale = viewMode === "chain" ? 1 : 0.58 * (node.geoScale || 1);
+        const scale = depthScale * modeScale;
         ctx.save();
         ctx.translate(node.x, node.y);
-        ctx.scale(depthScale * modeScale, depthScale * modeScale);
+        ctx.scale(scale, scale);
         if (backSide) ctx.globalAlpha = 0.16;
         ctx.shadowColor = outlook ? outlook.color : node.color;
         ctx.shadowBlur = outlook ? 26 : node.isBottleneck || active || selected ? 24 : 0;
@@ -931,32 +958,71 @@
         ctx.stroke();
         ctx.shadowBlur = 0;
         ctx.strokeStyle = node.color;
-        ctx.globalAlpha = 0.5;
+        ctx.globalAlpha = backSide ? 0.16 : 0.5;
         ctx.beginPath();
         ctx.arc(0, 0, node.radius - 8, 0, Math.PI * 2);
         ctx.stroke();
-        ctx.globalAlpha = 1;
-        ctx.textAlign = "center";
-        ctx.fillStyle = "#ffffff";
-        ctx.font = "bold 13px Segoe UI, Arial";
-        ctx.fillText(node.name, 0, -2);
-        ctx.fillStyle = node.color;
-        ctx.font = "bold 8px Consolas, monospace";
-        ctx.fillText(node.role.toUpperCase(), 0, 16);
+        ctx.globalAlpha = backSide ? 0.16 : 1;
         if (outlook) {
+          // The outlook arrow is a key signal and tiny, so it always draws.
+          ctx.textAlign = "center";
           ctx.fillStyle = outlook.color;
           ctx.font = "bold 13px Segoe UI, Arial";
           ctx.fillText(outlook.arrow, 0, node.isBottleneck ? node.radius + 22 : -node.radius - 12);
         }
-        if (viewMode !== "chain" && node.hqCountry && (node.depth === undefined || node.depth > 0)) {
-          ctx.fillStyle = "rgba(229,237,247,0.55)";
-          ctx.font = "9px Consolas, monospace";
-          ctx.fillText(node.hqCountry.toUpperCase(), 0, node.radius + 14);
+        ctx.restore();
+        if (!backSide) labelJobs.push({node, scale, active, selected});
+      });
+      drawNodeLabels(labelJobs);
+    }
+
+    // Label LOD + de-overlap: labels draw in priority order and any label that
+    // would overlap an already-drawn one is skipped, except for nodes the user
+    // is interacting with. Zoomed-out views drop minor labels first.
+    function labelPriority(job) {
+      return (job.selected ? 8 : 0) + (job.active ? 6 : 0) + (job.node.isBottleneck ? 3 : 0)
+        + (job.node.importance === "high" ? 2 : job.node.importance === "medium" ? 1 : 0)
+        + (job.node.type === "company" ? 1 : 0);
+    }
+
+    function drawNodeLabels(jobs) {
+      const placed = [];
+      jobs.sort((a, b) => labelPriority(b) - labelPriority(a));
+      jobs.forEach((job) => {
+        const {node, scale, active, selected} = job;
+        const mustShow = active || selected;
+        const screenRadius = node.radius * scale * camera.zoom;
+        if (!mustShow && screenRadius < 24 && labelPriority(job) < 3) return;
+        ctx.font = "bold 13px Segoe UI, Arial";
+        const width = Math.max(ctx.measureText(node.name).width + 18, 64) * scale;
+        const height = 46 * scale;
+        const rect = {x: node.x - width / 2, y: node.y - height / 2, w: width, h: height};
+        const collides = placed.some((other) =>
+          rect.x < other.x + other.w && other.x < rect.x + rect.w
+          && rect.y < other.y + other.h && other.y < rect.y + rect.h);
+        if (collides && !mustShow) return;
+        placed.push(rect);
+        ctx.save();
+        ctx.translate(node.x, node.y);
+        ctx.scale(scale, scale);
+        ctx.textAlign = "center";
+        ctx.fillStyle = "#ffffff";
+        ctx.font = "bold 13px Segoe UI, Arial";
+        ctx.fillText(node.name, 0, -2);
+        if (screenRadius >= 32 || mustShow) {
+          ctx.fillStyle = node.color;
+          ctx.font = "bold 8px Consolas, monospace";
+          ctx.fillText(node.role.toUpperCase(), 0, 16);
+          if (viewMode !== "chain" && node.hqCountry && (node.depth === undefined || node.depth > 0)) {
+            ctx.fillStyle = "rgba(229,237,247,0.55)";
+            ctx.font = "9px Consolas, monospace";
+            ctx.fillText(node.hqCountry.toUpperCase(), 0, node.radius + 14);
+          }
         }
         if (node.isBottleneck) {
           ctx.fillStyle = "#fca5a5";
           ctx.font = "bold 9px Consolas, monospace";
-          ctx.fillText("BOTTLENECK", 0, -node.radius - 12);
+          ctx.fillText("병목", 0, -node.radius - 12);
         }
         ctx.restore();
       });
@@ -964,6 +1030,7 @@
 
     function drawBubbles() {
       bubbles.forEach((bubble) => {
+        if (bubble.delay && bubble.delay > 0) return;
         const width = 250;
         const lines = wrapText(bubble.text, width - 24);
         const height = lines.length * 17 + 24;
@@ -1033,7 +1100,7 @@
 
     canvas.addEventListener("mousedown", (event) => {
       dragging = true;
-      dragStart = {x: event.clientX, y: event.clientY, cameraX: camera.targetX, cameraY: camera.targetY};
+      dragStart = {x: event.clientX, y: event.clientY, cameraX: camera.targetX, cameraY: camera.targetY, theta: globeTheta};
     });
 
     window.addEventListener("mouseup", () => {
@@ -1042,6 +1109,14 @@
 
     window.addEventListener("mousemove", (event) => {
       if (!dragging) return;
+      if (viewMode === "globe") {
+        // Horizontal drag spins the globe; vertical drag still pans.
+        globeTheta = dragStart.theta + (event.clientX - dragStart.x) * 0.006 / camera.zoom;
+        globeSpinPauseUntil = performance.now() + 2600;
+        camera.targetY = dragStart.cameraY + event.clientY - dragStart.y;
+        updateGlobePositions();
+        return;
+      }
       camera.targetX = dragStart.cameraX + event.clientX - dragStart.x;
       camera.targetY = dragStart.cameraY + event.clientY - dragStart.y;
     });

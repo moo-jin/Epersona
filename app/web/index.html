@@ -741,21 +741,21 @@
             <canvas id="valueChainCanvas"></canvas>
             <div id="valueChainEmpty" class="value-chain-empty">Run a multi-company comparison to render an AI-generated value chain.</div>
             <div class="value-chain-controls">
-              <button id="valueChainFitBtn" type="button">Fit View</button>
-              <button id="valueChainFilterBtn" type="button">Companies Only</button>
-              <button id="valueChainWorldBtn" type="button">World Map</button>
-              <button id="valueChainPlayBtn" type="button">Play Round</button>
-              <button id="valueChainAutoBtn" type="button">Auto Play</button>
-              <button id="valueChainResetBtn" type="button">Reset</button>
+              <button id="valueChainFitBtn" type="button">화면 맞춤</button>
+              <button id="valueChainFilterBtn" type="button">핵심만 보기</button>
+              <button id="valueChainWorldBtn" type="button">세계 지도</button>
+              <button id="valueChainPlayBtn" type="button">라운드 재생</button>
+              <button id="valueChainAutoBtn" type="button">자동 재생</button>
+              <button id="valueChainResetBtn" type="button">처음으로</button>
             </div>
           </div>
           <aside class="value-chain-panel">
             <div id="valueChainSummary">No value chain loaded.</div>
             <div id="valueChainPanelTabs" class="value-chain-panel-tabs">
-              <button class="value-chain-panel-tab active" type="button" data-panel="overview">Overview</button>
-              <button class="value-chain-panel-tab" type="button" data-panel="scenario">Scenario</button>
-              <button class="value-chain-panel-tab" type="button" data-panel="round">Round</button>
-              <button class="value-chain-panel-tab" type="button" data-panel="node">Node</button>
+              <button class="value-chain-panel-tab active" type="button" data-panel="overview">개요</button>
+              <button class="value-chain-panel-tab" type="button" data-panel="scenario">시나리오</button>
+              <button class="value-chain-panel-tab" type="button" data-panel="round">라운드</button>
+              <button class="value-chain-panel-tab" type="button" data-panel="node">노드</button>
             </div>
             <div class="value-chain-panel-body">
               <section id="valueChainOverviewPanel" class="value-chain-panel-section active" data-panel-section="overview">
@@ -1172,12 +1172,12 @@
       $("valueChainFitBtn").onclick = () => valueChainView.fitView();
       $("valueChainFilterBtn").onclick = () => {
         const on = valueChainView.toggleCompaniesOnly();
-        $("valueChainFilterBtn").textContent = on ? "Show All Nodes" : "Companies Only";
+        $("valueChainFilterBtn").textContent = on ? "전체 보기" : "핵심만 보기";
       };
       $("valueChainWorldBtn").onclick = () => {
         const mode = valueChainView.cycleViewMode();
         $("valueChainWorldBtn").textContent =
-          mode === "chain" ? "World Map" : mode === "map" ? "3D Globe" : "Value Chain View";
+          mode === "chain" ? "세계 지도" : mode === "map" ? "3D 지구" : "가치사슬 보기";
       };
       $("valueChainPlayBtn").onclick = () => valueChainView.nextRound();
       $("valueChainAutoBtn").onclick = () => valueChainView.toggleAutoPlay();
@@ -1283,7 +1283,7 @@
         const payload = await res.json();
         renderResult(payload);
         selectTab("overview");
-        setStatus("예시 시나리오 로드 완료 — API 호출 0회. Value Chain 탭에서 Play Round도 눌러보세요.");
+        setStatus("예시 시나리오 로드 완료 — API 호출 0회. Value Chain 탭에서 라운드 재생도 눌러보세요.");
       } catch (error) {
         setStatus(`예시 로드 실패: ${error}`);
       }
@@ -1578,7 +1578,7 @@
 
         setText("report", data.markdown_report || "");
         setText("comparison", "Select two or more companies to generate a multi-company comparison.");
-        resetValueChain("Select two or more companies to generate an interaction graph.");
+        resetValueChain("두 개 이상의 기업을 선택하면 상호작용 그래프가 생성됩니다.");
         setText("rounds", "Select two or more companies to generate a round-based market simulation.");
         setText("scenarios", "Select two or more companies to generate scenario branches.");
         setText("quality", renderQuality(data.evidence_quality, []));
@@ -1641,7 +1641,7 @@
       setText("monitor", "[monitor] Run started.\n");
       setText("report", "The Markdown report will appear here.");
       setText("comparison", "The multi-company comparison will appear here.");
-      resetValueChain("The interaction graph will appear here.");
+      resetValueChain("실행이 끝나면 상호작용 가치사슬이 여기에 그려집니다.");
       setText("rounds", "The round-based market simulation will appear here.");
       setText("scenarios", "Scenario branches will appear here.");
       setText("quality", "Data quality diagnostics will appear here.");
