@@ -188,7 +188,11 @@ Rules:
 8. Keep relationships grounded in the provided inputs. Use unknowns instead of inventing unsupported facts.
 9. Use stable, simple node ids and make RoundAction.affects easy to match to node labels later.
 10. Include bottleneck nodes, leverage shifts, unknowns, and confidence.
-11. Output valid structured JSON only.
+11. LABELS: node labels are painted directly on a canvas, so keep them SHORT — at most 18
+    characters, in the requested output language (keep real company names as-is). NEVER put
+    parenthetical example lists in a label ("Cloud Buyers (e.g. Amazon, ...)" is wrong);
+    name the bucket short ("클라우드 수요") and put the examples in the node summary.
+12. Output valid structured JSON only.
 """.strip()
 
 
@@ -348,7 +352,7 @@ Rules:
   not a price target and not investment advice; still, commit to a direction.
 - Selected companies (is_selected_company=true) deserve the sharpest, most specific rationale:
   say directly whether the event leaves them advantaged or threatened, and through what channel.
-- Sector-cluster actors (kind=sector_cluster or names ending in "Consensus") represent an
+- Sector-cluster actors (kind=sector_cluster, or names ending in "Consensus" / "합의") represent an
   adjacent sector: give them a SECTOR-LEVEL call — does this scenario lift or squeeze that whole
   cluster (e.g. power utilities up on datacenter demand, construction up on fab/DC buildouts).
 - Every rationale must cite a concrete development from the rounds (a move, a price action,

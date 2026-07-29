@@ -416,6 +416,51 @@ def stage_label(sector_id: str, stage_id: str) -> str:
     return stage_id
 
 
+# Short Korean display names for UI surfaces (node labels, actor names).
+# The full English taxonomy labels stay in prompts and detail panels.
+SECTOR_KO: dict[str, str] = {
+    "energy": "에너지",
+    "materials": "소재",
+    "capital_goods": "자본재·건설",
+    "commercial_professional_services": "기업 서비스",
+    "transportation": "운송·물류",
+    "automobiles_components": "자동차",
+    "consumer_durables_apparel": "내구재·의류",
+    "consumer_services": "소비자 서비스",
+    "consumer_discretionary_retail": "소매·유통",
+    "consumer_staples_retail": "필수소비재 유통",
+    "food_beverage_tobacco": "식음료",
+    "household_personal_products": "생활용품",
+    "health_care_equipment_services": "의료기기·서비스",
+    "pharma_biotech_life_sciences": "제약·바이오",
+    "banks": "은행",
+    "financial_services": "금융 서비스",
+    "insurance": "보험",
+    "software_services": "소프트웨어",
+    "tech_hardware_equipment": "IT 하드웨어",
+    "semiconductors_semi_equipment": "반도체",
+    "telecom_services": "통신",
+    "media_entertainment": "미디어",
+    "utilities": "전력·유틸리티",
+    "real_estate": "부동산",
+    "general": "일반",
+}
+
+
+def consensus_display_name(sector_id: str, stage_id: str = "all", language: str = "default") -> str:
+    """Actor/display name for a sector consensus cluster.
+
+    Korean-mode names stay short (<=15 chars) so canvas labels and round logs remain
+    readable; the precise English sector/stage wording lives in summaries and panels.
+    """
+    if language == "english":
+        if stage_id and stage_id != "all":
+            return f"{sector_label(sector_id)} — {stage_label(sector_id, stage_id)} Consensus"
+        return f"{sector_label(sector_id)} Consensus"
+    korean = SECTOR_KO.get(sector_id) or sector_label(sector_id)
+    return f"{korean} 합의"
+
+
 def classification_prompt_block() -> str:
     """Render the taxonomy as prompt text for the classification model."""
     lines: list[str] = []

@@ -428,7 +428,9 @@ class ComparisonSynthesizer:
             {
                 "name": actor_name,
                 "is_selected_company": actor_name.casefold() in selected_keys,
-                "kind": "sector_cluster" if "consensus" in actor_name.casefold() else "company",
+                "kind": "sector_cluster"
+                if ("consensus" in actor_name.casefold() or "합의" in actor_name)
+                else "company",
             }
             for actor_name, _ in actors
         ]
