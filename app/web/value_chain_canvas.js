@@ -1005,16 +1005,26 @@
     }
 
     function drawEdges() {
+      // While a flow animates over an edge, the base line steps back to a
+      // faint ghost so the moving dash owns the color.
+      const flowPairs = new Set();
+      flows.forEach((flow) => {
+        flowPairs.add(`${flow.fromId}→${flow.toId}`);
+        flowPairs.add(`${flow.toId}→${flow.fromId}`);
+      });
       data.edges.forEach((edge) => {
         const from = edgeEndpoint(edge, "from");
         const to = edgeEndpoint(edge, "to");
         if (!from || !to) return;
         if (!isNodeVisible(from) || !isNodeVisible(to)) return;
         if (viewMode === "globe" && ((from.depth ?? 1) <= 0 || (to.depth ?? 1) <= 0)) return;
+        const hasFlow = flowPairs.has(`${edge.from}→${edge.to}`);
         const selTouch = selectedNodeId && (edge.from === selectedNodeId || edge.to === selectedNodeId);
-        const active = isActiveEdge(edge) || selTouch;
-        ctx.strokeStyle = active ? edge.color : "rgba(255,255,255,0.13)";
-        ctx.lineWidth = active ? edge.width + 1.3 : edge.width;
+        const active = !hasFlow && (isActiveEdge(edge) || selTouch);
+        ctx.strokeStyle = hasFlow
+          ? "rgba(255,255,255,0.06)"
+          : active ? edge.color : "rgba(255,255,255,0.13)";
+        ctx.lineWidth = active ? edge.width + 1.3 : hasFlow ? Math.max(1, edge.width * 0.7) : edge.width;
         ctx.beginPath();
         const dx = to.x - from.x;
         ctx.moveTo(from.x, from.y);
