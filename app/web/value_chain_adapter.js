@@ -585,8 +585,17 @@
       node.chainY = node.y;
     });
     const verdict = buildVerdict(result.round_simulation, nodes);
+    const sim = result.round_simulation || {};
+    const globalScenario = String(sim.final_market_state || "")
+      .split(/\n|(?=- )/)
+      .map((line) => line.replace(/^-\s*/, "").trim())
+      .filter(Boolean)
+      .slice(0, 6);
     return {
       verdict,
+      globalScenario,
+      winners: sim.winners || [],
+      pressured: sim.losers_or_pressured_parties || [],
       eventSummary: graph.event_summary || (result.comparison || {}).event_summary || "",
       confidence: graph.confidence || 0,
       nodes,

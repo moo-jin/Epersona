@@ -60,9 +60,9 @@ from app.utils.file_utils import (
 )
 
 
-INTERACTION_GRAPH_CONTRACT_VERSION = "value_chain_v4"
-ROUND_SIMULATION_CONTRACT_VERSION = "value_chain_v8"
-SCENARIO_BRANCH_CONTRACT_VERSION = "value_chain_v8"
+INTERACTION_GRAPH_CONTRACT_VERSION = "value_chain_v5"
+ROUND_SIMULATION_CONTRACT_VERSION = "value_chain_v9"
+SCENARIO_BRANCH_CONTRACT_VERSION = "value_chain_v9"
 
 
 class AppController:
@@ -156,21 +156,43 @@ class AppController:
         self,
         event: str,
         language: str = "default",
+        bypass_cache: bool = False,
         monitor_callback: Callable[[str], None] | None = None,
         cancel_event: threading.Event | None = None,
     ) -> list[str]:
-        """Pick the 5-8 real companies most central to the event, protagonist first."""
+        """Pick the 5-8 real companies most central to the event, protagonist first.
+
+        Cached per (event, language): re-running the same prompt must reuse the same
+        company set, otherwise every downstream cache misses and the run starts over.
+        """
         event = event.strip()
         if not event:
             raise InputValidationError("Enter an event to auto-select companies.")
-        response = self.openai_client.discover_related_companies(
-            event=event,
-            min_count=self.discovery_min_companies,
-            max_count=self.discovery_max_companies,
-            language=language,
-            monitor_callback=monitor_callback,
-            cancel_event=cancel_event,
+        # Canonicalize FIRST: a paraphrased prompt must reuse the same company set
+        # (the same similarity matching the rest of the pipeline uses).
+        event = self.resolve_canonical_event(
+            event, monitor_callback=monitor_callback, cancel_event=cancel_event
         )
+        from app.core.schemas import CompanyDiscoveryResponse
+
+        discovery_cache_path = CLASSIFICATION_CACHE_DIR / (
+            f"{cache_key('discovery', event, language)}.json"
+        )
+        response = None
+        if not bypass_cache:
+            response = read_cache(discovery_cache_path, CompanyDiscoveryResponse, self.cache_ttl_hours)
+            if monitor_callback:
+                monitor_callback(f"[cache] discovery hit={response is not None}\n")
+        if response is None:
+            response = self.openai_client.discover_related_companies(
+                event=event,
+                min_count=self.discovery_min_companies,
+                max_count=self.discovery_max_companies,
+                language=language,
+                monitor_callback=monitor_callback,
+                cancel_event=cancel_event,
+            )
+            write_cache(discovery_cache_path, response)
         names = self._normalize_company_names([item.name for item in response.companies])
         names = names[: self.discovery_max_companies]
         if monitor_callback:
@@ -322,15 +344,11 @@ class AppController:
         legacy_prompt_cache_path = PROMPT_CACHE_DIR / f"{cache_key(company_name, event, language)}.json"
         write_cache(legacy_prompt_cache_path, prompt_bundle)
 
-        if competitive_landscape:
-            context_hash = payload_hash(
-                {
-                    "context_bundle": model_to_dict(context_bundle),
-                    "competitive_landscape": competitive_landscape,
-                }
-            )
-        else:
-            context_hash = payload_hash(model_to_dict(context_bundle))
+        # Cache key deliberately EXCLUDES competitive_landscape: it is derived data
+        # (classification free-text etc.) whose tiny run-to-run variations cascaded
+        # into full-pipeline cache misses. Same company + same event + same research
+        # context => reuse the simulation.
+        context_hash = payload_hash(model_to_dict(context_bundle))
         simulation_cache_path = SIMULATION_CACHE_DIR / f"{cache_key(company_name, event, mode, language, context_hash)}.json"
         if monitor_callback:
             monitor_callback(f"[cache] context_hash={context_hash}\n")
@@ -748,21 +766,40 @@ class AppController:
                 )
             return entries
 
-        # Build macro context and behavior framework first (needed for consensus)
+        # Build macro context and behavior framework first (needed for consensus).
+        # These MUST go through the same cache as run_simulation: a freshly generated
+        # macro text differs every run and cascades into consensus/comparison/round
+        # cache misses (plus a wasted web-search call).
         scenario_type = self._scenario_type(event)
-        macro_context = self.prompt_builder.build_macro_context(
-            language=language,
-            monitor_callback=monitor_callback,
-            stream_api_output=stream_api_output,
-            cancel_event=cancel_event,
-        )
-        behavior_framework = self.prompt_builder.build_behavior_framework(
-            scenario_type=scenario_type,
-            language=language,
-            monitor_callback=monitor_callback,
-            stream_api_output=stream_api_output,
-            cancel_event=cancel_event,
-        )
+        macro_cache_path = MACRO_CONTEXT_CACHE_DIR / f"{cache_key('global_corporate_markets', language)}.json"
+        behavior_cache_path = BEHAVIOR_FRAMEWORK_CACHE_DIR / f"{cache_key(scenario_type, language)}.json"
+        macro_context = None
+        behavior_framework = None
+        if not bypass_cache:
+            macro_context = read_cache(macro_cache_path, MacroContext, self.macro_context_ttl_hours)
+            behavior_framework = read_cache(
+                behavior_cache_path, BehaviorFramework, self.behavior_framework_ttl_hours
+            )
+            if monitor_callback:
+                monitor_callback(f"[cache] multi-run macro hit={macro_context is not None}\n")
+                monitor_callback(f"[cache] multi-run behavior hit={behavior_framework is not None}\n")
+        if macro_context is None:
+            macro_context = self.prompt_builder.build_macro_context(
+                language=language,
+                monitor_callback=monitor_callback,
+                stream_api_output=stream_api_output,
+                cancel_event=cancel_event,
+            )
+            write_cache(macro_cache_path, macro_context)
+        if behavior_framework is None:
+            behavior_framework = self.prompt_builder.build_behavior_framework(
+                scenario_type=scenario_type,
+                language=language,
+                monitor_callback=monitor_callback,
+                stream_api_output=stream_api_output,
+                cancel_event=cancel_event,
+            )
+            write_cache(behavior_cache_path, behavior_framework)
 
         company_results: list[SimulationRunResult] = []
 

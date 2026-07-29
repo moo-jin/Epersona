@@ -205,14 +205,10 @@ class ComparisonSynthesizer:
             emit(f"[rounds] Actor cap {self.max_round_actors} reached; excluded from rounds: {', '.join(dropped)}\n")
             actors = actors[: self.max_round_actors]
 
+        # Minimal node list for affects-matching only: id/label (+type for context).
         graph_nodes = [
-            {
-                "id": node.id,
-                "label": self._clip(node.label, 60),
-                "type": node.node_type,
-                "stage": node.value_chain_stage,
-            }
-            for node in interaction_graph.nodes
+            {"id": node.id, "label": self._clip(node.label, 50), "type": node.node_type}
+            for node in interaction_graph.nodes[:20]
         ]
         actors = [(name, self._compress_briefing(briefing)) for name, briefing in actors]
 
@@ -317,13 +313,18 @@ class ComparisonSynthesizer:
 
             round_actions: list[RoundAction] = []
             public_moves: list[dict[str, Any]] = []
+            prior_inbox = pending_messages
             pending_messages = {}
             for actor_name, _ in actors:
                 move = moves_by_actor.get(actor_name)
                 if move is None:
                     continue
+                # Replies to received messages come first, then at most one new message.
+                inbox = prior_inbox.get(actor_name, [])
+                if inbox and not move.replies:
+                    emit(f"[rounds] WARNING: {actor_name} ignored {len(inbox)} message(s) this round.\n")
                 directed = []
-                for message in move.public_messages:
+                for message in list(move.replies) + list(move.public_messages):
                     recipient = match_actor_name(message.to)
                     entry = {"from": actor_name, "to": recipient or message.to, "message": message.message}
                     directed.append(entry)
@@ -464,35 +465,47 @@ class ComparisonSynthesizer:
             or "Unknown actor"
         )
 
-    @staticmethod
-    def _actor_briefing(payload: dict) -> dict[str, Any]:
+    @classmethod
+    def _actor_briefing(cls, payload: dict) -> dict[str, Any]:
+        """Compact briefing: essentials only, hard-clipped — round prompts must stay small."""
         simulation = payload.get("simulation") or {}
         bundle = payload.get("context_bundle") or {}
         profile = bundle.get("company_profile") or {}
-        return {
-            "business_model": profile.get("business_model", ""),
-            "revenue_drivers": (profile.get("revenue_drivers") or [])[:5],
-            "major_customers": (profile.get("major_customers") or [])[:5],
-            "supply_chain_dependencies": (profile.get("supply_chain_dependencies") or [])[:5],
-            "strategic_priorities": (profile.get("strategic_priorities") or [])[:5],
-            "financial_signals": (profile.get("financial_signals") or [])[:5],
-            "your_risks": (profile.get("risks") or [])[:5],
-            "market_position": profile.get("market_position"),
-            "market_share_estimate": profile.get("market_share_estimate", ""),
-            "pricing_power": profile.get("pricing_power"),
-            "supply_chain_leverage": profile.get("supply_chain_leverage", ""),
-            "core_assumption": simulation.get("core_assumption", ""),
-            "pressure_points": [
-                {"name": item.get("name", ""), "severity": item.get("severity", ""), "reason": item.get("reason", "")}
-                for item in simulation.get("pressure_points", [])
-            ][:5],
-            "planned_immediate_response": [item.get("action", "") for item in simulation.get("immediate_response", [])][:4],
-            "planned_medium_term": [item.get("action", "") for item in simulation.get("medium_term_strategy", [])][:3],
-            "tradeoffs_you_face": (simulation.get("tradeoffs") or [])[:4],
-            "your_planned_public_message": simulation.get("likely_public_message", ""),
-            "agreement_level": simulation.get("agreement_level"),
-            "dissenting_views": (simulation.get("dissenting_views") or [])[:3],
+
+        def clip_list(items: Any, count: int, length: int) -> list[str]:
+            return [cls._clip(item, length) for item in (items or [])[:count]]
+
+        briefing: dict[str, Any] = {
+            "business": cls._clip(profile.get("business_model"), 140),
+            "position": " | ".join(
+                part
+                for part in (
+                    str(profile.get("market_position") or ""),
+                    cls._clip(profile.get("market_share_estimate"), 60),
+                    f"pricing {profile.get('pricing_power')}" if profile.get("pricing_power") else "",
+                )
+                if part
+            ),
+            "leverage": cls._clip(profile.get("supply_chain_leverage"), 90),
+            "stance": cls._clip(profile.get("management_stance"), 110),
+            "track_record": clip_list(profile.get("crisis_track_record"), 2, 90),
+            "customers": clip_list(profile.get("major_customers"), 3, 40),
+            "dependencies": clip_list(profile.get("supply_chain_dependencies"), 3, 50),
+            "priorities": clip_list(profile.get("strategic_priorities"), 3, 60),
+            "financials": clip_list(profile.get("financial_signals"), 3, 70),
+            "risks": clip_list(profile.get("risks"), 3, 60),
+            "pressure": [cls._clip(item.get("name"), 50) for item in (simulation.get("pressure_points") or [])[:3]],
+            "your_plan": clip_list(
+                [item.get("action", "") for item in (simulation.get("immediate_response") or [])]
+                + [item.get("action", "") for item in (simulation.get("medium_term_strategy") or [])],
+                3,
+                80,
+            ),
         }
+        if simulation.get("dissenting_views"):
+            briefing["dissent"] = clip_list(simulation.get("dissenting_views"), 2, 90)
+        # Drop empty fields entirely — no token spent on blanks.
+        return {key: value for key, value in briefing.items() if value}
 
     def branch_scenarios(
         self,

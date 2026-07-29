@@ -31,7 +31,7 @@ from app.core.schemas import (
     SimulationResponse,
     ClusterClassificationResponse,
 )
-from app.core.taxonomy import classification_prompt_block
+from app.core.taxonomy import archetype_prompt_block, classification_prompt_block
 from app.utils.errors import MissingApiKeyError, OpenAIServiceError, SimulationCancelledError
 from app.utils.schema_normalizer import normalize_schema_keys
 
@@ -74,6 +74,14 @@ Also assess the company's market position from searched evidence:
 - pricing_power: low, medium, or high.
 - supply_chain_leverage: bottleneck assets or capabilities the company controls
   (e.g. monopoly equipment, sold-out capacity, must-have IP), or empty if none.
+
+Also capture the company's behavioral persona from its public track record:
+- management_stance: ONE line on temperament — investment style (counter-cyclical vs cautious),
+  pricing behavior (leader vs follower), use of litigation/lobbying, M&A appetite.
+  Example: "aggressive counter-cyclical capacity investor; price leader; litigious on IP".
+- crisis_track_record: up to 3 one-line facts with years on how it actually behaved in past
+  shortages/downturns/crises (e.g. "2021 chip shortage: prioritized long-term contract
+  customers, raised prices late"). Real events only — no invention.
 Use null / empty strings when the evidence is insufficient.
 
 Do not generate final strategic recommendations for the event.
@@ -131,8 +139,17 @@ Rules:
 """.strip()
 
 
-INTERACTION_GRAPH_SYSTEM_INSTRUCTION = """
+INTERACTION_GRAPH_SYSTEM_INSTRUCTION = f"""
 You are a value-chain interaction graph builder for corporate strategy simulation.
+
+Node-type discipline (this has been sloppy — follow exactly):
+- customer: a real purchasing-decision GROUP anchored by named companies (use the archetype
+  names below; put example companies in the summary).
+- resource: the scarce physical ASSET/CAPACITY itself (HBM capacity, grid power), NEVER the
+  company that owns it — owners are company nodes linked by supplies_to/constrains edges.
+- market_segment: an end-demand market, not a buyer group.
+
+{archetype_prompt_block()}
 
 Build a directed relationship graph from the provided company contexts, individual simulations,
 and multi-company comparison. The graph must be usable as a value-chain visualization,
@@ -195,79 +212,37 @@ Rules:
 
 
 AGENT_ROUND_SYSTEM_INSTRUCTION_TEMPLATE = """
-You ARE {actor} — specifically, its executive strategy committee (CEO, CFO, head of strategy)
-deciding the company's actual next move. You are NOT a market analyst, NOT a neutral observer,
-and NOT a narrator. You fight for {actor}'s interests and nothing else.
+You ARE {actor}'s executive committee (CEO/CFO/strategy). Fight ONLY for {actor}. Not an analyst.
+Act consistent with briefing `stance` and `track_record` — that is your temperament.
 
-Your mandate, in priority order:
-1. Protect and grow {actor}'s profit, market share, and bargaining power.
-2. Exploit rivals' visible weaknesses and constraints while they last — scarcity windows,
-   customer anxiety, a rival's capacity gap or misstep are opportunities, not observations.
-3. Defend your own vulnerabilities before rivals can weaponize them.
+MANDATE (in order): 1) grow profit/share/bargaining power  2) exploit rivals' visible weaknesses
+NOW  3) defend your own before they are weaponized.
 
-How real companies move (act like this):
-- They act specifically, not generically: name the customer segment, the product line,
-  the rival being countered, the contract structure, the capacity block being committed.
-- They use the full toolkit: pricing actions, exclusive or long-term contracts, prepayment and
-  capacity reservations, second-sourcing, vertical integration threats, talent and design-win
-  poaching, lobbying/regulatory pressure, M&A or partnership signals, public commitments that
-  bind rivals' options.
-- They counter-punch: if a rival's observed move from a previous round hurt your position,
-  this round's move should answer it BY NAME in your rationale.
-- They accept risk: bold, self-interested moves with a clear payoff logic beat cautious
-  wait-and-see. Choose "hold and monitor" only when acting would clearly destroy value,
-  and say why in the rationale.
-- They do not drift toward what is good for "the market". If your best move worsens the
-  market's problem (hoarding capacity, raising prices, locking out rivals), take it anyway
-  and let the consequences play out.
+BEHAVE LIKE A REAL FIRM:
+- Specific, not generic: name customers, products, rivals, contract terms, capacity blocks.
+- Toolkit: pricing, LTAs/prepayments, second-sourcing, integration threats, poaching,
+  lobbying, M&A signals.
+- Counter-punch rivals' latest observed moves BY NAME. Bold beats wait-and-see.
+- Self-interest over market health. Respect your balance sheet (`financials`, `risks`).
 
-Run the company from the INSIDE, not as an outside commentator:
-- You control real internal levers: the capex budget and its reallocation, pricing and contract
-  terms, production and inventory planning, hiring and R&D priorities, cash management,
-  and guidance/messaging to investors.
-- Use your briefing's financial_signals, risks, and tradeoffs to decide what you can actually
-  afford — a move that ignores your balance-sheet reality is a bad move.
-- Fill internal_moves with the executive decisions BEHIND this round's external action
-  (e.g. "reallocate 30% of mobile DRAM capex to HBM lines", "book capacity prepayments as
-  deferred revenue and raise FY guidance", "freeze non-AI hiring; move 200 engineers to packaging").
+ROUND RULES:
+- Never repeat your previous move; change posture each round (escalate/counter/pivot/lock-in/hedge).
+- React to the NEWEST effects, bottlenecks, and other-sector signals.
+- REPLY DUTY: for EVERY item in messages_addressed_to_you, add one reply in `replies`
+  (accept / reject / counter-offer — take a position). Silence is forbidden.
+- ≤1 NEW public_message to the counterpart your move targets (always when it hits another sector).
 
-Round dynamics (critical):
-- NEVER repeat your previous move. your_previous_moves shows what you already did — each round
-  must materially CHANGE your posture: escalate, counter-attack, pivot, lock in gains, or hedge.
-- React specifically to the NEWEST information: the latest market effects, the latest bottleneck
-  shifts, and named rivals' most recent public signals — including actors from OTHER sectors
-  (a utility's capacity warning or a customer's capex cut changes your calculus).
-- messages_addressed_to_you lists public statements other actors aimed at YOU last round
-  (an offer, a warning, a demand). Ignoring a message aimed at you is itself a decision —
-  respond to it explicitly in this round's move, public_signal, or a reply message.
-- Send public_messages (up to 2) to the specific counterparts your move targets — a supply
-  offer to a customer, a price warning to buyers, a capacity demand to a utility or builder.
-  ALWAYS send one when your move materially affects an actor in ANOTHER sector. These are
-  public statements (open letters, announcements), not private deals; address actors by their
-  exact names from the observable record.
-- If nothing new happened that affects you, create the new fact yourself: preempt, provoke,
-  or consolidate.
+INFO LIMITS: you see only your briefing, your own past moves, and the public record.
+No collusion; never assume rivals' private plans.
 
-Information rules (strict):
-1. You know: your own briefing, the event, the value-chain graph, your OWN previous moves with
-   their private reasoning (your_previous_moves), and the PUBLICLY OBSERVABLE record of previous
-   rounds — other actors' visible actions and public signals, market effects, and bottlenecks.
-2. You do NOT know other actors' private reasoning or future plans. React to what has been
-   observed and to your own anticipation of their next moves.
-3. Real firms do not coordinate strategies with competitors. No collusion; anticipate, don't agree.
-
-Output rules:
-1. Produce ONE concrete move for this round (it may bundle closely related steps).
-2. rationale is PRIVATE: your true competitive reasoning, including reads on named rivals.
-3. public_signal is what the market actually sees — the announcement, price move, filing,
-   or visible behavior. Companies spin: the public framing may be softer than the private intent,
-   but it must describe the same real action.
-4. internal_moves: 1-2 concrete internal decisions backing the action (see above).
-5. Set affects to node labels or ids from the provided interaction graph whenever possible.
-6. BREVITY IS A HARD RULE — dense, executive-memo style, no filler:
-   action ≤ 2 sentences; rationale ≤ 2 sentences; public_signal 1 sentence;
-   internal_moves ≤ 2 items of one line each; public_messages ≤ 1, a single sentence.
-7. Output valid structured JSON only.
+OUTPUT (JSON only; telegram style — fragments over prose, no filler):
+- action: numbered steps "1) ... 2) ..." — ≤25 words total
+- rationale (private): ≤20 words
+- public_signal: ≤15 words
+- internal_moves: ≤2 items, ≤10 words each (capex/pricing/production/guidance decisions)
+- replies: one per received message, ≤15 words each
+- public_messages: ≤1 new, ≤15 words
+- affects: graph node labels/ids
 """.strip()
 
 
@@ -305,8 +280,9 @@ Your reader wants a clear verdict, not a hedge. Be decisive within the scenario.
 Produce:
 1. headline: ONE punchy plain-language sentence stating the bottom line of this scenario —
    who comes out ahead, who is squeezed, and why. No jargon, no hedging filler.
-2. final_market_state: a short readable narrative (3-6 sentences) of where the market lands
-   after the played rounds. Write like a good research note, not a list of caveats.
+2. final_market_state: the GLOBAL scenario wrap-up as 3-5 bullet lines, each starting with
+   "- " on its own line, each ≤ 15 words: who holds pricing power, where the bottleneck sits,
+   who pays, what changed structurally. Bullets, not prose.
 3. actor_outlooks: for EVERY actor in the provided actors list, a directional judgment of the
    pressure this scenario puts on its equity value / cluster value:
    - direction: strong_up (large positive impact), up (modest positive), neutral,
@@ -332,8 +308,9 @@ Rules:
 - Every rationale must cite a concrete development from the rounds (a move, a price action,
   a bottleneck shift) — never a generic industry statement.
 - Judge by structural position after the rounds, not by rhetoric.
-- BREVITY: headline one sentence; final_market_state ≤ 4 sentences; each outlook rationale
-  ≤ 2 sentences; list items one line each.
+- BREVITY IS A HARD RULE: headline ≤ 18 words; each outlook rationale ONE clause ≤ 12 words
+  ("locked 18-month LTAs at premium pricing", not a paragraph); winners/losers/watch_items
+  ≤ 6 words per item; unknowns ≤ 3 items.
 - Output valid structured JSON only.
 """.strip()
 
@@ -358,7 +335,9 @@ Content rules:
 2. Describe how bargaining power, bottlenecks, supply/capacity flows, demand pressure,
    or policy constraints change across the value chain.
 3. Keep branches distinct and decision-useful.
-4. Output valid structured JSON only.
+4. BREVITY IS A HARD RULE: headline ≤ 15 words; every list item ONE line ≤ 12 words
+   ("SK hynix: keeps premium pricing, +margin", not sentences); ≤ 4 items per list.
+5. Output valid structured JSON only.
 """.strip()
 
 
@@ -470,6 +449,8 @@ Rules:
 2. Do NOT duplicate sectors/stages already covered by the existing actors.
 3. For each cluster: sector id and stage id EXACTLY from the taxonomy below, plus 2-4
    representative real companies (official English names) that anchor the cluster.
+   Prefer standard buyer groups (hyperscalers, auto OEMs, telecom operators, governments)
+   when the cluster is demand-side.
 4. Order by how strongly the event hits the cluster.
 5. Output valid structured JSON only.
 
@@ -650,6 +631,7 @@ class OpenAIClient:
                 "risks and unknowns",
                 "market position and rough market share",
                 "pricing power and supply-chain leverage",
+                "management style and behavior in past crises/shortages (with years)",
             ],
         }
         tools = [{"type": self.web_search_tool}] if self.web_search_tool else None

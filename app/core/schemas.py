@@ -72,6 +72,15 @@ class CompanyProfile(BaseModel):
         default="",
         description="Bottleneck assets or capabilities the company controls, if any.",
     )
+    # Behavioral persona: how this company actually behaves, from its public track record.
+    management_stance: str = Field(
+        default="",
+        description="One line on temperament: e.g. 'aggressive counter-cyclical investor; price leader; lobbies hard'.",
+    )
+    crisis_track_record: list[str] = Field(
+        default_factory=list,
+        description="Up to 3 one-line facts on how it behaved in past shortages/crises (with year).",
+    )
 
 
 class EventContext(BaseModel):
@@ -453,7 +462,11 @@ class AgentRoundMove(BaseModel):
     )
     public_messages: list[DirectedPublicMessage] = Field(
         default_factory=list,
-        description="Up to 2 public statements addressed to specific counterparts — especially actors in OTHER sectors your move affects.",
+        description="At most 1 NEW public statement addressed to a counterpart your move targets.",
+    )
+    replies: list[DirectedPublicMessage] = Field(
+        default_factory=list,
+        description="MANDATORY: one reply per message in messages_addressed_to_you (empty only if you received none).",
     )
     confidence: float = Field(..., ge=0.0, le=1.0)
 

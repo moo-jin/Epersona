@@ -98,6 +98,7 @@ class RunState:
                 company_names = controller.discover_companies(
                     event=self.payload["event"],
                     language=self.payload.get("language", "default"),
+                    bypass_cache=bool(self.payload.get("bypass_cache", False)),
                     monitor_callback=lambda message: self.emit("monitor", message),
                     cancel_event=self.cancel_event,
                 )
@@ -445,6 +446,8 @@ class Handler(BaseHTTPRequestHandler):
         self._send_cors_headers()
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(data)))
+        # Local dev tool: always serve fresh UI code, never a stale browser copy.
+        self.send_header("Cache-Control", "no-cache, must-revalidate")
         self.end_headers()
         self.wfile.write(data)
 

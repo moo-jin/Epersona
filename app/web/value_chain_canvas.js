@@ -27,7 +27,28 @@
     const ctx = canvas.getContext("2d");
     let data = null;
     let companiesOnly = false;
+    let cinematic = false;
     let viewMode = "chain"; // chain | map | globe
+
+    function applyViewMode(mode) {
+      viewMode = mode;
+      if (data) {
+        data.nodes.forEach((node) => {
+          node.depth = undefined;
+          if (viewMode === "map") {
+            node.x = node.geoX;
+            node.y = node.geoY;
+          } else if (viewMode === "chain") {
+            node.x = node.chainX;
+            node.y = node.chainY;
+          }
+        });
+        if (viewMode === "globe") updateGlobePositions();
+        particles = [];
+        bubbles = [];
+      }
+      fitView();
+    }
     let globeTheta = 0;
     const GLOBE_RADIUS = 400;
     const GLOBE_TILT = 0.42;
@@ -260,8 +281,22 @@
         </ul>
         <div class="value-chain-muted" style="font-size:11px">Scenario-based directional view, not investment advice.</div>`
         : "";
+      const scenarioLines = data.globalScenario || [];
+      const winners = (data.winners || []).slice(0, 4);
+      const pressured = (data.pressured || []).slice(0, 4);
+      const globalHtml = scenarioLines.length
+        ? `
+        <div class="value-chain-list-title">Global Scenario</div>
+        <ul>${scenarioLines.map((line) => `<li>${escapeHtml(line)}</li>`).join("")}</ul>
+        ${winners.length || pressured.length ? `
+        <div class="value-chain-metrics" style="margin-top:4px">
+          ${winners.length ? `<span style="color:#4ade80">▲ ${escapeHtml(winners.join(", "))}</span>` : ""}
+          ${pressured.length ? `<span style="color:#f87171">▼ ${escapeHtml(pressured.join(", "))}</span>` : ""}
+        </div>` : ""}`
+        : "";
       overview.innerHTML = `
         <div class="value-chain-panel-title">Overview</div>
+        ${globalHtml}
         ${outlookHtml}
         ${listSection("Bottlenecks", data.bottlenecks)}
         ${listSection("Leverage Shifts", data.leverageShifts)}
@@ -359,6 +394,7 @@
     function playRound(index) {
       if (!data || !data.rounds.length) return;
       currentRoundIndex = typeof index === "number" ? index : (currentRoundIndex + 1) % data.rounds.length;
+      // View mode is user-controlled only (globe/map/chain button); autoplay never switches it.
       const round = data.rounds[currentRoundIndex];
       activeNodeIds = [];
       activeEdgeKeys = [];
@@ -406,6 +442,7 @@
       if (autoPlayTimer) window.clearInterval(autoPlayTimer);
       autoPlayTimer = null;
       autoPlaying = false;
+      cinematic = false;
       if (autoButton) autoButton.textContent = "Auto Play";
     }
 
@@ -1092,24 +1129,17 @@
         return companiesOnly;
       },
       cycleViewMode: () => {
-        viewMode = viewMode === "chain" ? "map" : viewMode === "map" ? "globe" : "chain";
-        if (data) {
-          data.nodes.forEach((node) => {
-            node.depth = undefined;
-            if (viewMode === "map") {
-              node.x = node.geoX;
-              node.y = node.geoY;
-            } else if (viewMode === "chain") {
-              node.x = node.chainX;
-              node.y = node.chainY;
-            }
-          });
-          if (viewMode === "globe") updateGlobePositions();
-          particles = [];
-          bubbles = [];
-        }
-        fitView();
+        applyViewMode(viewMode === "chain" ? "map" : viewMode === "map" ? "globe" : "chain");
         return viewMode;
+      },
+      setViewMode: (mode) => {
+        applyViewMode(mode);
+        return viewMode;
+      },
+      startCinematic: () => {
+        // Rounds auto-play on the globe; the user switches views manually.
+        applyViewMode("globe");
+        startAutoPlay();
       },
       nextRound: () => playRound(),
       toggleAutoPlay,
