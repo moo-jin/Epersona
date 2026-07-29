@@ -11,6 +11,17 @@
     }[char]));
   }
 
+  // First sentence only, capped at limit — bubbles are headlines, not paragraphs.
+  function oneLineSummary(text, limit) {
+    const value = String(text || "").trim();
+    let cut = value.length;
+    ["다. ", ". ", "! ", "? "].forEach((mark) => {
+      const idx = value.indexOf(mark);
+      if (idx >= 0 && idx + mark.length - 1 < cut) cut = idx + mark.length - 1;
+    });
+    return clipBubbleText(value.slice(0, cut), limit);
+  }
+
   // Cut at a sentence end (or a word boundary) so bubble text never stops mid-word.
   function clipBubbleText(text, limit) {
     const value = String(text || "").trim();
@@ -342,9 +353,24 @@
            <span class="value-chain-muted">(${escapeHtml(node.outlook.conviction)}${node.outlook.horizon ? `, ${escapeHtml(node.outlook.horizon)}` : ""})</span><br>
            ${escapeHtml(node.outlook.rationale)}</p>`
         : "";
+      let roundHtml = "";
+      if (currentRoundIndex >= 0 && data.rounds[currentRoundIndex]) {
+        const round = data.rounds[currentRoundIndex];
+        const action = round.actions.find((item) => item.actorId === node.id);
+        if (action) {
+          roundHtml = `
+            <div class="value-chain-list-title">라운드 ${round.number} 행동</div>
+            <p>${escapeHtml(action.text)}</p>
+            ${(action.publicMessages || []).map((message) =>
+              `<p style="color:#7dd3fc;font-size:12px">✉ → <strong>${escapeHtml(message.to)}</strong> “${escapeHtml(message.message)}”</p>`).join("")}
+            ${action.rationale ? `<p style="color:#94a3b8;font-size:12px">${escapeHtml(action.rationale)}</p>` : ""}
+          `;
+        }
+      }
       detail.innerHTML = `
         <div class="value-chain-panel-title">${escapeHtml(node.name)}</div>
         <p><strong>${escapeHtml(node.role)}</strong>${node.isBottleneck ? " · 병목" : ""}</p>
+        ${roundHtml}
         ${outlookHtml}
         <div class="value-chain-metrics">
           <span>단계: ${escapeHtml(node.stageDetail || node.stage || "other")}</span>
@@ -415,20 +441,21 @@
           targets: (action.targets.length ? action.targets : connectedTargets(node.id)).slice(0, 3),
           messages: (action.publicMessages || []).filter((message) => message.targetId),
         });
-        // One bubble per beat; it stays visible (dimmed) until the round ends.
+        // One-line headline per beat; click the node for the full action text.
         bubbles.push({
           x: node.x,
           y: node.y - node.radius - 24,
-          text: clipBubbleText(action.text, 90),
+          text: oneLineSummary(action.text, 46),
           color: node.color,
           opacity: 1,
-          beatIndex,
+          life: 4.2,
           delay: beatIndex * BEAT_SECONDS,
         });
       }
       focusActiveNodes(beats.map((beat) => beat.actorId));
       renderRoundLog();
-      setPanel("round");
+      if (selectedNodeId) renderNodeDetail();
+      else setPanel("round");
     }
 
     // Influence flows are colored by the relationship they travel on, so the
@@ -477,6 +504,21 @@
       if (index < 0 || index >= beats.length) return null;
       const beat = beats[index];
       return new Set([beat.actorId, ...beat.targets, ...beat.messages.map((message) => message.targetId)]);
+    }
+
+    // A selected node keeps itself, its graph neighbors, and anything it
+    // exchanged flows with this round bright; the rest of the map dims.
+    function relatedSet(nodeId) {
+      const set = new Set([nodeId]);
+      data.edges.forEach((edge) => {
+        if (edge.from === nodeId) set.add(edge.to);
+        if (edge.to === nodeId) set.add(edge.from);
+      });
+      flows.forEach((flow) => {
+        if (flow.fromId === nodeId) set.add(flow.toId);
+        if (flow.toId === nodeId) set.add(flow.fromId);
+      });
+      return set;
     }
 
     function scheduleNextRound() {
@@ -565,15 +607,14 @@
         flash.t += dt;
         return flash.t < 0.7;
       });
-      // Bubbles persist for the whole round; past beats settle to half opacity.
-      const beatNow = currentBeatIndex();
-      bubbles.forEach((bubble) => {
+      bubbles = bubbles.filter((bubble) => {
         if (bubble.delay > 0) {
           bubble.delay -= dt;
-          return;
+          return true;
         }
-        const target = bubble.beatIndex === beatNow ? 1 : 0.5;
-        bubble.opacity += (target - bubble.opacity) * Math.min(1, dt * 5);
+        bubble.life -= dt;
+        if (bubble.life < 0.6) bubble.opacity = Math.max(0, bubble.life / 0.6);
+        return bubble.life > 0;
       });
     }
 
@@ -970,7 +1011,8 @@
         if (!from || !to) return;
         if (!isNodeVisible(from) || !isNodeVisible(to)) return;
         if (viewMode === "globe" && ((from.depth ?? 1) <= 0 || (to.depth ?? 1) <= 0)) return;
-        const active = isActiveEdge(edge);
+        const selTouch = selectedNodeId && (edge.from === selectedNodeId || edge.to === selectedNodeId);
+        const active = isActiveEdge(edge) || selTouch;
         ctx.strokeStyle = active ? edge.color : "rgba(255,255,255,0.13)";
         ctx.lineWidth = active ? edge.width + 1.3 : edge.width;
         ctx.beginPath();
@@ -1062,7 +1104,9 @@
         nodes = [...nodes].sort((a, b) => (a.depth ?? 1) - (b.depth ?? 1));
       }
       const labelJobs = [];
-      const spot = spotlightSet();
+      const spot = selectedNodeId && nodeById(selectedNodeId)
+        ? relatedSet(selectedNodeId)
+        : spotlightSet();
       nodes.forEach((node) => {
         const active = activeNodeIds.includes(node.id);
         const selected = selectedNodeId === node.id;
@@ -1166,10 +1210,8 @@
     }
 
     function drawBubbles() {
-      // Faded past-beat bubbles draw first so the current beat sits on top.
-      const visible = bubbles.filter((bubble) => !(bubble.delay > 0));
-      visible.sort((a, b) => a.opacity - b.opacity);
-      visible.forEach((bubble) => {
+      bubbles.forEach((bubble) => {
+        if (bubble.delay > 0) return;
         const width = 250;
         const lines = wrapText(bubble.text, width - 24);
         const height = lines.length * 17 + 24;
