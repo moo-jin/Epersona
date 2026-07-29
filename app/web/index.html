@@ -539,6 +539,13 @@
           <label><input id="bypassCache" type="checkbox"> Bypass cache</label>
           <label><input id="english" type="checkbox"> Force English output</label>
           <label><input id="autoSelect" type="checkbox"> Auto-select companies (AI picks 5-8 from the event)</label>
+          <label>실행 깊이
+            <select id="runDepth" style="width:auto; padding:6px 8px;">
+              <option value="fast">빠름 — 핵심만 (경쟁사1·라운드2)</option>
+              <option value="standard" selected>표준 (경쟁사2·클러스터1·라운드3)</option>
+              <option value="deep">정밀 — 쇼케이스급 (경쟁사4·클러스터3·라운드5)</option>
+            </select>
+          </label>
         </div>
 
         <div><label>API options</label></div>
@@ -727,6 +734,7 @@
     let streamAbortController = null;
     let elapsedTimer = null;
     let elapsed = 0;
+    let runStartTime = 0;
     let lastStatus = "Ready";
     let cacheEntries = [];
     let renderedCacheEntries = [];
@@ -736,10 +744,27 @@
 
     const $ = (id) => document.getElementById(id);
 
+    // Streaming deltas arrive many times per second; appending each one to a huge
+    // <pre> forces a relayout per chunk and starves timers (the frozen-clock bug).
+    // Buffer and flush at most 5x per second, capping total length.
+    const appendBuffers = {};
+    let appendFlushTimer = null;
     function append(id, text) {
-      const el = $(id);
-      el.textContent += text;
-      el.scrollTop = el.scrollHeight;
+      appendBuffers[id] = (appendBuffers[id] || "") + text;
+      if (!appendFlushTimer) appendFlushTimer = setTimeout(flushAppends, 200);
+    }
+    function flushAppends() {
+      appendFlushTimer = null;
+      for (const id of Object.keys(appendBuffers)) {
+        const chunk = appendBuffers[id];
+        if (!chunk) continue;
+        appendBuffers[id] = "";
+        const el = $(id);
+        let next = el.textContent + chunk;
+        if (next.length > 240000) next = "…(older output trimmed)…\n" + next.slice(-200000);
+        el.textContent = next;
+        el.scrollTop = el.scrollHeight;
+      }
     }
 
     function setText(id, text) {
@@ -760,13 +785,15 @@
       }
       if (running) {
         elapsed = 0;
+        runStartTime = Date.now();
         apiCallCount = 0;
         $("summaryStrip").style.display = "none";
         $("progressBanner").style.display = "";
         $("progressPhase").textContent = "준비 중...";
         updateProgressStats();
         elapsedTimer = setInterval(() => {
-          elapsed += 1;
+          // Wall-clock based: even if ticks get starved, the next tick is accurate.
+          elapsed = Math.floor((Date.now() - runStartTime) / 1000);
           $("status").textContent = `${lastStatus} elapsed ${elapsed}s`;
           updateProgressStats();
         }, 1000);
@@ -925,7 +952,9 @@
         default_model: $("fastModel").value,
         high_quality_model: $("hqModel").value,
         web_search_tool: $("webSearch").checked ? "web_search_preview" : "",
-        round_count: Number($("roundCount").value) || null,
+        round_count: Number($("roundCount").value) || currentDepth().rounds,
+        competitor_link_max: currentDepth().competitors,
+        ecosystem_cluster_max: currentDepth().clusters,
         timeout_seconds: Number($("timeout").value),
         stream_api_output: $("stream").checked,
       };
@@ -933,13 +962,25 @@
 
     let runtimeConfig = null;
 
+    const RUN_DEPTHS = {
+      fast: { rounds: 2, competitors: 1, clusters: 0 },
+      standard: { rounds: 3, competitors: 2, clusters: 1 },
+      deep: { rounds: 5, competitors: 4, clusters: 3 },
+    };
+
+    function currentDepth() {
+      const select = $("runDepth");
+      return RUN_DEPTHS[select ? select.value : "standard"] || RUN_DEPTHS.standard;
+    }
+
     function estimatedUncachedCalls() {
       const n = selectedCompanies.length;
       if (n <= 1) return 5;
       const cfg = runtimeConfig || {};
-      const competitors = cfg.competitor_link_max ?? 4;
-      const clusters = cfg.ecosystem_cluster_max ?? 3;
-      const rounds = Number($("roundCount") && $("roundCount").value) || (cfg.round_sim_rounds ?? 5);
+      const depth = currentDepth();
+      const competitors = depth.competitors;
+      const clusters = depth.clusters;
+      const rounds = Number($("roundCount") && $("roundCount").value) || depth.rounds;
       const maxActors = cfg.round_sim_max_actors ?? 10;
       const multiAgent = cfg.round_sim_multi_agent ?? true;
       const actors = Math.min(n + competitors + clusters, maxActors);
@@ -981,7 +1022,9 @@
             event,
             mode: document.querySelector("input[name=mode]:checked").value,
             language: $("english").checked ? "english" : "default",
-            round_count: Number($("roundCount").value) || null,
+            round_count: Number($("roundCount").value) || currentDepth().rounds,
+            competitor_link_max: currentDepth().competitors,
+            ecosystem_cluster_max: currentDepth().clusters,
           }),
         });
         if (!res.ok) return;
@@ -1205,7 +1248,10 @@
 
     function humanizeStatus(text) {
       for (const [pattern, replacement] of STATUS_TRANSLATIONS) {
-        if (pattern.test(text)) return text.replace(pattern, replacement);
+        if (!pattern.test(text)) continue;
+        // Patterns without capture groups replace the whole line; otherwise the
+        // untranslated tail of the original message leaks through.
+        return replacement.includes("$") ? text.replace(pattern, replacement) : replacement;
       }
       return text;
     }
@@ -1628,7 +1674,7 @@
         ensureModelOption("fastModel", data.default_model, true);
         ensureModelOption("hqModel", data.high_quality_model, true);
         runtimeConfig = data;
-        if (data.round_sim_rounds && $("roundCount")) $("roundCount").value = data.round_sim_rounds;
+        if ($("roundCount")) $("roundCount").value = currentDepth().rounds;
         updateRunEstimate();
       } catch (error) {
         $("runtimeStatus").textContent = `Runtime check failed: ${error}`;
@@ -1653,6 +1699,10 @@
     loadDemos();
     $("roundCount").oninput = updateRunEstimate;
     $("event").addEventListener("input", updateRunEstimate);
+    $("runDepth").onchange = () => {
+      $("roundCount").value = currentDepth().rounds;
+      updateRunEstimate();
+    };
     document.querySelectorAll(".tab").forEach((tab) => tab.onclick = () => selectTab(tab.dataset.tab));
     $("runBtn").onclick = run;
     $("stopBtn").onclick = stop;

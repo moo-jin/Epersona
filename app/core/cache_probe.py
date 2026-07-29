@@ -95,6 +95,8 @@ def estimate_cache_plan(
     mode: str = "fast",
     language: str = "default",
     round_count: int | None = None,
+    competitor_max: int | None = None,
+    ecosystem_max: int | None = None,
 ) -> dict[str, Any]:
     from app.core.controller import AppController
 
@@ -110,8 +112,8 @@ def estimate_cache_plan(
     if not event or n == 0:
         return {"stages": [], "total_calls": 0, "live_calls": 0, "cached_calls": 0}
 
-    competitor_max = max(0, _int_env("COMPETITOR_LINK_MAX", 4))
-    ecosystem_max = max(0, _int_env("ECOSYSTEM_CLUSTER_MAX", 3))
+    competitor_max = max(0, _int_env("COMPETITOR_LINK_MAX", 4)) if competitor_max is None else max(0, competitor_max)
+    ecosystem_max = max(0, _int_env("ECOSYSTEM_CLUSTER_MAX", 3)) if ecosystem_max is None else max(0, ecosystem_max)
     rounds = max(1, round_count) if round_count else max(1, _int_env("ROUND_SIM_ROUNDS", 5))
     max_actors = max(2, _int_env("ROUND_SIM_MAX_ACTORS", 10))
     multi_agent = os.getenv("ROUND_SIM_MULTI_AGENT", "1").strip().lower() not in {"0", "false", "no"}

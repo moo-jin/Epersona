@@ -528,6 +528,8 @@ class AppController:
         language: str = "default",
         bypass_cache: bool = False,
         round_count: int | None = None,
+        competitor_link_max: int | None = None,
+        ecosystem_cluster_max: int | None = None,
         status_callback: Callable[[str], None] | None = None,
         monitor_callback: Callable[[str], None] | None = None,
         stream_api_output: bool = True,
@@ -604,7 +606,14 @@ class AppController:
         # Auto-link the key competitors of the selected companies. Each linked
         # competitor joins the simulation as its own single-company consensus actor.
         competitors: list = []
-        if self.competitor_link_max > 0:
+        # Per-run depth overrides (UI presets); env values remain the defaults.
+        effective_competitor_max = (
+            self.competitor_link_max if competitor_link_max is None else max(0, competitor_link_max)
+        )
+        effective_cluster_max = (
+            self.ecosystem_cluster_max if ecosystem_cluster_max is None else max(0, ecosystem_cluster_max)
+        )
+        if effective_competitor_max > 0:
             competitor_cache_path = CLASSIFICATION_CACHE_DIR / (
                 f"{cache_key('competitors', '|'.join(sorted(companies)), event, language)}.json"
             )
@@ -630,7 +639,7 @@ class AppController:
                         },
                         event=event,
                         per_company_max=self.competitor_link_per_company,
-                        max_total=self.competitor_link_max,
+                        max_total=effective_competitor_max,
                         language=language,
                         monitor_callback=monitor_callback,
                         cancel_event=cancel_event,
@@ -649,7 +658,7 @@ class AppController:
                     continue
                 seen_competitors.add(key)
                 competitors.append(item)
-                if len(competitors) >= self.competitor_link_max:
+                if len(competitors) >= effective_competitor_max:
                     break
             if monitor_callback:
                 for item in competitors:
@@ -662,7 +671,7 @@ class AppController:
         # sector-level consensus actor so cross-sector signals flow into the rounds.
         actor_names_so_far = companies + [item.name for item in competitors]
         ecosystem_clusters: list = []
-        if self.ecosystem_cluster_max > 0:
+        if effective_cluster_max > 0:
             ecosystem_cache_path = CLASSIFICATION_CACHE_DIR / (
                 f"{cache_key('ecosystem', '|'.join(sorted(companies)), event, language)}.json"
             )
@@ -679,7 +688,7 @@ class AppController:
                     ecosystem_resp = self.openai_client.discover_ecosystem_clusters(
                         event=event,
                         existing_actors=actor_names_so_far,
-                        max_clusters=self.ecosystem_cluster_max,
+                        max_clusters=effective_cluster_max,
                         language=language,
                         monitor_callback=monitor_callback,
                         cancel_event=cancel_event,
@@ -697,7 +706,7 @@ class AppController:
                 if not members:
                     continue
                 ecosystem_clusters.append((cluster, members))
-                if len(ecosystem_clusters) >= self.ecosystem_cluster_max:
+                if len(ecosystem_clusters) >= effective_cluster_max:
                     break
             if monitor_callback:
                 for cluster, members in ecosystem_clusters:

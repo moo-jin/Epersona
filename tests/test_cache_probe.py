@@ -97,3 +97,13 @@ def test_classification_cache_read_remaps_mangled_company_keys(tmp_path):
     remapped = AppController._remap_classification_keys(["NVIDIA", "SK hynix"], reread.classifications)
     assert set(remapped.keys()) == {"NVIDIA", "SK hynix"}
     assert remapped["SK hynix"].sector == "semiconductors_semi_equipment"
+
+
+def test_estimate_honors_depth_overrides(tmp_path, monkeypatch):
+    _patch_dirs(tmp_path, monkeypatch)
+    event = "HBM supply shortage worsens."
+    deep = cache_probe.estimate_cache_plan(["NVIDIA", "SK hynix"], event, competitor_max=4, ecosystem_max=3, round_count=5)
+    fast = cache_probe.estimate_cache_plan(["NVIDIA", "SK hynix"], event, competitor_max=1, ecosystem_max=0, round_count=2)
+    assert fast["total_calls"] < deep["total_calls"] / 2
+    stages = {stage["stage"]: stage for stage in fast["stages"]}
+    assert "ecosystem mapping" not in stages  # clusters disabled entirely

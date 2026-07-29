@@ -112,6 +112,16 @@ class RunState:
                     language=self.payload.get("language", "default"),
                     bypass_cache=bool(self.payload.get("bypass_cache", False)),
                     round_count=int(self.payload.get("round_count") or 0) or None,
+                    competitor_link_max=(
+                        int(self.payload["competitor_link_max"])
+                        if self.payload.get("competitor_link_max") is not None
+                        else None
+                    ),
+                    ecosystem_cluster_max=(
+                        int(self.payload["ecosystem_cluster_max"])
+                        if self.payload.get("ecosystem_cluster_max") is not None
+                        else None
+                    ),
                     status_callback=lambda message: self.emit("status", message),
                     monitor_callback=lambda message: self.emit("monitor", message),
                     stream_api_output=bool(self.payload.get("stream_api_output", True)),
@@ -326,6 +336,16 @@ class Handler(BaseHTTPRequestHandler):
                         mode=str(payload.get("mode", "fast")),
                         language=str(payload.get("language", "default")),
                         round_count=int(payload.get("round_count") or 0) or None,
+                        competitor_max=(
+                            int(payload["competitor_link_max"])
+                            if payload.get("competitor_link_max") is not None
+                            else None
+                        ),
+                        ecosystem_max=(
+                            int(payload["ecosystem_cluster_max"])
+                            if payload.get("ecosystem_cluster_max") is not None
+                            else None
+                        ),
                     )
                 )
             except Exception as exc:
