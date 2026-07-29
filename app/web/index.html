@@ -213,6 +213,14 @@
       background: #fff;
       color: #0f2f4a;
     }
+    .tab.more-toggle {
+      min-width: 76px;
+      background: transparent;
+      border-style: dashed;
+      color: #5b6b7c;
+    }
+    .extra-tabs { display: none; }
+    .extra-tabs.open { display: contents; }
     pre {
       height: 340px;
       overflow: auto;
@@ -343,6 +351,17 @@
     }
     .ov-round-text { color: #cbd8e8; }
     .ov-round-text .ov-msg { color: #7dd3fc; }
+    .ov-more {
+      border: 0;
+      background: transparent;
+      color: #64d3a2;
+      font-size: 11px;
+      padding: 0 2px;
+      margin-left: 4px;
+      cursor: pointer;
+      min-width: 0;
+    }
+    .ov-more:hover { text-decoration: underline; }
     .ov-scenarios { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
     .ov-scenario {
       border: 1px solid rgba(148, 163, 184, .22);
@@ -688,20 +707,23 @@
       </div>
 
       <div class="tabs">
-        <button class="tab" data-tab="overview">종합</button>
-        <button class="tab active" data-tab="monitor">Monitor</button>
-        <button class="tab" data-tab="report">Report</button>
-        <button class="tab" data-tab="comparison">Comparison</button>
+        <button class="tab active" data-tab="overview">종합</button>
         <button class="tab" data-tab="interactions">Value Chain</button>
-        <button class="tab" data-tab="rounds">Rounds</button>
-        <button class="tab" data-tab="scenarios">Scenarios</button>
-        <button class="tab" data-tab="quality">Quality</button>
-        <button class="tab" data-tab="prompt">Context</button>
-        <button class="tab" data-tab="json">JSON</button>
-        <button class="tab" data-tab="evidence">Evidence</button>
-        <button class="tab" data-tab="cache">Cache</button>
-        <button class="tab" data-tab="history">History</button>
         <button class="tab" data-tab="sessions">Worlds</button>
+        <button class="tab more-toggle" id="moreTabsBtn" type="button">상세 ▾</button>
+        <span id="extraTabs" class="extra-tabs">
+          <button class="tab" data-tab="report">Report</button>
+          <button class="tab" data-tab="rounds">Rounds</button>
+          <button class="tab" data-tab="scenarios">Scenarios</button>
+          <button class="tab" data-tab="monitor">Monitor</button>
+          <button class="tab" data-tab="comparison">Comparison</button>
+          <button class="tab" data-tab="quality">Quality</button>
+          <button class="tab" data-tab="prompt">Context</button>
+          <button class="tab" data-tab="json">JSON</button>
+          <button class="tab" data-tab="evidence">Evidence</button>
+          <button class="tab" data-tab="cache">Cache</button>
+          <button class="tab" data-tab="history">History</button>
+        </span>
       </div>
       <div id="overview" class="output ov-root">
         <div class="ov-empty">실행이 끝나면 기업별 전망·라운드 전개·시나리오가 여기에 정리됩니다.</div>
@@ -881,7 +903,16 @@
       }
     }
 
+    function setExtraTabsOpen(open) {
+      $("extraTabs").classList.toggle("open", open);
+      $("moreTabsBtn").textContent = open ? "상세 ▴" : "상세 ▾";
+    }
+
     function selectTab(name) {
+      const button = document.querySelector(`.tab[data-tab="${name}"]`);
+      if (button && button.closest("#extraTabs") && !$("extraTabs").classList.contains("open")) {
+        setExtraTabsOpen(true);
+      }
       document.querySelectorAll(".tab").forEach((tab) => tab.classList.toggle("active", tab.dataset.tab === name));
       document.querySelectorAll(".output").forEach((out) => out.classList.toggle("active", out.id === name));
       if (name === "cache") loadCacheEntries();
@@ -1361,6 +1392,31 @@
       return value.length <= limit ? value : value.slice(0, limit - 1) + "…";
     }
 
+    // Cut at a sentence end (or at worst a word boundary) so text never stops mid-word.
+    function clipSentence(text, limit) {
+      const value = String(text ?? "").trim();
+      if (value.length <= limit) return value;
+      const window = value.slice(0, limit);
+      let cut = -1;
+      for (const mark of ["다. ", ". ", "! ", "? "]) {
+        const idx = window.lastIndexOf(mark);
+        if (idx + mark.length - 1 > cut) cut = idx < 0 ? cut : idx + mark.length - 1;
+      }
+      if (cut >= limit * 0.35) return window.slice(0, cut).trim();
+      const space = window.lastIndexOf(" ");
+      return (space > limit * 0.5 ? window.slice(0, space) : window).trim() + "…";
+    }
+
+    // Renders short text plus a 더보기 toggle when the full text was clipped.
+    function expandableText(fullText, limit) {
+      const full = String(fullText ?? "").trim();
+      const short = clipSentence(full, limit);
+      if (short === full) return escapeHtml(full);
+      return `<span class="ov-t-short">${escapeHtml(short)}</span>`
+        + `<span class="ov-t-full" hidden>${escapeHtml(full)}</span>`
+        + `<button class="ov-more" type="button">더보기</button>`;
+    }
+
     const OV_DIRECTIONS = {
       strong_up: ["▲▲ 강한 상승", "up"],
       up: ["▲ 상승", "up"],
@@ -1429,7 +1485,7 @@
         html += `</div>`;
         const position = (comp && comp.strategic_position) || (outlook && outlook.rationale)
           || (sim && firstSentence(sim.executive_answer)) || "";
-        if (position) html += `<div class="ov-position">${escapeHtml(clipText(position, 160))}</div>`;
+        if (position) html += `<div class="ov-position">${expandableText(position, 140)}</div>`;
         const confidenceBits = [];
         if (outlook && outlook.conviction) confidenceBits.push(`전망 확신 ${OV_LEVELS[outlook.conviction] || outlook.conviction}`);
         if (sim && typeof sim.overall_confidence === "number") confidenceBits.push(`전략 확신도 ${Math.round(sim.overall_confidence * 100)}%`);
@@ -1442,7 +1498,7 @@
             const message = step.messages.length
               ? ` <span class="ov-msg">✉ ${escapeHtml(step.messages[0].to)}</span>` : "";
             html += `<div class="ov-round"><span class="ov-round-num">R${step.n}</span>`
-              + `<span class="ov-round-text">${escapeHtml(clipText(step.action, 160))}${message}</span></div>`;
+              + `<span class="ov-round-text">${expandableText(step.action, 110)}${message}</span></div>`;
           }
           html += `</div>`;
         }
@@ -1466,13 +1522,22 @@
           const trigger = (branch.trigger_conditions || [])[0] || "";
           html += `<div class="ov-scenario"><div class="ov-scenario-kind">${label}`
             + `<span class="ov-prob ${escapeHtml(branch.probability || "")}">${probLabels[branch.probability] || ""}</span></div>`
-            + `<div class="ov-scenario-head">${escapeHtml(clipText(head, 110))}</div>`
-            + (trigger ? `<div class="ov-scenario-trigger">발동: ${escapeHtml(clipText(trigger, 90))}</div>` : "")
+            + `<div class="ov-scenario-head">${expandableText(head, 110)}</div>`
+            + (trigger ? `<div class="ov-scenario-trigger">발동: ${escapeHtml(clipSentence(trigger, 90))}</div>` : "")
             + `</div>`;
         }
         html += `</div>`;
       }
       root.innerHTML = html;
+      root.querySelectorAll(".ov-more").forEach((btn) => btn.onclick = () => {
+        const wrap = btn.parentElement;
+        const shortEl = wrap.querySelector(".ov-t-short");
+        const fullEl = wrap.querySelector(".ov-t-full");
+        const expand = fullEl.hidden;
+        fullEl.hidden = !expand;
+        shortEl.hidden = expand;
+        btn.textContent = expand ? "접기" : "더보기";
+      });
     }
 
     function renderResult(data) {
@@ -1498,7 +1563,6 @@
             `Claim: ${item.claim}\nSource: ${item.source_title}\nURL: ${item.source_url}\nRelevance: ${item.relevance}\n`
           ).join("\n");
           setText("evidence", evidence || "No evidence returned.");
-          selectTab("comparison");
           if (data.session) {
             // Auto-advance the active world: the next run continues from this timestep.
             activeWorld = {id: data.session.id, name: (activeWorld && activeWorld.name) || "World", parent: data.session.timestep};
@@ -1580,7 +1644,7 @@
       setText("prompt", "The context bundle will appear here.");
       setText("json", "The full JSON result will appear here.");
       setText("evidence", "Evidence summary will appear here.");
-      selectTab("monitor");
+      selectTab("overview");
       setRunning(true);
       setStatus("Starting...");
       currentRunId = null;
@@ -1927,7 +1991,8 @@
       updateRunEstimate();
     };
     updateDepthHint();
-    document.querySelectorAll(".tab").forEach((tab) => tab.onclick = () => selectTab(tab.dataset.tab));
+    document.querySelectorAll(".tab[data-tab]").forEach((tab) => tab.onclick = () => selectTab(tab.dataset.tab));
+    $("moreTabsBtn").onclick = () => setExtraTabsOpen(!$("extraTabs").classList.contains("open"));
     $("runBtn").onclick = run;
     $("stopBtn").onclick = stop;
     $("refreshCacheBtn").onclick = loadCacheEntries;
