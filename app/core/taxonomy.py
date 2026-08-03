@@ -461,6 +461,69 @@ def consensus_display_name(sector_id: str, stage_id: str = "all", language: str 
     return f"{korean} 합의"
 
 
+# Canonical demand-side buyer groups (customer / market_segment nodes).
+# A "customer" node is a purchasing-decision group anchored by real companies;
+# a "market_segment" is an end-demand market; neither is a vague abstraction.
+DEMAND_ARCHETYPES: dict[str, dict] = {
+    "hyperscaler_cloud_buyers": {
+        "label": "Hyperscaler Cloud Buyers",
+        "examples": ["Amazon", "Microsoft", "Alphabet", "Meta"],
+        "buys": "AI accelerators, HBM-backed compute, datacenter capacity, grid power",
+    },
+    "enterprise_it_buyers": {
+        "label": "Enterprise IT Buyers",
+        "examples": ["JPMorgan", "Walmart", "Siemens"],
+        "buys": "servers, SaaS, cloud services",
+    },
+    "consumer_electronics_oems": {
+        "label": "Consumer Electronics OEMs",
+        "examples": ["Apple", "Samsung Electronics", "Xiaomi"],
+        "buys": "mobile DRAM/NAND, application processors, displays",
+    },
+    "auto_oems": {
+        "label": "Automotive OEMs",
+        "examples": ["Toyota", "Volkswagen", "Hyundai", "Tesla"],
+        "buys": "MCUs, power semis, batteries, sensors",
+    },
+    "telecom_operators": {
+        "label": "Telecom Operators",
+        "examples": ["Verizon", "SK Telecom", "Deutsche Telekom"],
+        "buys": "network equipment, spectrum, fiber",
+    },
+    "governments_defense": {
+        "label": "Governments & Defense Buyers",
+        "examples": ["US DoD", "EU governments"],
+        "buys": "secure compute, defense systems, subsidized fabs",
+    },
+}
+
+# Canonical physical bottleneck assets (resource nodes). A resource node is the
+# scarce ASSET/CAPACITY itself — never the company that owns it (owners are
+# company nodes connected by supplies_to/constrains edges).
+RESOURCE_ARCHETYPES: dict[str, dict] = {
+    "hbm_capacity": {"label": "HBM Capacity", "holders": ["SK hynix", "Samsung Electronics", "Micron"]},
+    "advanced_packaging_capacity": {"label": "Advanced Packaging (CoWoS/TSV) Capacity", "holders": ["TSMC", "ASE"]},
+    "leading_edge_fab_capacity": {"label": "Leading-edge Fab Capacity (<=3nm)", "holders": ["TSMC", "Samsung Foundry"]},
+    "euv_lithography_tools": {"label": "EUV Lithography Tools", "holders": ["ASML"]},
+    "grid_power_interconnect": {"label": "Grid Power & Interconnection Queue", "holders": ["utilities", "grid operators"]},
+    "datacenter_construction": {"label": "Datacenter Land & Construction Capacity", "holders": ["E&C firms", "REITs"]},
+    "critical_minerals": {"label": "Critical Minerals (lithium, rare earths, gallium)", "holders": ["miners", "refiners"]},
+    "skilled_talent": {"label": "Specialized Engineering Talent", "holders": []},
+}
+
+
+def archetype_prompt_block() -> str:
+    """Render standard customer/resource vocabularies for graph-building prompts."""
+    lines = ["Customer / market archetypes (use these names; anchor with example companies):"]
+    for item in DEMAND_ARCHETYPES.values():
+        lines.append(f"- {item['label']} (e.g. {', '.join(item['examples'][:3])}): buys {item['buys']}")
+    lines.append("Resource archetypes (the scarce asset itself, NEVER its owner company):")
+    for item in RESOURCE_ARCHETYPES.values():
+        holders = ", ".join(item["holders"][:3]) if item["holders"] else "n/a"
+        lines.append(f"- {item['label']} (held by: {holders})")
+    return "\n".join(lines)
+
+
 def classification_prompt_block() -> str:
     """Render the taxonomy as prompt text for the classification model."""
     lines: list[str] = []

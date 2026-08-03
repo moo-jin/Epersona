@@ -141,6 +141,7 @@ class RunState:
                 company_names = controller.discover_companies(
                     event=self.payload["event"],
                     language=self.payload.get("language", "default"),
+                    bypass_cache=bool(self.payload.get("bypass_cache", False)),
                     monitor_callback=lambda message: self.emit("monitor", message),
                     cancel_event=self.cancel_event,
                 )
@@ -385,6 +386,7 @@ class Handler(BaseHTTPRequestHandler):
                         event=str(payload.get("event", "")),
                         mode=str(payload.get("mode", "fast")),
                         language=str(payload.get("language", "default")),
+                        auto_select=bool(payload.get("auto_select", False)),
                         round_count=int(payload.get("round_count") or 0) or None,
                         competitor_max=(
                             int(payload["competitor_link_max"])
@@ -554,6 +556,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(HTTPStatus.OK)
         self._send_cors_headers()
         self.send_header("Content-Type", content_type)
+        # Without this the browser keeps serving a stale canvas/JS after edits.
+        self.send_header("Cache-Control", "no-cache, must-revalidate")
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)

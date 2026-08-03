@@ -320,12 +320,21 @@ class ComparisonSynthesizer:
 
             round_actions: list[RoundAction] = []
             public_moves: list[dict[str, Any]] = []
+            # Keep this round's inbox so we can check whether each actor answered it.
+            prior_inbox = pending_messages
             pending_messages = {}
             pending_targeted = {}
             for actor_name, _ in actors:
                 move = moves_by_actor.get(actor_name)
                 if move is None:
                     continue
+                received = len(prior_inbox.get(actor_name, []))
+                answered = len(getattr(move, "replies", []) or [])
+                if received and answered < received:
+                    emit(
+                        f"[rounds] WARNING: {actor_name} left {received - answered} of "
+                        f"{received} message(s) unanswered.\n"
+                    )
                 # A move whose affects resolve to another actor is a targeted action:
                 # the target receives it next round and must visibly respond to it.
                 for affected in move.affects:
@@ -339,7 +348,9 @@ class ComparisonSynthesizer:
                             }
                         )
                 directed = []
-                for message in move.public_messages:
+                # Replies are delivered first so a negotiation round-trip completes:
+                # the original sender sees the answer in next round's inbox.
+                for message in list(getattr(move, "replies", []) or []) + list(move.public_messages):
                     recipient = match_actor_name(message.to)
                     entry = {"from": actor_name, "to": recipient or message.to, "message": message.message}
                     directed.append(entry)
@@ -487,8 +498,10 @@ class ComparisonSynthesizer:
         simulation = payload.get("simulation") or {}
         bundle = payload.get("context_bundle") or {}
         profile = bundle.get("company_profile") or {}
-        return {
+        briefing = {
             "business_model": profile.get("business_model", ""),
+            "stance": profile.get("management_stance", ""),
+            "track_record": (profile.get("crisis_track_record") or [])[:3],
             "revenue_drivers": (profile.get("revenue_drivers") or [])[:5],
             "major_customers": (profile.get("major_customers") or [])[:5],
             "supply_chain_dependencies": (profile.get("supply_chain_dependencies") or [])[:5],
@@ -510,6 +523,12 @@ class ComparisonSynthesizer:
             "your_planned_public_message": simulation.get("likely_public_message", ""),
             "agreement_level": simulation.get("agreement_level"),
             "dissenting_views": (simulation.get("dissenting_views") or [])[:3],
+        }
+        # Empty fields are pure prompt weight: drop them rather than sending nulls.
+        return {
+            key: value
+            for key, value in briefing.items()
+            if value not in ("", None, [], {})
         }
 
     def branch_scenarios(

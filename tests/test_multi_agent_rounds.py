@@ -4,6 +4,7 @@ from app.core.comparator import ComparisonSynthesizer
 from app.core.schemas import (
     ActorOutlook,
     AgentRoundMove,
+    DirectedPublicMessage,
     RoundEffect,
     RoundFinalSynthesis,
     RoundMarketAssessment,
@@ -149,3 +150,57 @@ def test_targeted_moves_are_routed_to_the_target_next_round(monkeypatch):
     assert any(item["from"] == "SK hynix" for item in received[2]["NVIDIA"])
     # Nobody receives their own move back.
     assert all(item["from"] != "NVIDIA" for item in received[2]["NVIDIA"])
+
+
+class MessagingFakeClient(FakeRoundClient):
+    """NVIDIA messages SK hynix in round 1; SK hynix replies in round 2."""
+
+    def __init__(self):
+        super().__init__()
+        self.inbox = {}
+
+    def generate_agent_round_move(self, actor, round_number, messages_addressed_to_you=None, **kwargs):
+        self.inbox.setdefault(round_number, {})[actor] = list(messages_addressed_to_you or [])
+        self.move_calls += 1
+        messages, replies = [], []
+        if actor == "NVIDIA" and round_number == 1:
+            messages = [DirectedPublicMessage(to="SK hynix", message="Reserve HBM for us.")]
+        if actor == "SK hynix" and round_number == 2:
+            replies = [DirectedPublicMessage(to="NVIDIA", message="Only with prepayment.")]
+        return AgentRoundMove(
+            actor=actor,
+            action=f"{actor} r{round_number} move",
+            rationale="private",
+            public_signal="signal",
+            affects=[],
+            internal_moves=["move"],
+            public_messages=messages,
+            replies=replies,
+            confidence=0.5,
+        )
+
+
+def test_replies_complete_a_negotiation_round_trip(monkeypatch):
+    monkeypatch.setenv("ROUND_SIM_MULTI_AGENT", "1")
+    monkeypatch.setenv("ROUND_SIM_PARALLEL", "0")
+    monitor: list[str] = []
+    synthesizer = ComparisonSynthesizer(openai_client=MessagingFakeClient())
+    synthesizer.simulate_rounds(
+        event="HBM shortage",
+        company_payloads=[_payload("NVIDIA"), _payload("SK hynix")],
+        comparison=sample_comparison(),
+        interaction_graph=sample_interaction_graph(),
+        selected_companies=["NVIDIA", "SK hynix"],
+        round_count=3,
+        stream_api_output=False,
+        monitor_callback=monitor.append,
+    )
+    inbox = synthesizer.openai_client.inbox
+    # Round 2: SK hynix receives NVIDIA's round-1 message.
+    assert any(item["from"] == "NVIDIA" for item in inbox[2]["SK hynix"])
+    # Round 3: the reply lands back with the original sender, closing the loop.
+    assert any(
+        item["from"] == "SK hynix" and "prepayment" in item["message"] for item in inbox[3]["NVIDIA"]
+    )
+    # An actor that received a message but sent no reply is flagged.
+    assert any("unanswered" in line for line in monitor)

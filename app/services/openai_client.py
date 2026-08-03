@@ -31,7 +31,7 @@ from app.core.schemas import (
     SimulationResponse,
     ClusterClassificationResponse,
 )
-from app.core.taxonomy import classification_prompt_block
+from app.core.taxonomy import archetype_prompt_block, classification_prompt_block
 from app.utils.errors import MissingApiKeyError, OpenAIServiceError, SimulationCancelledError
 from app.utils.schema_normalizer import coerce_enum_values, normalize_schema_keys
 
@@ -75,6 +75,14 @@ Also assess the company's market position from searched evidence:
 - pricing_power: low, medium, or high.
 - supply_chain_leverage: bottleneck assets or capabilities the company controls
   (e.g. monopoly equipment, sold-out capacity, must-have IP), or empty if none.
+
+Also capture the company's behavioral persona from its public track record:
+- management_stance: ONE line on temperament — investment style (counter-cyclical vs cautious),
+  pricing behavior (leader vs follower), use of litigation/lobbying, M&A appetite.
+  Example: "aggressive counter-cyclical capacity investor; price leader; litigious on IP".
+- crisis_track_record: up to 3 one-line facts with years on how it actually behaved in past
+  shortages/downturns/crises (e.g. "2021 chip shortage: prioritized long-term contract
+  customers, raised prices late"). Real events only — no invention.
 Use null / empty strings when the evidence is insufficient.
 
 Do not generate final strategic recommendations for the event.
@@ -148,8 +156,17 @@ Rules:
 """.strip()
 
 
-INTERACTION_GRAPH_SYSTEM_INSTRUCTION = """
+INTERACTION_GRAPH_SYSTEM_INSTRUCTION = f"""
 You are a value-chain interaction graph builder for corporate strategy simulation.
+
+Node-type discipline (this has been sloppy — follow exactly):
+- customer: a real purchasing-decision GROUP anchored by named companies (use the archetype
+  names below; put example companies in the summary).
+- resource: the scarce physical ASSET/CAPACITY itself (HBM capacity, grid power), NEVER the
+  company that owns it — owners are company nodes linked by supplies_to/constrains edges.
+- market_segment: an end-demand market, not a buyer group.
+
+{archetype_prompt_block()}
 
 Build a directed relationship graph from the provided company contexts, individual simulations,
 and multi-company comparison. The graph must be usable as a value-chain visualization,
@@ -276,6 +293,13 @@ Round dynamics (critical):
   rationale MUST explicitly address EACH item by the sender's name — counter it, absorb it,
   negotiate, or deliberately let it pass with a stated reason. Silently ignoring an attack or
   an offer is not a strategy; real markets read silence as weakness.
+- REPLY DUTY: for EVERY entry in messages_addressed_to_you, emit one entry in `replies`
+  addressed back to that sender ("to" = the sender's exact name): accept, refuse, or
+  counter-offer, in one sentence. `replies` is empty ONLY when you received no messages.
+  `public_messages` is for NEW statements you initiate, not for answering.
+- Act consistent with your briefing's `stance` (how this management actually behaves) and
+  `track_record` (what it did in past shortages). A cautious follower does not suddenly
+  bet the balance sheet; a counter-cyclical aggressor does not wait and see.
 
 Information rules (strict):
 1. You know: your own briefing, the event, the value-chain graph, your OWN previous moves with
@@ -696,6 +720,7 @@ class OpenAIClient:
                 "risks and unknowns",
                 "market position and rough market share",
                 "pricing power and supply-chain leverage",
+                "management style and behavior in past crises/shortages (with years)",
             ],
         }
         tools = [{"type": self.web_search_tool}] if self.web_search_tool else None

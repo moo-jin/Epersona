@@ -27,6 +27,7 @@ from app.core.schemas import (
     SimulationRunResult,
     ClusterClassificationResponse,
     CompanyClassification,
+    CompanyDiscoveryResponse,
     CompetitorLinkResponse,
     EcosystemClusterResponse,
 )
@@ -60,8 +61,8 @@ from app.utils.file_utils import (
 )
 
 
-INTERACTION_GRAPH_CONTRACT_VERSION = "value_chain_v4"
-ROUND_SIMULATION_CONTRACT_VERSION = "value_chain_v8"
+INTERACTION_GRAPH_CONTRACT_VERSION = "value_chain_v5"
+ROUND_SIMULATION_CONTRACT_VERSION = "value_chain_v9"
 SCENARIO_BRANCH_CONTRACT_VERSION = "value_chain_v8"
 
 
@@ -156,21 +157,38 @@ class AppController:
         self,
         event: str,
         language: str = "default",
+        bypass_cache: bool = False,
         monitor_callback: Callable[[str], None] | None = None,
         cancel_event: threading.Event | None = None,
     ) -> list[str]:
-        """Pick the 5-8 real companies most central to the event, protagonist first."""
+        """Pick the 5-8 real companies most central to the event, protagonist first.
+
+        Cached per (event, language): an uncached discovery re-rolls the company set
+        on every run, and a different set misses every downstream cache in turn.
+        """
         event = event.strip()
         if not event:
             raise InputValidationError("Enter an event to auto-select companies.")
-        response = self.openai_client.discover_related_companies(
-            event=event,
-            min_count=self.discovery_min_companies,
-            max_count=self.discovery_max_companies,
-            language=language,
-            monitor_callback=monitor_callback,
-            cancel_event=cancel_event,
+        # Canonicalize first so a paraphrased prompt reuses the same company set.
+        event = self.resolve_canonical_event(
+            event, monitor_callback=monitor_callback, cancel_event=cancel_event
         )
+        discovery_cache_path = CLASSIFICATION_CACHE_DIR / f"{cache_key('discovery', event, language)}.json"
+        response = None
+        if not bypass_cache:
+            response = read_cache(discovery_cache_path, CompanyDiscoveryResponse, self.cache_ttl_hours)
+            if monitor_callback:
+                monitor_callback(f"[cache] discovery hit={response is not None}\n")
+        if response is None:
+            response = self.openai_client.discover_related_companies(
+                event=event,
+                min_count=self.discovery_min_companies,
+                max_count=self.discovery_max_companies,
+                language=language,
+                monitor_callback=monitor_callback,
+                cancel_event=cancel_event,
+            )
+            write_cache(discovery_cache_path, response)
         names = self._normalize_company_names([item.name for item in response.companies])
         names = names[: self.discovery_max_companies]
         if monitor_callback:
@@ -179,6 +197,60 @@ class AppController:
         if len(names) < 2:
             raise InputValidationError("Company discovery returned fewer than two companies.")
         return names
+
+    def _macro_context_cached(
+        self,
+        language: str,
+        bypass_cache: bool = False,
+        monitor_callback: Callable[[str], None] | None = None,
+        stream_api_output: bool = True,
+        cancel_event: threading.Event | None = None,
+    ) -> MacroContext:
+        """Macro context through the shared cache used by every pipeline entry point."""
+        path = MACRO_CONTEXT_CACHE_DIR / f"{cache_key('global_corporate_markets', language)}.json"
+        cached = None if bypass_cache else read_cache(path, MacroContext, self.macro_context_ttl_hours)
+        if monitor_callback:
+            monitor_callback(f"[cache] macro context hit={cached is not None}\n")
+        if cached is not None:
+            return cached
+        built = self.prompt_builder.build_macro_context(
+            language=language,
+            monitor_callback=monitor_callback,
+            stream_api_output=stream_api_output,
+            cancel_event=cancel_event,
+        )
+        write_cache(path, built)
+        return built
+
+    def _behavior_framework_cached(
+        self,
+        scenario_type: str,
+        language: str,
+        bypass_cache: bool = False,
+        monitor_callback: Callable[[str], None] | None = None,
+        stream_api_output: bool = True,
+        cancel_event: threading.Event | None = None,
+    ) -> BehaviorFramework:
+        """Behavior framework through the shared cache (same key as run_simulation)."""
+        path = BEHAVIOR_FRAMEWORK_CACHE_DIR / f"{cache_key(scenario_type, language)}.json"
+        cached = (
+            None
+            if bypass_cache
+            else read_cache(path, BehaviorFramework, self.behavior_framework_ttl_hours)
+        )
+        if monitor_callback:
+            monitor_callback(f"[cache] behavior framework hit={cached is not None}\n")
+        if cached is not None:
+            return cached
+        built = self.prompt_builder.build_behavior_framework(
+            scenario_type=scenario_type,
+            language=language,
+            monitor_callback=monitor_callback,
+            stream_api_output=stream_api_output,
+            cancel_event=cancel_event,
+        )
+        write_cache(path, built)
+        return built
 
     def run_simulation(
         self,
@@ -760,17 +832,22 @@ class AppController:
                 )
             return entries
 
-        # Build macro context and behavior framework first (needed for consensus)
+        # Build macro context and behavior framework first (needed for consensus).
+        # These MUST go through the same cache run_simulation uses: their text is
+        # hashed into every consensus cache key, so regenerating them here made
+        # each consensus actor re-simulate on every run (plus a wasted web search).
         scenario_type = self._scenario_type(event)
-        macro_context = self.prompt_builder.build_macro_context(
+        macro_context = self._macro_context_cached(
             language=language,
+            bypass_cache=bypass_cache,
             monitor_callback=monitor_callback,
             stream_api_output=stream_api_output,
             cancel_event=cancel_event,
         )
-        behavior_framework = self.prompt_builder.build_behavior_framework(
+        behavior_framework = self._behavior_framework_cached(
             scenario_type=scenario_type,
             language=language,
+            bypass_cache=bypass_cache,
             monitor_callback=monitor_callback,
             stream_api_output=stream_api_output,
             cancel_event=cancel_event,

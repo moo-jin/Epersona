@@ -97,6 +97,7 @@ def estimate_cache_plan(
     round_count: int | None = None,
     competitor_max: int | None = None,
     ecosystem_max: int | None = None,
+    auto_select: bool = False,
 ) -> dict[str, Any]:
     from app.core.controller import AppController
 
@@ -138,6 +139,13 @@ def estimate_cache_plan(
         add("event similarity match", 1, False)
     else:
         add("event similarity match", 0, True)
+
+    if auto_select:
+        add(
+            "company discovery",
+            1,
+            _cache_active(CLASSIFICATION_CACHE_DIR, cache_key("discovery", effective_event, language), "classification"),
+        )
 
     company_scope = "|".join(sorted(companies))
     competitors_count = competitor_max
