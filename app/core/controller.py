@@ -31,7 +31,7 @@ from app.core.schemas import (
     EcosystemClusterResponse,
 )
 from app.core.simulator import Simulator
-from app.core.taxonomy import sector_label, stage_label
+from app.core.taxonomy import consensus_display_name, sector_label, stage_label
 from app.services.openai_client import OpenAIClient
 from app.utils.errors import InputValidationError, SimulationCancelledError
 from app.utils.file_utils import (
@@ -424,10 +424,10 @@ class AppController:
             # Single-company consensus: an individual voice (e.g. a linked competitor),
             # named after the company itself so graph nodes and outlooks match it.
             company_name = companies[0]
-        elif stage != "all":
-            company_name = f"{sector_display} — {stage_display} Consensus"
         else:
-            company_name = f"{sector_display} Consensus"
+            # Short localized display name (e.g. "전력·유틸리티 합의") — the long
+            # English form is kept for english-mode runs inside consensus_display_name.
+            company_name = consensus_display_name(sector, stage, language)
 
         # 1. Collect cached company profiles so the consensus reflects the actual members
         company_profiles: list[dict] = []
@@ -953,10 +953,7 @@ class AppController:
         # companies behind them, so the UI can surface who a sector cluster stands for.
         cluster_members_by_actor: dict[str, list[str]] = {}
         for cluster, members in ecosystem_clusters:
-            if cluster.stage != "all":
-                display = f"{sector_label(cluster.sector)} — {stage_label(cluster.sector, cluster.stage)} Consensus"
-            else:
-                display = f"{sector_label(cluster.sector)} Consensus"
+            display = consensus_display_name(cluster.sector, cluster.stage, language)
             cluster_members_by_actor[display] = members
 
         def _token(value: str) -> str:

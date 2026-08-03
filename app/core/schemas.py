@@ -285,6 +285,14 @@ class InteractionNode(BaseModel):
         description="Headquarters country for company nodes (English short name, e.g. 'South Korea').",
     )
 
+    @field_validator("label")
+    @classmethod
+    def cap_label_for_canvas(cls, value: str) -> str:
+        # Labels paint directly onto the canvas; the prompt asks for <=18 chars and
+        # this is the insurance. Parenthetical example lists get dropped first.
+        trimmed = value.split("(")[0].strip() or value.strip()
+        return trimmed if len(trimmed) <= 28 else trimmed[:27].rstrip() + "…"
+
 
 _EDGE_RELATIONSHIPS = {
     "depends_on",

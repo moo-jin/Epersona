@@ -120,5 +120,8 @@ def test_selected_companies_are_individual_and_competitors_are_linked(tmp_path, 
     actor_names = [item.simulation.company for item in result.company_results]
     assert "Micron" in actor_names
     assert "AMD" in actor_names
-    assert any("Utilities" in name and "Consensus" in name for name in actor_names)
+    assert any(
+        ("Utilities" in name and "Consensus" in name) or ("전력" in name and "합의" in name)
+        for name in actor_names
+    )
     assert result.comparison is not None

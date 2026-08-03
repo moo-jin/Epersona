@@ -128,16 +128,21 @@ def read_cache(path: Path, model_type: type[T], ttl_hours: int) -> T | None:
     if not path.exists():
         return None
 
-    cached = read_json(path)
-    created_at = datetime.fromisoformat(cached["created_at"])
-    if created_at.tzinfo is None:
-        created_at = created_at.replace(tzinfo=timezone.utc)
+    try:
+        cached = read_json(path)
+        created_at = datetime.fromisoformat(cached["created_at"])
+        if created_at.tzinfo is None:
+            created_at = created_at.replace(tzinfo=timezone.utc)
 
-    expires_at = created_at + timedelta(hours=ttl_hours)
-    if datetime.now(timezone.utc) > expires_at:
+        expires_at = created_at + timedelta(hours=ttl_hours)
+        if datetime.now(timezone.utc) > expires_at:
+            return None
+
+        return parse_model(model_type, cached["payload"])
+    except Exception:
+        # An unreadable or schema-incompatible entry (e.g. written by another branch
+        # with different model fields) is a cache MISS, never a crash: regenerate.
         return None
-
-    return parse_model(model_type, cached["payload"])
 
 
 def _cache_sections() -> dict[str, tuple[Path, str, int]]:

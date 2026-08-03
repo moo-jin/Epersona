@@ -200,8 +200,18 @@ class Formatter:
         "down": "▼ Down",
         "strong_down": "▼▼ Strong Down",
     }
+    _OUTLOOK_ARROWS_KO = {
+        "strong_up": "▲▲ 강한 상승",
+        "up": "▲ 상승",
+        "neutral": "→ 중립",
+        "down": "▼ 하락",
+        "strong_down": "▼▼ 강한 하락",
+    }
+    _CONVICTION_KO = {"low": "낮음", "medium": "보통", "high": "높음"}
 
-    def round_simulation_to_markdown(self, simulation: RoundSimulation) -> str:
+    def round_simulation_to_markdown(self, simulation: RoundSimulation, language: str = "default") -> str:
+        arrows = self._OUTLOOK_ARROWS if language == "english" else self._OUTLOOK_ARROWS_KO
+        conviction_labels = {} if language == "english" else self._CONVICTION_KO
         sections = ["# Round-Based Market Simulation"]
         if simulation.headline:
             sections.append(f"## Verdict\n**{simulation.headline}**")
@@ -213,8 +223,9 @@ class Formatter:
             for outlook in simulation.actor_outlooks:
                 actor_label = f"**{outlook.actor}** (selected)" if outlook.is_selected_company else outlook.actor
                 outlook_rows.append(
-                    f"| {actor_label} | {self._OUTLOOK_ARROWS.get(outlook.direction, outlook.direction)} "
-                    f"| {outlook.conviction} | {outlook.horizon or '-'} | {outlook.rationale} |"
+                    f"| {actor_label} | {arrows.get(outlook.direction, outlook.direction)} "
+                    f"| {conviction_labels.get(outlook.conviction, outlook.conviction)} "
+                    f"| {outlook.horizon or '-'} | {outlook.rationale} |"
                 )
             outlook_rows.append("")
             outlook_rows.append(

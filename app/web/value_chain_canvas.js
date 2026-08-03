@@ -11,6 +11,21 @@
     }[char]));
   }
 
+  // Cut at a sentence end (or a word boundary) so bubble text never stops mid-word.
+  function clipBubbleText(text, limit) {
+    const value = String(text || "").trim();
+    if (value.length <= limit) return value;
+    const head = value.slice(0, limit);
+    let cut = -1;
+    ["다. ", ". ", "! ", "? "].forEach((mark) => {
+      const idx = head.lastIndexOf(mark);
+      if (idx >= 0 && idx + mark.length - 1 > cut) cut = idx + mark.length - 1;
+    });
+    if (cut >= limit * 0.35) return head.slice(0, cut).trim();
+    const space = head.lastIndexOf(" ");
+    return (space > limit * 0.5 ? head.slice(0, space) : head).trim() + "…";
+  }
+
   function createValueChainCanvas(options) {
     const canvas = options.canvas;
     const empty = options.empty;
@@ -27,8 +42,9 @@
     const ctx = canvas.getContext("2d");
     let data = null;
     let companiesOnly = false;
-    let cinematic = false;
     let viewMode = "chain"; // chain | map | globe
+    let globeTheta = 0;
+    let globeSpinPauseUntil = 0;
 
     function applyViewMode(mode) {
       viewMode = mode;
@@ -44,16 +60,21 @@
           }
         });
         if (viewMode === "globe") updateGlobePositions();
-        particles = [];
+        flows = [];
+        flashes = [];
         bubbles = [];
       }
       fitView();
     }
-    let globeTheta = 0;
     const GLOBE_RADIUS = 400;
     const GLOBE_TILT = 0.42;
-    let particles = [];
+    let flows = [];
+    let flashes = [];
     let bubbles = [];
+    let beats = [];
+    let roundClock = 0;
+    let beatsActivated = 0;
+    const BEAT_SECONDS = 2.6; // one actor's move is spotlighted per beat
     let activeNodeIds = [];
     let activeEdgeKeys = [];
     let selectedNodeId = "";
@@ -151,30 +172,38 @@
 
     function clear(message) {
       data = null;
-      particles = [];
+      flows = [];
+      flashes = [];
       bubbles = [];
+      beats = [];
+      roundClock = 0;
+      beatsActivated = 0;
       activeNodeIds = [];
       activeEdgeKeys = [];
       selectedNodeId = "";
       currentRoundIndex = -1;
       stopAutoPlay();
       setPanel("overview");
-      empty.textContent = message || "Run a multi-company comparison to render an AI-generated value chain.";
+      empty.textContent = message || "여러 기업 비교를 실행하면 AI 가치사슬이 그려집니다.";
       empty.style.display = "grid";
-      detail.innerHTML = "<div class=\"value-chain-panel-title\">Node Detail</div><p>Select a node after rendering.</p>";
-      if (overview) overview.innerHTML = "<div class=\"value-chain-panel-title\">Overview</div><p>No value chain loaded.</p>";
-      if (scenarioDetail) scenarioDetail.innerHTML = "<div class=\"value-chain-panel-title\">Scenario</div><p>No scenario loaded.</p>";
-      summary.innerHTML = "No value chain loaded.";
+      detail.innerHTML = "<div class=\"value-chain-panel-title\">노드 상세</div><p>렌더링 후 노드를 선택하세요.</p>";
+      if (overview) overview.innerHTML = "<div class=\"value-chain-panel-title\">개요</div><p>가치사슬이 아직 없습니다.</p>";
+      if (scenarioDetail) scenarioDetail.innerHTML = "<div class=\"value-chain-panel-title\">시나리오</div><p>시나리오가 아직 없습니다.</p>";
+      summary.innerHTML = "가치사슬이 아직 없습니다.";
       scenarioBar.innerHTML = "";
       if (legend) legend.innerHTML = "";
-      roundTitle.textContent = "No round loaded.";
+      roundTitle.textContent = "라운드 없음";
       roundLog.innerHTML = "";
     }
 
     function load(nextData) {
       data = nextData;
-      particles = [];
+      flows = [];
+      flashes = [];
       bubbles = [];
+      beats = [];
+      roundClock = 0;
+      beatsActivated = 0;
       activeNodeIds = [];
       activeEdgeKeys = [];
       selectedNodeId = "";
@@ -201,14 +230,14 @@
         ? `<p style="color:#facc15;font-weight:700;margin-top:6px">${escapeHtml(data.verdict.headline)}</p>`
         : "";
       summary.innerHTML = `
-        <div class="value-chain-panel-title">AI Value Chain</div>
-        <p>${escapeHtml(data.eventSummary || "No event summary returned.")}</p>
+        <div class="value-chain-panel-title">AI 가치사슬</div>
+        <p>${escapeHtml(data.eventSummary || "이벤트 요약이 없습니다.")}</p>
         ${headline}
         <div class="value-chain-metrics">
-          <span>${data.nodes.length} nodes</span>
-          <span>${data.edges.length} edges</span>
-          <span>${data.rounds.length} rounds</span>
-          <span>${Math.round((data.confidence || 0) * 100)}% confidence</span>
+          <span>노드 ${data.nodes.length}</span>
+          <span>연결 ${data.edges.length}</span>
+          <span>라운드 ${data.rounds.length}</span>
+          <span>확신도 ${Math.round((data.confidence || 0) * 100)}%</span>
         </div>
       `;
     }
@@ -224,12 +253,20 @@
       const nodeItems = (data.legend.nodeTypes || []).filter((item) => usedTypes.has(item.key));
       const relationshipItems = (data.legend.relationships || []).filter((item) => usedRelationships.has(item.key));
       legend.innerHTML = `
-        <div class="value-chain-list-title">Legend</div>
+        <div class="value-chain-list-title">범례</div>
         <div class="value-chain-legend-row">
           ${nodeItems.map((item) => legendItem(item)).join("")}
         </div>
         <div class="value-chain-legend-row">
           ${relationshipItems.map((item) => legendItem(item)).join("")}
+        </div>
+        <div class="value-chain-list-title" style="margin-top:8px">라운드 영향 흐름</div>
+        <div class="value-chain-legend-row">
+          ${legendItem({color: "#f87171", label: "압박·제약"})}
+          ${legendItem({color: "#4ade80", label: "공급·협력"})}
+          ${legendItem({color: "#facc15", label: "규제"})}
+          ${legendItem({color: "#60a5fa", label: "의존·기타"})}
+          ${legendItem({color: "#7dd3fc", label: "공개 메시지"})}
         </div>
       `;
     }
@@ -244,7 +281,7 @@
 
     function renderScenarios() {
       if (!data || !data.scenarios.length) {
-        scenarioBar.innerHTML = "<span class=\"value-chain-muted\">No scenario branches returned.</span>";
+        scenarioBar.innerHTML = "<span class=\"value-chain-muted\">시나리오 분기가 없습니다.</span>";
         return;
       }
       scenarioBar.innerHTML = data.scenarios.map((scenario) => `
@@ -270,7 +307,7 @@
       const outlooks = (data.verdict && data.verdict.outlooks) || [];
       const outlookHtml = outlooks.length
         ? `
-        <div class="value-chain-list-title">Actor Outlooks</div>
+        <div class="value-chain-list-title">액터 전망</div>
         <ul>${outlooks.map((item) => `
           <li>
             <span style="color:${escapeHtml(item.color)};font-weight:700">${escapeHtml(item.arrow)}</span>
@@ -279,28 +316,28 @@
             ${escapeHtml(item.rationale)}
           </li>`).join("")}
         </ul>
-        <div class="value-chain-muted" style="font-size:11px">Scenario-based directional view, not investment advice.</div>`
+        <div class="value-chain-muted" style="font-size:11px">시나리오 기반 방향성 판단이며 투자 조언이 아닙니다.</div>`
         : "";
       const scenarioLines = data.globalScenario || [];
       const winners = (data.winners || []).slice(0, 4);
       const pressured = (data.pressured || []).slice(0, 4);
       const globalHtml = scenarioLines.length
         ? `
-        <div class="value-chain-list-title">Global Scenario</div>
+        <div class="value-chain-list-title">글로벌 시나리오</div>
         <ul>${scenarioLines.map((line) => `<li>${escapeHtml(line)}</li>`).join("")}</ul>
         ${winners.length || pressured.length ? `
         <div class="value-chain-metrics" style="margin-top:4px">
-          ${winners.length ? `<span style="color:#4ade80">▲ ${escapeHtml(winners.join(", "))}</span>` : ""}
-          ${pressured.length ? `<span style="color:#f87171">▼ ${escapeHtml(pressured.join(", "))}</span>` : ""}
+          ${winners.length ? `<span style="color:#15803d">▲ ${escapeHtml(winners.join(", "))}</span>` : ""}
+          ${pressured.length ? `<span style="color:#b91c1c">▼ ${escapeHtml(pressured.join(", "))}</span>` : ""}
         </div>` : ""}`
         : "";
       overview.innerHTML = `
-        <div class="value-chain-panel-title">Overview</div>
+        <div class="value-chain-panel-title">개요</div>
         ${globalHtml}
         ${outlookHtml}
-        ${listSection("Bottlenecks", data.bottlenecks)}
-        ${listSection("Leverage Shifts", data.leverageShifts)}
-        ${listSection("Unknowns", data.unknowns)}
+        ${listSection("병목", data.bottlenecks)}
+        ${listSection("협상력 이동", data.leverageShifts)}
+        ${listSection("미확인 요소", data.unknowns)}
       `;
     }
 
@@ -310,17 +347,17 @@
       if (scenario) {
         scenarioDetail.innerHTML = `
           <div class="value-chain-panel-title">${escapeHtml(scenario.name)}</div>
-          <p><strong>Probability:</strong> ${escapeHtml(scenario.probability || "-")}</p>
+          <p><strong>확률:</strong> ${escapeHtml(scenario.probability || "-")}</p>
           <p>${escapeHtml(scenario.coreAssumption)}</p>
-          ${listSection("Trigger Conditions", scenario.triggerConditions)}
-          ${listSection("Market Implications", scenario.marketImplications)}
-          ${listSection("Early Indicators", scenario.earlyIndicators)}
+          ${listSection("발동 조건", scenario.triggerConditions)}
+          ${listSection("시장 영향", scenario.marketImplications)}
+          ${listSection("조기 신호", scenario.earlyIndicators)}
         `;
         return;
       }
       scenarioDetail.innerHTML = `
-        <div class="value-chain-panel-title">Scenario</div>
-        <p>Select Base, Upside, Downside, or Shock to inspect a branch.</p>
+        <div class="value-chain-panel-title">시나리오</div>
+        <p>기준·긍정·부정·외부 충격 분기를 선택하면 상세가 표시됩니다.</p>
       `;
     }
 
@@ -329,8 +366,8 @@
       const node = nodeById(selectedNodeId);
       if (!node) {
         detail.innerHTML = `
-          <div class="value-chain-panel-title">Node Detail</div>
-          <p>Select a node to inspect its AI-generated role and relationship context.</p>
+          <div class="value-chain-panel-title">노드 상세</div>
+          <p>노드를 클릭하면 AI가 부여한 역할과 관계가 표시됩니다.</p>
         `;
         return;
       }
@@ -342,16 +379,16 @@
         : "";
       detail.innerHTML = `
         <div class="value-chain-panel-title">${escapeHtml(node.name)}</div>
-        <p><strong>${escapeHtml(node.role)}</strong>${node.isBottleneck ? " · Bottleneck" : ""}</p>
+        <p><strong>${escapeHtml(node.role)}</strong>${node.isBottleneck ? " · 병목" : ""}</p>
         ${outlookHtml}
         <div class="value-chain-metrics">
-          <span>stage: ${escapeHtml(node.stageDetail || node.stage || "other")}</span>
-          <span>importance: ${escapeHtml(node.importance || "medium")}</span>
-          ${node.hqCountry ? `<span>HQ: ${escapeHtml(node.hqCountry)}</span>` : ""}
+          <span>단계: ${escapeHtml(node.stageDetail || node.stage || "other")}</span>
+          <span>중요도: ${escapeHtml(node.importance || "medium")}</span>
+          ${node.hqCountry ? `<span>본사: ${escapeHtml(node.hqCountry)}</span>` : ""}
         </div>
         <p>${escapeHtml(node.summary)}</p>
-        ${listSection("Representative Companies", node.members)}
-        ${listSection("Related Edges", related.map((edge) => `${edge.from} ${edge.label} ${edge.to} (${edge.valueFlow || "other"})`))}
+        ${listSection("대표 기업", node.members)}
+        ${listSection("관련 연결", related.map((edge) => `${edge.from} ${edge.label} ${edge.to} (${edge.valueFlow || "other"})`))}
       `;
     }
 
@@ -366,14 +403,14 @@
 
     function renderRoundLog() {
       if (!data || currentRoundIndex < 0 || !data.rounds[currentRoundIndex]) {
-        roundTitle.textContent = data && data.rounds.length ? "Round playback ready." : "No round loaded.";
+        roundTitle.textContent = data && data.rounds.length ? "라운드 재생 준비 완료" : "라운드 없음";
         roundLog.innerHTML = data && data.rounds.length
-          ? "<div class=\"value-chain-muted\">Use Play Round to animate AI-generated actions.</div>"
+          ? "<div class=\"value-chain-muted\">라운드 재생을 누르면 AI 행동이 순서대로 표시됩니다.</div>"
           : "";
         return;
       }
       const round = data.rounds[currentRoundIndex];
-      roundTitle.textContent = `Round ${round.number}: ${round.title}`;
+      roundTitle.textContent = `라운드 ${round.number}: ${round.title}`;
       const clampText = (text, limit) => {
         const value = String(text || "");
         return value.length > limit ? `${value.slice(0, limit - 1)}…` : value;
@@ -394,56 +431,112 @@
     function playRound(index) {
       if (!data || !data.rounds.length) return;
       currentRoundIndex = typeof index === "number" ? index : (currentRoundIndex + 1) % data.rounds.length;
-      // View mode is user-controlled only (globe/map/chain button); autoplay never switches it.
       const round = data.rounds[currentRoundIndex];
       activeNodeIds = [];
       activeEdgeKeys = [];
       bubbles = [];
+      flows = [];
+      flashes = [];
+      beats = [];
+      roundClock = 0;
+      beatsActivated = 0;
       for (const action of round.actions) {
         if (!action.actorId) continue;
         const node = nodeById(action.actorId);
         if (!node) continue;
-        activeNodeIds.push(node.id);
+        const beatIndex = beats.length;
+        beats.push({
+          actorId: node.id,
+          targets: (action.targets.length ? action.targets : connectedTargets(node.id)).slice(0, 3),
+          messages: (action.publicMessages || []).filter((message) => message.targetId),
+        });
+        // One bubble per beat; it stays visible (dimmed) until the round ends.
         bubbles.push({
           x: node.x,
           y: node.y - node.radius - 24,
-          text: action.text,
+          text: clipBubbleText(action.text, 90),
           color: node.color,
           opacity: 1,
-          life: 7.5,
-        });
-        const targets = action.targets.length ? action.targets : connectedTargets(node.id);
-        targets.slice(0, 3).forEach((targetId) => {
-          activeEdgeKeys.push(edgeKey(node.id, targetId));
-          launchParticles(node.id, targetId, node.color);
-        });
-        // Directed public messages fly as light-blue particles to their recipients.
-        (action.publicMessages || []).forEach((message) => {
-          if (!message.targetId) return;
-          activeEdgeKeys.push(edgeKey(node.id, message.targetId));
-          launchParticles(node.id, message.targetId, "#7dd3fc");
+          beatIndex,
+          delay: beatIndex * BEAT_SECONDS,
         });
       }
-      focusActiveNodes();
+      focusActiveNodes(beats.map((beat) => beat.actorId));
       renderRoundLog();
       setPanel("round");
+    }
+
+    // Influence flows are colored by the relationship they travel on, so the
+    // animation itself says whether a move is pressure, supply, or regulation.
+    const FLOW_COLORS = {
+      pressures: "#f87171",
+      constrains: "#f87171",
+      competes_with: "#fb923c",
+      supplies_to: "#4ade80",
+      enables: "#4ade80",
+      partners_with: "#4ade80",
+      regulates: "#facc15",
+    };
+
+    function addFlow(fromId, toId, beatIndex, isMessage) {
+      if (!nodeById(fromId) || !nodeById(toId)) return;
+      const edge = data.edges.find((item) =>
+        (item.from === fromId && item.to === toId) || (item.from === toId && item.to === fromId));
+      const color = isMessage ? "#7dd3fc" : (edge && FLOW_COLORS[edge.relationship]) || "#60a5fa";
+      flows.push({fromId, toId, color, beatIndex, isMessage, dashOffset: 0});
+    }
+
+    function activateBeat(index) {
+      const beat = beats[index];
+      if (!beat) return;
+      if (!activeNodeIds.includes(beat.actorId)) activeNodeIds.push(beat.actorId);
+      beat.targets.forEach((targetId) => {
+        activeEdgeKeys.push(edgeKey(beat.actorId, targetId));
+        addFlow(beat.actorId, targetId, index, false);
+        flashes.push({nodeId: targetId, t: 0});
+      });
+      beat.messages.forEach((message) => {
+        activeEdgeKeys.push(edgeKey(beat.actorId, message.targetId));
+        addFlow(beat.actorId, message.targetId, index, true);
+        flashes.push({nodeId: message.targetId, t: 0});
+      });
+    }
+
+    function currentBeatIndex() {
+      return beats.length ? Math.floor(roundClock / BEAT_SECONDS) : -1;
+    }
+
+    // While a beat is playing, only its actor and targets stay bright.
+    function spotlightSet() {
+      const index = currentBeatIndex();
+      if (index < 0 || index >= beats.length) return null;
+      const beat = beats[index];
+      return new Set([beat.actorId, ...beat.targets, ...beat.messages.map((message) => message.targetId)]);
+    }
+
+    function scheduleNextRound() {
+      // Wait for every beat of the current round plus a reading pause.
+      const duration = Math.max(7.6, beats.length * BEAT_SECONDS + 3) * 1000;
+      autoPlayTimer = window.setTimeout(() => {
+        playRound();
+        scheduleNextRound();
+      }, duration);
     }
 
     function startAutoPlay() {
       if (!data || !data.rounds.length) return;
       stopAutoPlay();
       autoPlaying = true;
-      if (autoButton) autoButton.textContent = "Pause";
+      if (autoButton) autoButton.textContent = "일시정지";
       playRound(currentRoundIndex < 0 ? 0 : currentRoundIndex);
-      autoPlayTimer = window.setInterval(() => playRound(), 7600);
+      scheduleNextRound();
     }
 
     function stopAutoPlay() {
-      if (autoPlayTimer) window.clearInterval(autoPlayTimer);
+      if (autoPlayTimer) window.clearTimeout(autoPlayTimer);
       autoPlayTimer = null;
       autoPlaying = false;
-      cinematic = false;
-      if (autoButton) autoButton.textContent = "Auto Play";
+      if (autoButton) autoButton.textContent = "자동 재생";
     }
 
     function toggleAutoPlay() {
@@ -471,28 +564,12 @@
         || activeNodeIds.includes(edge.to);
     }
 
-    function launchParticles(fromId, toId, color) {
-      const from = nodeById(fromId);
-      const to = nodeById(toId);
-      if (!from || !to) return;
-      for (let i = 0; i < 3; i += 1) {
-        particles.push({
-          fromX: from.x,
-          fromY: from.y,
-          toX: to.x,
-          toY: to.y,
-          color,
-          progress: Math.random() * 0.18,
-          speed: 0.18 + Math.random() * 0.22,
-          offset: (Math.random() - 0.5) * 18,
-        });
-      }
-    }
-
-    function focusActiveNodes() {
-      if (!activeNodeIds.length) return;
+    function focusActiveNodes(ids) {
+      const focusIds = ids && ids.length ? ids : activeNodeIds;
+      if (!focusIds.length) return;
       const rect = canvas.getBoundingClientRect();
-      const activeNodes = activeNodeIds.map(nodeById).filter(Boolean);
+      const activeNodes = focusIds.map(nodeById).filter(Boolean);
+      if (!activeNodes.length) return;
       const avgX = activeNodes.reduce((sum, node) => sum + node.x, 0) / activeNodes.length;
       const avgY = activeNodes.reduce((sum, node) => sum + node.y, 0) / activeNodes.length;
       camera.targetZoom = Math.max(camera.targetZoom, 0.9);
@@ -505,17 +582,33 @@
       camera.y += (camera.targetY - camera.y) * 0.12;
       camera.zoom += (camera.targetZoom - camera.zoom) * 0.12;
       if (viewMode === "globe") {
-        globeTheta += dt * 0.1;
+        // Auto-spin resumes a moment after the user stops dragging.
+        if (!dragging && performance.now() > globeSpinPauseUntil) globeTheta += dt * 0.1;
         updateGlobePositions();
       }
-      particles = particles.filter((particle) => {
-        particle.progress += particle.speed * dt;
-        return particle.progress < 1;
+      if (beats.length) {
+        roundClock += dt;
+        while (beatsActivated < beats.length && roundClock >= beatsActivated * BEAT_SECONDS) {
+          activateBeat(beatsActivated);
+          beatsActivated += 1;
+        }
+      }
+      flows.forEach((flow) => {
+        flow.dashOffset -= dt * 46;
       });
-      bubbles = bubbles.filter((bubble) => {
-        bubble.life -= dt;
-        if (bubble.life < 0.6) bubble.opacity = Math.max(0, bubble.life / 0.6);
-        return bubble.life > 0;
+      flashes = flashes.filter((flash) => {
+        flash.t += dt;
+        return flash.t < 0.7;
+      });
+      // Bubbles persist for the whole round; past beats settle to half opacity.
+      const beatNow = currentBeatIndex();
+      bubbles.forEach((bubble) => {
+        if (bubble.delay > 0) {
+          bubble.delay -= dt;
+          return;
+        }
+        const target = bubble.beatIndex === beatNow ? 1 : 0.5;
+        bubble.opacity += (target - bubble.opacity) * Math.min(1, dt * 5);
       });
     }
 
@@ -537,9 +630,38 @@
         drawStageLanes();
       }
       drawEdges();
-      drawParticles();
+      drawFlows();
       drawNodes();
+      drawFlashes();
       drawBubbles();
+      ctx.restore();
+      drawRoundBanner(rect);
+    }
+
+    function drawRoundBanner(rect) {
+      if (!data || currentRoundIndex < 0 || !data.rounds[currentRoundIndex]) return;
+      const round = data.rounds[currentRoundIndex];
+      const title = String(round.title || "").slice(0, 60);
+      ctx.save();
+      ctx.fillStyle = "rgba(5,8,13,0.78)";
+      ctx.fillRect(0, 0, rect.width, 34);
+      ctx.fillStyle = "#e5edf7";
+      ctx.font = "bold 14px Segoe UI, Arial";
+      ctx.textAlign = "left";
+      ctx.fillText(`라운드 ${round.number}/${data.rounds.length}`, 14, 22);
+      ctx.fillStyle = "rgba(229,237,247,0.72)";
+      ctx.font = "12.5px Segoe UI, Arial";
+      ctx.fillText(title, 118, 22);
+      // Beat progress dots along the banner's right edge.
+      const beatNow = currentBeatIndex();
+      beats.forEach((beat, index) => {
+        ctx.fillStyle = index < beatsActivated
+          ? (index === beatNow ? "#67e8f9" : "rgba(229,237,247,0.55)")
+          : "rgba(229,237,247,0.18)";
+        ctx.beginPath();
+        ctx.arc(rect.width - 16 - (beats.length - 1 - index) * 14, 17, 3.4, 0, Math.PI * 2);
+        ctx.fill();
+      });
       ctx.restore();
     }
 
@@ -646,7 +768,7 @@
       ctx.fillStyle = "rgba(229,237,247,0.35)";
       ctx.font = "bold 12px Consolas, monospace";
       ctx.textAlign = "left";
-      ctx.fillText("3D GLOBE MODE — rotating by HQ location", -GLOBE_RADIUS - 60, -GLOBE_RADIUS - 40);
+      ctx.fillText("3D 지구 — 본사 위치 기준 · 드래그로 회전", -GLOBE_RADIUS - 60, -GLOBE_RADIUS - 40);
       ctx.restore();
     }
 
@@ -892,7 +1014,7 @@
         ctx.bezierCurveTo(from.x + dx * 0.5, from.y, from.x + dx * 0.5, to.y, to.x, to.y);
         ctx.stroke();
         drawArrowHead(from, to, edge, active);
-        if (camera.zoom > 0.65) {
+        if (active || camera.zoom > 0.8) {
           ctx.fillStyle = active ? edge.color : "rgba(255,255,255,0.42)";
           ctx.font = "9px Consolas, monospace";
           ctx.textAlign = "center";
@@ -920,18 +1042,52 @@
       ctx.restore();
     }
 
-    function drawParticles() {
-      particles.forEach((particle) => {
-        const t = particle.progress;
-        const x = particle.fromX + (particle.toX - particle.fromX) * t;
-        const y = particle.fromY + (particle.toY - particle.fromY) * t + particle.offset * Math.sin(t * Math.PI);
-        ctx.fillStyle = particle.color;
-        ctx.shadowColor = particle.color;
-        ctx.shadowBlur = 12;
+    // Influence travels along the drawn relationship curve as an animated dash,
+    // so causality reads on the edge itself. The current beat's flows are bright
+    // and moving; past beats settle into a faint persistent tint so the round's
+    // "who hit whom" stays reconstructable until the next round plays.
+    function drawFlows() {
+      const beatNow = currentBeatIndex();
+      flows.forEach((flow) => {
+        const from = nodeById(flow.fromId);
+        const to = nodeById(flow.toId);
+        if (!from || !to) return;
+        if (!isNodeVisible(from) || !isNodeVisible(to)) return;
+        if (viewMode === "globe" && ((from.depth ?? 1) <= 0 || (to.depth ?? 1) <= 0)) return;
+        const live = flow.beatIndex === beatNow;
+        ctx.save();
+        ctx.globalAlpha = live ? 0.95 : 0.32;
+        ctx.strokeStyle = flow.color;
+        ctx.lineWidth = live ? (flow.isMessage ? 2 : 3.2) : 1.6;
+        ctx.setLineDash(live ? (flow.isMessage ? [4, 10] : [13, 9]) : [3, 7]);
+        ctx.lineDashOffset = flow.dashOffset;
+        ctx.shadowColor = flow.color;
+        ctx.shadowBlur = live ? 10 : 0;
+        const dx = to.x - from.x;
         ctx.beginPath();
-        ctx.arc(x, y, 3.5, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.shadowBlur = 0;
+        ctx.moveTo(from.x, from.y);
+        ctx.bezierCurveTo(from.x + dx * 0.5, from.y, from.x + dx * 0.5, to.y, to.x, to.y);
+        ctx.stroke();
+        ctx.restore();
+      });
+      ctx.setLineDash([]);
+    }
+
+    // A one-shot expanding ring marks the recipient the moment a move lands.
+    function drawFlashes() {
+      flashes.forEach((flash) => {
+        const node = nodeById(flash.nodeId);
+        if (!node || !isNodeVisible(node)) return;
+        if (viewMode === "globe" && (node.depth ?? 1) <= 0) return;
+        const progress = flash.t / 0.7;
+        ctx.save();
+        ctx.globalAlpha = 0.8 * (1 - progress);
+        ctx.strokeStyle = "#e5edf7";
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.arc(node.x, node.y, node.radius + 6 + progress * 34, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
       });
     }
 
@@ -940,9 +1096,12 @@
       if (viewMode === "globe") {
         nodes = [...nodes].sort((a, b) => (a.depth ?? 1) - (b.depth ?? 1));
       }
+      const labelJobs = [];
+      const spot = spotlightSet();
       nodes.forEach((node) => {
         const active = activeNodeIds.includes(node.id);
         const selected = selectedNodeId === node.id;
+        const dimmed = Boolean(spot) && !spot.has(node.id) && !selected;
         const outlook = node.outlook;
         const backSide = viewMode === "globe" && (node.depth ?? 1) <= 0;
         const depthScale = viewMode === "globe" && node.depth !== undefined
@@ -951,10 +1110,12 @@
         // Smaller circles in geographic modes so HQ positions stay readable;
         // dense metro clusters shrink further (adaptive geoScale from the adapter).
         const modeScale = viewMode === "chain" ? 1 : 0.58 * (node.geoScale || 1);
+        const scale = depthScale * modeScale;
         ctx.save();
         ctx.translate(node.x, node.y);
-        ctx.scale(depthScale * modeScale, depthScale * modeScale);
+        ctx.scale(scale, scale);
         if (backSide) ctx.globalAlpha = 0.16;
+        else if (dimmed) ctx.globalAlpha = 0.4;
         ctx.shadowColor = outlook ? outlook.color : node.color;
         ctx.shadowBlur = outlook ? 26 : node.isBottleneck || active || selected ? 24 : 0;
         ctx.fillStyle = "rgba(12,17,27,0.96)";
@@ -968,39 +1129,82 @@
         ctx.stroke();
         ctx.shadowBlur = 0;
         ctx.strokeStyle = node.color;
-        ctx.globalAlpha = 0.5;
+        ctx.globalAlpha = backSide ? 0.16 : dimmed ? 0.24 : 0.5;
         ctx.beginPath();
         ctx.arc(0, 0, node.radius - 8, 0, Math.PI * 2);
         ctx.stroke();
-        ctx.globalAlpha = 1;
-        ctx.textAlign = "center";
-        ctx.fillStyle = "#ffffff";
-        ctx.font = "bold 13px Segoe UI, Arial";
-        ctx.fillText(node.name, 0, -2);
-        ctx.fillStyle = node.color;
-        ctx.font = "bold 8px Consolas, monospace";
-        ctx.fillText(node.role.toUpperCase(), 0, 16);
+        ctx.globalAlpha = backSide ? 0.16 : dimmed ? 0.4 : 1;
         if (outlook) {
+          // The outlook arrow is a key signal and tiny, so it always draws.
+          ctx.textAlign = "center";
           ctx.fillStyle = outlook.color;
           ctx.font = "bold 13px Segoe UI, Arial";
           ctx.fillText(outlook.arrow, 0, node.isBottleneck ? node.radius + 22 : -node.radius - 12);
         }
-        if (viewMode !== "chain" && node.hqCountry && (node.depth === undefined || node.depth > 0)) {
-          ctx.fillStyle = "rgba(229,237,247,0.55)";
-          ctx.font = "9px Consolas, monospace";
-          ctx.fillText(node.hqCountry.toUpperCase(), 0, node.radius + 14);
+        ctx.restore();
+        if (!backSide) labelJobs.push({node, scale, active, selected, dimmed});
+      });
+      drawNodeLabels(labelJobs);
+    }
+
+    // Label LOD + de-overlap: labels draw in priority order and any label that
+    // would overlap an already-drawn one is skipped, except for nodes the user
+    // is interacting with. Zoomed-out views drop minor labels first.
+    function labelPriority(job) {
+      return (job.selected ? 8 : 0) + (job.active ? 6 : 0) + (job.node.isBottleneck ? 3 : 0)
+        + (job.node.importance === "high" ? 2 : job.node.importance === "medium" ? 1 : 0)
+        + (job.node.type === "company" ? 1 : 0);
+    }
+
+    function drawNodeLabels(jobs) {
+      const placed = [];
+      jobs.sort((a, b) => labelPriority(b) - labelPriority(a));
+      jobs.forEach((job) => {
+        const {node, scale, active, selected} = job;
+        const mustShow = active || selected;
+        const screenRadius = node.radius * scale * camera.zoom;
+        if (!mustShow && screenRadius < 24 && labelPriority(job) < 3) return;
+        ctx.font = "bold 13px Segoe UI, Arial";
+        const width = Math.max(ctx.measureText(node.name).width + 18, 64) * scale;
+        const height = 46 * scale;
+        const rect = {x: node.x - width / 2, y: node.y - height / 2, w: width, h: height};
+        const collides = placed.some((other) =>
+          rect.x < other.x + other.w && other.x < rect.x + rect.w
+          && rect.y < other.y + other.h && other.y < rect.y + rect.h);
+        if (collides && !mustShow) return;
+        placed.push(rect);
+        ctx.save();
+        if (job.dimmed) ctx.globalAlpha = 0.45;
+        ctx.translate(node.x, node.y);
+        ctx.scale(scale, scale);
+        ctx.textAlign = "center";
+        ctx.fillStyle = "#ffffff";
+        ctx.font = "bold 13px Segoe UI, Arial";
+        ctx.fillText(node.name, 0, -2);
+        if (screenRadius >= 32 || mustShow) {
+          ctx.fillStyle = node.color;
+          ctx.font = "bold 8px Consolas, monospace";
+          ctx.fillText(node.role.toUpperCase(), 0, 16);
+          if (viewMode !== "chain" && node.hqCountry && (node.depth === undefined || node.depth > 0)) {
+            ctx.fillStyle = "rgba(229,237,247,0.55)";
+            ctx.font = "9px Consolas, monospace";
+            ctx.fillText(node.hqCountry.toUpperCase(), 0, node.radius + 14);
+          }
         }
         if (node.isBottleneck) {
           ctx.fillStyle = "#fca5a5";
           ctx.font = "bold 9px Consolas, monospace";
-          ctx.fillText("BOTTLENECK", 0, -node.radius - 12);
+          ctx.fillText("병목", 0, -node.radius - 12);
         }
         ctx.restore();
       });
     }
 
     function drawBubbles() {
-      bubbles.forEach((bubble) => {
+      // Faded past-beat bubbles draw first so the current beat sits on top.
+      const visible = bubbles.filter((bubble) => !(bubble.delay > 0));
+      visible.sort((a, b) => a.opacity - b.opacity);
+      visible.forEach((bubble) => {
         const width = 250;
         const lines = wrapText(bubble.text, width - 24);
         const height = lines.length * 17 + 24;
@@ -1070,7 +1274,7 @@
 
     canvas.addEventListener("mousedown", (event) => {
       dragging = true;
-      dragStart = {x: event.clientX, y: event.clientY, cameraX: camera.targetX, cameraY: camera.targetY};
+      dragStart = {x: event.clientX, y: event.clientY, cameraX: camera.targetX, cameraY: camera.targetY, theta: globeTheta};
     });
 
     window.addEventListener("mouseup", () => {
@@ -1079,6 +1283,14 @@
 
     window.addEventListener("mousemove", (event) => {
       if (!dragging) return;
+      if (viewMode === "globe") {
+        // Horizontal drag spins the globe; vertical drag still pans.
+        globeTheta = dragStart.theta + (event.clientX - dragStart.x) * 0.006 / camera.zoom;
+        globeSpinPauseUntil = performance.now() + 2600;
+        camera.targetY = dragStart.cameraY + event.clientY - dragStart.y;
+        updateGlobePositions();
+        return;
+      }
       camera.targetX = dragStart.cameraX + event.clientX - dragStart.x;
       camera.targetY = dragStart.cameraY + event.clientY - dragStart.y;
     });
@@ -1148,7 +1360,11 @@
         activeNodeIds = [];
         activeEdgeKeys = [];
         bubbles = [];
-        particles = [];
+        flows = [];
+        flashes = [];
+        beats = [];
+        roundClock = 0;
+        beatsActivated = 0;
         currentRoundIndex = -1;
         renderRoundLog();
         fitView();
