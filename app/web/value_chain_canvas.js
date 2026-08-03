@@ -80,6 +80,24 @@
     let dragMoved = false;
     let dragStart = {x: 0, y: 0, cameraX: 0, cameraY: 0};
 
+    function applyViewMode(mode) {
+      viewMode = mode === "map" || mode === "globe" ? mode : "chain";
+      if (data) {
+        data.nodes.forEach((node) => {
+          node.depth = undefined;
+          if (viewMode === "map") {
+            node.x = node.geoX;
+            node.y = node.geoY;
+          } else if (viewMode === "chain") {
+            node.x = node.chainX;
+            node.y = node.chainY;
+          }
+        });
+        if (viewMode === "globe") updateGlobePositions();
+      }
+      fitView();
+    }
+
     function syncCanvasSize() {
       const rect = canvas.getBoundingClientRect();
       const scale = window.devicePixelRatio || 1;
@@ -309,8 +327,22 @@
         </ul>
         <div class="value-chain-muted" style="font-size:11px">시나리오 기반 방향성 판단이며 투자 조언이 아닙니다.</div>`
         : "";
+      const scenarioLines = data.globalScenario || [];
+      const winners = (data.winners || []).slice(0, 4);
+      const pressured = (data.pressured || []).slice(0, 4);
+      const globalHtml = scenarioLines.length
+        ? `
+        <div class="value-chain-list-title">글로벌 시나리오</div>
+        <ul>${scenarioLines.map((line) => `<li>${escapeHtml(line)}</li>`).join("")}</ul>
+        ${winners.length || pressured.length ? `
+        <div class="value-chain-metrics" style="margin-top:4px">
+          ${winners.length ? `<span style="color:#4ade80">▲ ${escapeHtml(winners.join(", "))}</span>` : ""}
+          ${pressured.length ? `<span style="color:#fca5a5">▼ ${escapeHtml(pressured.join(", "))}</span>` : ""}
+        </div>` : ""}`
+        : "";
       overview.innerHTML = `
         <div class="value-chain-panel-title">개요</div>
+        ${globalHtml}
         ${outlookHtml}
         ${listSection("병목", data.bottlenecks)}
         ${listSection("협상력 이동", data.leverageShifts)}
@@ -1401,22 +1433,17 @@
         return companiesOnly;
       },
       cycleViewMode: () => {
-        viewMode = viewMode === "chain" ? "map" : viewMode === "map" ? "globe" : "chain";
-        if (data) {
-          data.nodes.forEach((node) => {
-            node.depth = undefined;
-            if (viewMode === "map") {
-              node.x = node.geoX;
-              node.y = node.geoY;
-            } else if (viewMode === "chain") {
-              node.x = node.chainX;
-              node.y = node.chainY;
-            }
-          });
-          if (viewMode === "globe") updateGlobePositions();
-        }
-        fitView();
+        applyViewMode(viewMode === "chain" ? "map" : viewMode === "map" ? "globe" : "chain");
         return viewMode;
+      },
+      setViewMode: (mode) => {
+        applyViewMode(mode);
+        return viewMode;
+      },
+      // Intro/showcase entry point: globe view with round playback already running.
+      startCinematic: () => {
+        applyViewMode("globe");
+        startAutoPlay();
       },
       nextRound: () => playRound(),
       toggleAutoPlay,

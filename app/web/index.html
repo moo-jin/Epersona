@@ -645,12 +645,129 @@
       border-radius: 10px 10px 0 0;
       overflow: hidden;
     }
+    /* Theater: the value chain takes the whole viewport for presentation. */
+    body.theater #interactions.value-chain-output {
+      position: fixed;
+      inset: 0;
+      z-index: 900;
+      height: 100vh;
+      margin: 0;
+      border: 0;
+      border-radius: 0;
+    }
+    body.theater .value-chain-shell {
+      height: 100vh;
+      min-height: 100vh;
+      border: 0;
+      border-radius: 0;
+    }
+    body.theater .value-chain-stage,
+    body.theater #valueChainCanvas {
+      height: 100vh;
+      min-height: 100vh;
+    }
+    body.theater .value-chain-panel {
+      height: 100vh;
+      min-height: 100vh;
+      max-height: none;
+    }
+    body.theater .interaction-text { display: none; }
+    #theaterExitBtn {
+      display: none;
+      position: absolute;
+      top: 14px;
+      right: 16px;
+      z-index: 950;
+    }
+    body.theater #theaterExitBtn { display: block; }
     .output {
       display: none;
     }
     .output.active {
       display: block;
     }
+    /* ---- Intro overlay: the app's front door ---- */
+    #introOverlay {
+      position: fixed;
+      inset: 0;
+      z-index: 1000;
+      background:
+        radial-gradient(circle at 30% 20%, rgba(56, 189, 248, .10), transparent 40%),
+        radial-gradient(circle at 75% 80%, rgba(168, 85, 247, .10), transparent 40%),
+        #04060c;
+      display: grid;
+      place-items: center;
+      transition: opacity .7s ease;
+    }
+    #introOverlay.intro-hide { opacity: 0; pointer-events: none; }
+    #introGlobe { position: absolute; inset: 0; width: 100%; height: 100%; }
+    .intro-center {
+      position: relative;
+      z-index: 2;
+      width: min(680px, 90vw);
+      text-align: center;
+      color: #e5edf7;
+      margin-top: 12vh;
+    }
+    .intro-center h2 {
+      font-size: 30px;
+      margin: 0 0 8px;
+      letter-spacing: .5px;
+      text-shadow: 0 0 24px rgba(56, 189, 248, .5);
+    }
+    .intro-sub { color: #93a4b8; margin: 0 0 26px; font-size: 14px; }
+    .intro-inputrow { display: flex; gap: 8px; }
+    .intro-inputrow input {
+      flex: 1;
+      background: rgba(10, 16, 28, .92);
+      border: 1px solid rgba(125, 211, 252, .35);
+      color: #e5edf7;
+      border-radius: 12px;
+      padding: 15px 18px;
+      font: 15px "Segoe UI", Arial, sans-serif;
+      box-shadow: 0 0 30px rgba(56, 189, 248, .12);
+    }
+    .intro-inputrow input:focus { outline: none; border-color: #38bdf8; }
+    .intro-inputrow button {
+      border-radius: 12px;
+      padding: 0 22px;
+      background: linear-gradient(135deg, #0ea5e9, #6366f1);
+      border-color: transparent;
+      color: #fff;
+      font-size: 15px;
+    }
+    .intro-chips { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-top: 16px; }
+    .intro-chip {
+      background: rgba(15, 23, 42, .85);
+      border: 1px solid rgba(148, 163, 184, .3);
+      color: #bcd3e8;
+      border-radius: 999px;
+      padding: 8px 14px;
+      font-size: 12.5px;
+      font-weight: 500;
+    }
+    .intro-chip:hover { border-color: #38bdf8; color: #7dd3fc; }
+    .intro-status {
+      display: none;
+      margin-top: 20px;
+      color: #7dd3fc;
+      font-size: 14px;
+      min-height: 24px;
+      text-shadow: 0 0 14px rgba(56, 189, 248, .4);
+    }
+    #introOverlay.intro-loading .intro-inputrow,
+    #introOverlay.intro-loading .intro-chips,
+    #introOverlay.intro-loading .intro-sub { display: none; }
+    #introOverlay.intro-loading .intro-status { display: block; }
+    #introSkip {
+      margin-top: 26px;
+      background: none;
+      border: 0;
+      color: #64748b;
+      font-size: 12.5px;
+      font-weight: 500;
+    }
+    #introSkip:hover { color: #93a4b8; box-shadow: none; }
     @media (max-width: 1100px) {
       .app { grid-template-columns: 1fr; }
       .side { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--line); }
@@ -660,6 +777,24 @@
   </style>
 </head>
 <body>
+  <div id="introOverlay">
+    <canvas id="introGlobe"></canvas>
+    <div class="intro-center">
+      <h2>Epersona</h2>
+      <p class="intro-sub">시나리오를 입력하면 AI 기업 에이전트들이 라운드를 돌며 시장의 결론을 냅니다</p>
+      <div class="intro-inputrow">
+        <input id="introInput" placeholder="시장 이벤트를 입력하세요 — 예: 반도체 수출 규제 강화..." autocomplete="off">
+        <button id="introRunBtn">시뮬레이션 ▶</button>
+      </div>
+      <div id="introStatus" class="intro-status"></div>
+      <div class="intro-chips">
+        <button class="intro-chip" data-event="HBM supply shortage worsens while AI GPU demand from cloud providers remains strong.">HBM 공급 부족 × AI GPU 수요 강세</button>
+        <button class="intro-chip" data-event="AI datacenter power crunch: surging AI compute demand outstrips grid capacity and power availability in key regions, delaying new datacenter buildouts and raising electricity costs.">AI 데이터센터 전력 부족</button>
+        <button class="intro-chip" data-event="US tightens advanced semiconductor export controls toward China and pressures allies to align, disrupting chip supply chains.">대중 반도체 수출규제 강화</button>
+      </div>
+      <button id="introSkip">기존 화면으로 건너뛰기 →</button>
+    </div>
+  </div>
   <div class="app">
   <aside class="side">
     <h1>Epersona<span class="h1-sub">Corporate Persona Simulator</span></h1>
@@ -800,7 +935,8 @@
         <div class="value-chain-shell">
           <div class="value-chain-stage">
             <canvas id="valueChainCanvas"></canvas>
-            <div id="valueChainEmpty" class="value-chain-empty">Run a multi-company comparison to render an AI-generated value chain.</div>
+            <button id="theaterExitBtn" class="secondary" type="button">✕ 전체화면 종료</button>
+            <div id="valueChainEmpty" class="value-chain-empty">여러 기업 비교를 실행하면 AI 가치사슬이 그려집니다.</div>
             <div class="value-chain-controls">
               <button id="valueChainFitBtn" type="button">화면 맞춤</button>
               <button id="valueChainFilterBtn" type="button">핵심만 보기</button>
@@ -808,6 +944,7 @@
               <button id="valueChainPlayBtn" type="button">라운드 재생</button>
               <button id="valueChainAutoBtn" type="button">자동 재생</button>
               <button id="valueChainResetBtn" type="button">처음으로</button>
+              <button id="valueChainTheaterBtn" type="button">전체화면 재생</button>
             </div>
           </div>
           <aside class="value-chain-panel">
@@ -930,6 +1067,9 @@
     }
 
     function setText(id, text) {
+      // Drop anything still buffered for this pane, or a pending append would
+      // land after the overwrite and resurrect the previous run's output.
+      delete appendBuffers[id];
       $(id).textContent = text;
     }
 
@@ -1243,6 +1383,24 @@
       $("valueChainPlayBtn").onclick = () => valueChainView.nextRound();
       $("valueChainAutoBtn").onclick = () => valueChainView.toggleAutoPlay();
       $("valueChainResetBtn").onclick = () => valueChainView.resetPlayback();
+      $("valueChainTheaterBtn").onclick = () => enterTheater();
+      $("theaterExitBtn").onclick = () => exitTheater();
+    }
+
+    function enterTheater() {
+      if (!valueChainView) return;
+      selectTab("interactions");
+      document.body.classList.add("theater");
+      setTimeout(() => {
+        valueChainView.fitView();
+        valueChainView.startCinematic();
+      }, 60);
+    }
+
+    function exitTheater() {
+      if (!document.body.classList.contains("theater")) return;
+      document.body.classList.remove("theater");
+      if (valueChainView) setTimeout(() => valueChainView.fitView(), 60);
     }
 
     function resetValueChain(message) {
@@ -1257,6 +1415,16 @@
         : null;
       if (visualization && valueChainView) {
         valueChainView.load(visualization);
+        if (window.__cinematic) {
+          window.__cinematic = false;
+          selectTab("interactions");
+          document.body.classList.add("theater");
+          setTimeout(() => {
+            valueChainView.fitView();
+            valueChainView.startCinematic();
+            if (typeof window.__introFinish === "function") window.__introFinish();
+          }, 350);
+        }
       } else {
         resetValueChain("No interaction graph returned for visualization.");
       }
@@ -1715,7 +1883,7 @@
       currentRunId = null;
       streamAbortController = new AbortController();
       const calls = estimatedUncachedCalls();
-      if ($("autoSelect").checked) {
+      if ($("autoSelect").checked && !window.__cinematic) {
         const ok = confirm("Auto-select mode: the AI will pick 5-8 companies from the event and run a full multi-company simulation (roughly 40-70 AI calls uncached).\n\nContinue?");
         if (!ok) {
           streamAbortController = null;
@@ -1723,7 +1891,7 @@
           setStatus("Ready");
           return;
         }
-      } else if (selectedCompanies.length > 2 && !$("bypassCache").checked) {
+      } else if (selectedCompanies.length > 2 && !$("bypassCache").checked && !window.__cinematic) {
         const ok = confirm(`This comparison may require up to ${calls} uncached AI calls before cache reuse.\n\nContinue?`);
         if (!ok) {
           streamAbortController = null;
@@ -1732,7 +1900,7 @@
           return;
         }
       }
-      if (selectedCompanies.length > 1 && $("bypassCache").checked) {
+      if (selectedCompanies.length > 1 && $("bypassCache").checked && !window.__cinematic) {
         const ok = confirm(`Bypass cache is enabled. This will force a fresh multi-company run and may require up to ${calls} AI calls.\n\nContinue?`);
         if (!ok) {
           streamAbortController = null;
@@ -2057,6 +2225,9 @@
     };
     updateDepthHint();
     document.querySelectorAll(".tab[data-tab]").forEach((tab) => tab.onclick = () => selectTab(tab.dataset.tab));
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") exitTheater();
+    });
     $("moreTabsBtn").onclick = () => setExtraTabsOpen(!$("extraTabs").classList.contains("open"));
     $("runBtn").onclick = run;
     $("stopBtn").onclick = stop;
@@ -2080,6 +2251,120 @@
     window.continueFrom = continueFrom;
     updateWorldBar();
     loadSessions();
+
+    // ---- Intro overlay: a rotating globe that shrinks, with a centered prompt ----
+    (function introInit() {
+      const overlay = $("introOverlay");
+      if (!overlay) return;
+      const globeCanvas = $("introGlobe");
+      const globeCtx = globeCanvas.getContext("2d");
+      let introRunning = true;
+      const startTime = performance.now();
+
+      function drawIntroGlobe(now) {
+        if (!introRunning) return;
+        const dpr = window.devicePixelRatio || 1;
+        const width = globeCanvas.clientWidth * dpr;
+        const height = globeCanvas.clientHeight * dpr;
+        if (globeCanvas.width !== width) globeCanvas.width = width;
+        if (globeCanvas.height !== height) globeCanvas.height = height;
+        globeCtx.setTransform(1, 0, 0, 1, 0, 0);
+        globeCtx.clearRect(0, 0, width, height);
+        const t = (now - startTime) / 1000;
+        const ease = 1 - Math.pow(1 - Math.min(1, t / 2.8), 3); // big -> small over ~2.8s
+        const radius = (Math.min(width, height) * (0.68 - 0.40 * ease)) / 2;
+        const cx = width / 2;
+        const cy = height / 2 - height * 0.10 * ease;
+        const rot = t * 0.4;
+
+        const glow = globeCtx.createRadialGradient(
+          cx - radius * 0.35, cy - radius * 0.35, radius * 0.1, cx, cy, radius * 1.05);
+        glow.addColorStop(0, "rgba(56,189,248,0.30)");
+        glow.addColorStop(0.7, "rgba(30,58,138,0.35)");
+        glow.addColorStop(1, "rgba(4,6,12,0.1)");
+        globeCtx.fillStyle = glow;
+        globeCtx.beginPath();
+        globeCtx.arc(cx, cy, radius, 0, Math.PI * 2);
+        globeCtx.fill();
+        globeCtx.strokeStyle = "rgba(125,211,252,0.75)";
+        globeCtx.lineWidth = 1.6;
+        globeCtx.stroke();
+
+        globeCtx.strokeStyle = "rgba(125,211,252,0.22)";
+        globeCtx.lineWidth = 1;
+        for (let i = 0; i < 9; i += 1) {
+          const lon = (i / 9) * Math.PI + rot;
+          globeCtx.beginPath();
+          globeCtx.ellipse(cx, cy, Math.max(0.6, radius * Math.abs(Math.cos(lon))), radius, 0, 0, Math.PI * 2);
+          globeCtx.stroke();
+        }
+        for (const lat of [-0.9, -0.55, -0.2, 0.2, 0.55, 0.9]) {
+          globeCtx.beginPath();
+          globeCtx.ellipse(cx, cy + radius * lat * 0.85, radius * Math.cos(Math.asin(lat * 0.85)), radius * 0.10, 0, 0, Math.PI * 2);
+          globeCtx.stroke();
+        }
+        for (let i = 0; i < 7; i += 1) {
+          const angle = rot * 1.6 + (i / 7) * Math.PI * 2;
+          const px = cx + Math.cos(angle) * radius * 0.98;
+          const py = cy + Math.sin(angle) * radius * 0.38 - radius * 0.05;
+          if (Math.sin(angle) > -0.35) {
+            globeCtx.fillStyle = i % 2 ? "#7dd3fc" : "#a5b4fc";
+            globeCtx.beginPath();
+            globeCtx.arc(px, py, 3.2, 0, Math.PI * 2);
+            globeCtx.fill();
+          }
+        }
+        requestAnimationFrame(drawIntroGlobe);
+      }
+      requestAnimationFrame(drawIntroGlobe);
+
+      function closeIntro() {
+        introRunning = false;
+        if (window.__introMirror) {
+          window.clearInterval(window.__introMirror);
+          window.__introMirror = null;
+        }
+        overlay.classList.add("intro-hide");
+        window.setTimeout(() => overlay.remove(), 750);
+      }
+
+      function launchFromIntro(text) {
+        const eventText = String(text || "").trim();
+        if (!eventText) {
+          $("introInput").focus();
+          return;
+        }
+        $("event").value = eventText;
+        if (!$("autoSelect").checked) {
+          $("autoSelect").checked = true;
+          if (typeof $("autoSelect").onchange === "function") $("autoSelect").onchange();
+        }
+        // Stay on the globe while the simulation runs; mirror live status below it.
+        overlay.classList.add("intro-loading");
+        $("introSkip").textContent = "백그라운드로 계속 (기존 화면 보기) →";
+        $("introStatus").textContent = "시뮬레이션 준비 중...";
+        window.__introMirror = window.setInterval(() => {
+          const statusEl = document.getElementById("status");
+          if (statusEl && statusEl.textContent) $("introStatus").textContent = statusEl.textContent;
+        }, 600);
+        window.__introFinish = closeIntro;
+        window.__cinematic = true;
+        run();
+      }
+
+      $("introRunBtn").onclick = () => launchFromIntro($("introInput").value);
+      $("introInput").addEventListener("keydown", (event) => {
+        if (event.key === "Enter") launchFromIntro($("introInput").value);
+      });
+      overlay.querySelectorAll(".intro-chip").forEach((chip) => {
+        chip.onclick = () => {
+          $("introInput").value = chip.dataset.event;
+          launchFromIntro(chip.dataset.event);
+        };
+      });
+      $("introSkip").onclick = closeIntro;
+      window.setTimeout(() => $("introInput").focus(), 900);
+    })();
   </script>
 </body>
 </html>
