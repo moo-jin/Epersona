@@ -84,9 +84,11 @@ class FakeComparator:
 
 def patch_cache_dirs(tmp_path, monkeypatch) -> None:
     import app.core.controller as controller_module
+    import app.core.wiki_entities as wiki_entities_module
     import app.utils.file_utils as file_utils_module
 
     monkeypatch.setattr(file_utils_module, "EVENT_REGISTRY_PATH", tmp_path / "event_registry.json")
+    monkeypatch.setattr(wiki_entities_module, "KNOWLEDGE_ROOT", tmp_path / "knowledge")
 
     monkeypatch.setattr(controller_module, "MACRO_CONTEXT_CACHE_DIR", tmp_path / "macro_contexts")
     monkeypatch.setattr(controller_module, "BEHAVIOR_FRAMEWORK_CACHE_DIR", tmp_path / "behavior_frameworks")

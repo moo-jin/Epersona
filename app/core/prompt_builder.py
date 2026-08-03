@@ -50,6 +50,7 @@ class PromptBuilder:
         monitor_callback: Callable[[str], None] | None = None,
         stream_api_output: bool = True,
         cancel_event: threading.Event | None = None,
+        prior_knowledge: str = "",
     ) -> CompanyProfile:
         return self.openai_client.build_company_profile(
             company_name=company_name,
@@ -57,6 +58,7 @@ class PromptBuilder:
             monitor_callback=monitor_callback,
             stream_api_output=stream_api_output,
             cancel_event=cancel_event,
+            prior_knowledge=prior_knowledge,
         )
 
     def build_event_context(

@@ -737,6 +737,7 @@ class OpenAIClient:
         monitor_callback: Callable[[str], None] | None = None,
         stream_api_output: bool = True,
         cancel_event: threading.Event | None = None,
+        prior_knowledge: str = "",
     ) -> CompanyProfile:
         self._check_cancel(cancel_event, monitor_callback, "company profile start")
         self._emit(monitor_callback, "[company 1/4] Preparing company research request.\n")
@@ -757,6 +758,15 @@ class OpenAIClient:
                 "management style and behavior in past crises/shortages (with years)",
             ],
         }
+        if prior_knowledge.strip():
+            # Accumulated wiki knowledge from previous runs: research updates it
+            # instead of rediscovering known facts from scratch.
+            user_payload["accumulated_knowledge_from_previous_research"] = prior_knowledge.strip()
+            user_payload["accumulated_knowledge_instruction"] = (
+                "Treat accumulated_knowledge_from_previous_research as your starting point: "
+                "verify and update stale facts, fill gaps, and do not spend searches "
+                "re-discovering what it already establishes."
+            )
         tools = [{"type": self.web_search_tool}] if self.web_search_tool else None
         self._emit(
             monitor_callback,

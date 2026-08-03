@@ -23,7 +23,6 @@ from app.utils.file_utils import (
     MACRO_CONTEXT_CACHE_DIR,
     cache_key,
     cache_ttl_hours,
-    load_event_registry,
     read_json,
 )
 from app.utils.history import list_run_history
@@ -120,14 +119,13 @@ def estimate_cache_plan(
     multi_agent = os.getenv("ROUND_SIM_MULTI_AGENT", "1").strip().lower() not in {"0", "false", "no"}
     similarity_enabled = os.getenv("EVENT_SIMILARITY", "1").strip().lower() not in {"0", "false", "no"}
 
-    # Canonical event: exact normalized registry match is free; otherwise one LLM
-    # similarity call happens when the registry has candidates.
-    registry = load_event_registry()
-    normalized = _normalize(event)
-    canonical = next(
-        (str(entry["event"]) for entry in registry if _normalize(str(entry["event"])) == normalized),
-        None,
-    )
+    # Canonical event: an exact wiki alias match is free; otherwise one LLM
+    # similarity call happens when event pages exist to compare against.
+    from app.core.wiki_entities import EntityStore
+
+    store = EntityStore()
+    exact = store.resolve_event_exact(event)
+    canonical = exact.canonical if exact else None
     effective_event = canonical or event
 
     stages: list[dict[str, Any]] = []
@@ -135,7 +133,7 @@ def estimate_cache_plan(
     def add(stage: str, calls: int, cached: bool, basis: str = "exact") -> None:
         stages.append({"stage": stage, "calls": calls, "cached": cached if calls else True, "basis": basis})
 
-    if similarity_enabled and canonical is None and registry:
+    if similarity_enabled and canonical is None and store.has_events():
         add("event similarity match", 1, False)
     else:
         add("event similarity match", 0, True)

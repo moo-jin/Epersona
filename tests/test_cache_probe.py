@@ -13,6 +13,9 @@ def _patch_dirs(tmp_path, monkeypatch):
         monkeypatch.setattr(module, "CLASSIFICATION_CACHE_DIR", tmp_path / "classifications", raising=False)
     monkeypatch.setattr(file_utils, "EVENT_REGISTRY_PATH", tmp_path / "event_registry.json", raising=False)
     monkeypatch.setattr(history, "HISTORY_PATH", tmp_path / "run_history.jsonl", raising=False)
+    import app.core.wiki_entities as wiki_entities
+
+    monkeypatch.setattr(wiki_entities, "KNOWLEDGE_ROOT", tmp_path / "knowledge", raising=False)
 
 
 def test_cold_estimate_counts_everything_live(tmp_path, monkeypatch):

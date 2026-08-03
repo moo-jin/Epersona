@@ -33,6 +33,7 @@ from app.core.schemas import (
 )
 from app.core.simulator import Simulator
 from app.core.taxonomy import consensus_display_name, sector_label, stage_label
+from app.core.wiki_entities import EntityStore
 from app.services.openai_client import OpenAIClient
 from app.utils.errors import InputValidationError, SimulationCancelledError
 from app.utils.file_utils import (
@@ -48,11 +49,9 @@ from app.utils.file_utils import (
     ROUND_SIMULATION_CACHE_DIR,
     SCENARIO_BRANCH_CACHE_DIR,
     SIMULATION_CACHE_DIR,
-    append_event_registry,
     cache_key,
     default_output_path,
     ensure_app_dirs,
-    load_event_registry,
     model_to_dict,
     payload_hash,
     read_cache,
@@ -77,9 +76,11 @@ class AppController:
         high_quality_model: str | None = None,
         web_search_tool: str | None = None,
         timeout_seconds: float | None = None,
+        wiki_store: EntityStore | None = None,
     ) -> None:
         load_dotenv()
         ensure_app_dirs()
+        self.wiki_store = wiki_store or EntityStore()
         openai_client = OpenAIClient(
             default_model=default_model,
             high_quality_model=high_quality_model,
@@ -117,41 +118,50 @@ class AppController:
 
         Cache keys hash the event string, so substituting the canonical phrasing lets a
         paraphrased/translated prompt reuse the entire cached pipeline for that event.
+
+        Identity lives in the wiki entity store: the similarity verdict is recorded
+        permanently as an alias on the event page, so this method is idempotent — the
+        first call decides, and every later call (this run or a future one) resolves
+        the same phrasing with an exact zero-call lookup. This is what prevents the
+        observed intra-run split where upstream and downstream stages keyed their
+        caches under different canonical events.
         """
         event = event.strip()
         if not event or not self.event_similarity_enabled:
             return event
-        entries = load_event_registry()
-        normalized = " ".join(event.casefold().split())
-        for entry in entries:
-            if " ".join(str(entry["event"]).casefold().split()) == normalized:
-                return str(entry["event"])
-        candidates = [str(entry["event"]) for entry in entries][-self.event_similarity_candidates :]
-        if candidates:
+
+        def matcher(new_event: str, candidate_events: list[str]) -> int:
             try:
                 match = self.openai_client.match_equivalent_event(
-                    new_event=event,
-                    candidate_events=candidates,
+                    new_event=new_event,
+                    candidate_events=candidate_events,
                     monitor_callback=monitor_callback,
                     cancel_event=cancel_event,
                 )
-                if 0 <= match.match_index < len(candidates):
-                    canonical = candidates[match.match_index]
-                    if monitor_callback:
-                        monitor_callback(
-                            f"[event-match] Prompt is equivalent to a previous event; reusing its cache.\n"
-                            f"[event-match]   new      : {event}\n"
-                            f"[event-match]   canonical: {canonical}\n"
-                            f"[event-match]   reason   : {match.reason}\n"
-                        )
-                    return canonical
             except SimulationCancelledError:
                 raise
             except Exception as exc:
                 if monitor_callback:
                     monitor_callback(f"[event-match] Similarity check failed, treating as new event: {exc}\n")
-        append_event_registry(event)
-        return event
+                return -1
+            if 0 <= match.match_index < len(candidate_events):
+                if monitor_callback:
+                    monitor_callback(
+                        f"[event-match] Prompt is equivalent to a previous event; reusing its cache.\n"
+                        f"[event-match]   new      : {new_event}\n"
+                        f"[event-match]   canonical: {candidate_events[match.match_index]}\n"
+                        f"[event-match]   reason   : {match.reason}\n"
+                    )
+                return match.match_index
+            return -1
+
+        resolution = self.wiki_store.resolve_event(
+            event,
+            matcher=matcher,
+            candidate_limit=self.event_similarity_candidates,
+            monitor_callback=monitor_callback,
+        )
+        return resolution.canonical
 
     def discover_companies(
         self,
@@ -292,9 +302,17 @@ class AppController:
             event = canonical_event
         status("Step 0/3: checking layered context cache...")
         scenario_type = self._scenario_type(event)
+        # Company identity: alias-resolve through the wiki store so spelling
+        # variants ("SK hynix" / "SK하이닉스") share one profile cache chain.
+        company_resolution = self.wiki_store.resolve_company(company_name)
+        canonical_company = company_resolution.canonical
+        if canonical_company != company_name and monitor_callback:
+            monitor_callback(
+                f"[wiki] company '{company_name}' resolved to '{canonical_company}' ({company_resolution.company_id}).\n"
+            )
         macro_cache_path = MACRO_CONTEXT_CACHE_DIR / f"{cache_key('global_corporate_markets', language)}.json"
         behavior_cache_path = BEHAVIOR_FRAMEWORK_CACHE_DIR / f"{cache_key(scenario_type, language)}.json"
-        company_cache_path = COMPANY_PROFILE_CACHE_DIR / f"{cache_key(company_name, language)}.json"
+        company_cache_path = COMPANY_PROFILE_CACHE_DIR / f"{cache_key(canonical_company, language)}.json"
         event_cache_path = EVENT_CONTEXT_CACHE_DIR / f"{cache_key(company_name, event, language)}.json"
 
         if monitor_callback:
@@ -356,14 +374,24 @@ class AppController:
         check_cancel("after behavior framework")
         if company_profile is None:
             status(f"Step 1/3: refreshing company profile {research_mode}...")
+            # Research updates accumulated knowledge instead of starting blind:
+            # the wiki page (if any) rides along as prior context, and the fresh
+            # result is folded back into the page deterministically.
+            prior_knowledge = self.wiki_store.company_knowledge(company_resolution.company_id)
             company_profile = self.prompt_builder.build_company_profile(
                 company_name=company_name,
                 language=language,
                 monitor_callback=monitor_callback,
                 stream_api_output=stream_api_output,
                 cancel_event=cancel_event,
+                prior_knowledge=prior_knowledge,
             )
             write_cache(company_cache_path, company_profile)
+            wiki_page = self.wiki_store.ingest_company_profile(
+                company_resolution.company_id, company_profile
+            )
+            if wiki_page and monitor_callback:
+                monitor_callback(f"[wiki] company knowledge updated: {wiki_page}\n")
         else:
             status("Step 1/3: loaded company profile from cache.")
 
@@ -484,7 +512,8 @@ class AppController:
         # 1. Collect cached company profiles so the consensus reflects the actual members
         company_profiles: list[dict] = []
         for member in companies:
-            member_cache_path = COMPANY_PROFILE_CACHE_DIR / f"{cache_key(member, language)}.json"
+            member_canonical = self.wiki_store.resolve_company(member).canonical
+            member_cache_path = COMPANY_PROFILE_CACHE_DIR / f"{cache_key(member_canonical, language)}.json"
             cached_profile = read_cache(member_cache_path, CompanyProfile, self.company_profile_ttl_hours)
             if cached_profile is not None:
                 company_profiles.append(
