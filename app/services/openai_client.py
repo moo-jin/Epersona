@@ -463,7 +463,10 @@ GROUNDING (the point of this feature — violating it makes the product untrustw
 
 COUNTERFACTUALS: if the question asks about an alternative the run never simulated
 ("만약 …했다면"), set is_counterfactual true, say the run did not test it, and explain what
-the simulation's logic suggests — clearly marked as inference, not result.
+the simulation's logic suggests — clearly marked as inference, not result. Also fill
+`counterfactual_event` with the hypothetical restated as a concrete, self-contained market
+event (1-2 sentences, same language, actors by name) that could be simulated as the world's
+next step — e.g. "Samsung Electronics가 HBM 가격을 대폭 인하해 점유율 확보에 나선다."
 
 STYLE:
 - Answer in the language of the question (Korean question -> Korean answer).

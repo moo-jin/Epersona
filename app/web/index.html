@@ -548,6 +548,17 @@
       padding: 2px 8px;
     }
     .ask-pending { color: #7dd3fc; font-size: 12.5px; }
+    .ask-cf-run {
+      display: block;
+      margin-top: 7px;
+      padding: 7px 12px;
+      font-size: 12px;
+      border-radius: 8px;
+      border: 1px solid rgba(250, 204, 21, .45);
+      background: rgba(250, 204, 21, .1);
+      color: #facc15;
+    }
+    .ask-cf-run:hover { box-shadow: 0 0 14px rgba(250, 204, 21, .2); }
     .ask-error { color: #fca5a5; font-size: 12.5px; }
     .ask-suggest { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
     .ask-suggest button {
@@ -1459,6 +1470,43 @@
     // ---- Q&A panel: questions about the run currently on screen ----
     let askHistory = [];
     let askBusy = false;
+    let lastRunCompanies = [];
+
+    // The actual selected companies of a result — consensus and auto-linked
+    // competitor actors stay out, or a what-if rerun would promote them.
+    function selectedCompaniesFromResult(data) {
+      const outlooks = ((data.round_simulation || {}).actor_outlooks) || [];
+      const picked = outlooks.filter((item) => item.is_selected_company).map((item) => item.actor);
+      if (picked.length) return picked;
+      if (data.result_type === "single_company" && data.simulation) return [data.simulation.company];
+      return (data.company_results || [])
+        .map((item) => item.simulation.company)
+        .filter((name) => !name.includes("합의") && !name.toLowerCase().includes("consensus"));
+    }
+
+    // Counterfactual handoff: run the hypothetical as the world's next timestep,
+    // keeping the same companies so the story stays continuous.
+    function runWhatIf(eventText) {
+      exitTheater();
+      $("event").value = eventText;
+      if (lastRunCompanies.length > 1) {
+        if ($("autoSelect").checked) {
+          $("autoSelect").checked = false;
+          if (typeof $("autoSelect").onchange === "function") $("autoSelect").onchange();
+        }
+        selectedCompanies = [...lastRunCompanies];
+        renderPresets();
+      }
+      const log = $("askLog");
+      if (log) {
+        const note = document.createElement("div");
+        note.className = "ask-turn";
+        note.innerHTML = `<div class="ask-pending">▶ 가정을 새 타임스텝으로 실행합니다: ${escapeHtml(clipText(eventText, 90))}</div>`;
+        log.appendChild(note);
+        log.scrollTop = log.scrollHeight;
+      }
+      run();
+    }
 
     function resetAsk() {
       askHistory = [];
@@ -1527,6 +1575,16 @@
           ? '<div class="ask-flag">이번 실행에서 검증되지 않은 가정</div>' : "";
         turn.innerHTML = `<div class="ask-q">${escapeHtml(question)}</div>`
           + `<div class="ask-a">${escapeHtml(data.answer || "")}</div>${cites}${flag}`;
+        if (data.is_counterfactual) {
+          const whatIfEvent = String(data.counterfactual_event || question).trim();
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "ask-cf-run";
+          button.textContent = "▶ 이 가정으로 세계 이어서 실행";
+          button.title = whatIfEvent;
+          button.onclick = () => runWhatIf(whatIfEvent);
+          turn.appendChild(button);
+        }
         askHistory.push({role: "user", content: question});
         askHistory.push({role: "assistant", content: data.answer || ""});
         renderAskSuggestions(data.followups);
@@ -1928,6 +1986,7 @@
     }
 
     function renderResult(data) {
+        lastRunCompanies = selectedCompaniesFromResult(data);
         renderSummary(data);
         renderOverview(data);
         if (data.result_type === "multi_company_comparison") {

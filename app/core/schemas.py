@@ -728,6 +728,13 @@ class AnalystAnswer(BaseModel):
         default=False,
         description="True when the question asks about an alternative the simulation never ran.",
     )
+    counterfactual_event: str = Field(
+        default="",
+        description=(
+            "Only when is_counterfactual: the hypothetical restated as a concrete market event "
+            "(1-2 sentences, same language) ready to run as the world's next timestep."
+        ),
+    )
 
     @field_validator("citations")
     @classmethod
