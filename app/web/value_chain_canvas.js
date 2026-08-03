@@ -77,6 +77,7 @@
     let lastFrame = performance.now();
     let camera = {x: 0, y: 0, zoom: 1, targetX: 0, targetY: 0, targetZoom: 1};
     let dragging = false;
+    let dragMoved = false;
     let dragStart = {x: 0, y: 0, cameraX: 0, cameraY: 0};
 
     function syncCanvasSize() {
@@ -774,7 +775,7 @@
       ctx.fillStyle = "rgba(229,237,247,0.35)";
       ctx.font = "bold 12px Consolas, monospace";
       ctx.textAlign = "left";
-      ctx.fillText("3D 지구 — 본사 위치 기준 · 드래그로 회전", -GLOBE_RADIUS - 60, -GLOBE_RADIUS - 40);
+      ctx.fillText("3D 지구 — 지구 위 드래그: 회전 · 바깥 드래그(또는 Shift): 화면 이동", -GLOBE_RADIUS - 60, -GLOBE_RADIUS - 40);
       ctx.restore();
     }
 
@@ -1313,17 +1314,37 @@
 
     canvas.addEventListener("mousedown", (event) => {
       dragging = true;
-      dragStart = {x: event.clientX, y: event.clientY, cameraX: camera.targetX, cameraY: camera.targetY, theta: globeTheta};
+      dragMoved = false;
+      // On the globe: grabbing the sphere spins it, grabbing empty space (or
+      // holding Shift) pans the view like every other mode.
+      let rotating = false;
+      if (viewMode === "globe" && !event.shiftKey) {
+        const point = worldPoint(event.clientX, event.clientY);
+        rotating = Math.sqrt(point.x * point.x + point.y * point.y) <= GLOBE_RADIUS;
+      }
+      dragStart = {
+        x: event.clientX,
+        y: event.clientY,
+        cameraX: camera.targetX,
+        cameraY: camera.targetY,
+        theta: globeTheta,
+        rotating,
+      };
     });
 
     window.addEventListener("mouseup", () => {
       dragging = false;
+      // A drag ends with a click event; ignore it so panning never clears the
+      // current selection. Reset on the next mousedown.
+      window.setTimeout(() => { dragMoved = false; }, 0);
     });
 
     window.addEventListener("mousemove", (event) => {
       if (!dragging) return;
-      if (viewMode === "globe") {
-        // Horizontal drag spins the globe; vertical drag still pans.
+      if (Math.abs(event.clientX - dragStart.x) + Math.abs(event.clientY - dragStart.y) > 4) {
+        dragMoved = true;
+      }
+      if (dragStart.rotating) {
         globeTheta = dragStart.theta + (event.clientX - dragStart.x) * 0.006 / camera.zoom;
         globeSpinPauseUntil = performance.now() + 2600;
         camera.targetY = dragStart.cameraY + event.clientY - dragStart.y;
@@ -1345,7 +1366,7 @@
     }, {passive: false});
 
     canvas.addEventListener("click", (event) => {
-      if (!data || dragging) return;
+      if (!data || dragging || dragMoved) return;
       const point = worldPoint(event.clientX, event.clientY);
       const hit = [...visibleNodes()]
         .filter((node) => viewMode !== "globe" || (node.depth ?? 1) > 0)
