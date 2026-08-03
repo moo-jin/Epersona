@@ -27,11 +27,24 @@
       color: var(--text);
       font-family: "Segoe UI", Arial, sans-serif;
     }
-    /* Value chain center stage; settings live in a left sidebar. */
+    /* Value chain center stage; settings live in a left sidebar (drag-resizable). */
     .app {
       display: grid;
-      grid-template-columns: 355px minmax(0, 1fr);
+      grid-template-columns: var(--side-width, 355px) minmax(0, 1fr);
       min-height: 100vh;
+    }
+    #sideResizer {
+      position: fixed;
+      top: 0;
+      bottom: 0;
+      left: calc(var(--side-width, 355px) - 3px);
+      width: 7px;
+      cursor: col-resize;
+      z-index: 60;
+    }
+    #sideResizer:hover,
+    #sideResizer.dragging {
+      background: rgba(56, 189, 248, .35);
     }
     .side {
       position: sticky;
@@ -834,6 +847,7 @@
     #introSkip:hover { color: #93a4b8; box-shadow: none; }
     @media (max-width: 1100px) {
       .app { grid-template-columns: 1fr; }
+      #sideResizer { display: none; }
       .side { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--line); }
       .value-chain-shell { grid-template-columns: 1fr; }
       .value-chain-panel { border-left: 0; border-top: 1px solid rgba(148, 163, 184, .22); min-height: 0; max-height: 480px; }
@@ -956,6 +970,7 @@
     </div>
     <div class="status" id="status" style="margin-top:10px">Ready</div>
   </aside>
+  <div id="sideResizer" title="드래그로 폭 조절 · 더블클릭하면 기본 폭"></div>
 
   <main class="content">
       <div id="progressBanner" class="progress-banner" style="display:none">
@@ -2441,6 +2456,52 @@
     document.addEventListener("keydown", (event) => {
       if (event.key === "Escape") exitTheater();
     });
+
+    // ---- Sidebar width: drag the edge, double-click to reset ----
+    (function sideResizeInit() {
+      const resizer = $("sideResizer");
+      if (!resizer) return;
+      const root = document.documentElement;
+      const DEFAULT_WIDTH = 355;
+      const clampWidth = (value) => Math.max(260, Math.min(640, value));
+      const saved = parseInt(localStorage.getItem("epersonaSideWidth") || "", 10);
+      if (Number.isFinite(saved)) root.style.setProperty("--side-width", `${clampWidth(saved)}px`);
+      let draggingSide = false;
+      let fitTimer = null;
+      function setWidth(width) {
+        root.style.setProperty("--side-width", `${clampWidth(width)}px`);
+        // The canvas only tracks window resizes, so refit while the column moves.
+        if (!fitTimer) {
+          fitTimer = setTimeout(() => {
+            fitTimer = null;
+            if (valueChainView) valueChainView.fitView();
+          }, 120);
+        }
+      }
+      resizer.addEventListener("mousedown", (event) => {
+        draggingSide = true;
+        resizer.classList.add("dragging");
+        document.body.style.userSelect = "none";
+        event.preventDefault();
+      });
+      window.addEventListener("mousemove", (event) => {
+        if (draggingSide) setWidth(event.clientX);
+      });
+      window.addEventListener("mouseup", () => {
+        if (!draggingSide) return;
+        draggingSide = false;
+        resizer.classList.remove("dragging");
+        document.body.style.userSelect = "";
+        const width = parseInt(getComputedStyle(root).getPropertyValue("--side-width"), 10);
+        if (Number.isFinite(width)) localStorage.setItem("epersonaSideWidth", String(width));
+        window.dispatchEvent(new Event("resize"));
+      });
+      resizer.addEventListener("dblclick", () => {
+        root.style.setProperty("--side-width", `${DEFAULT_WIDTH}px`);
+        localStorage.setItem("epersonaSideWidth", String(DEFAULT_WIDTH));
+        window.dispatchEvent(new Event("resize"));
+      });
+    })();
     $("moreTabsBtn").onclick = () => setExtraTabsOpen(!$("extraTabs").classList.contains("open"));
     $("runBtn").onclick = run;
     $("stopBtn").onclick = stop;
