@@ -711,6 +711,35 @@ class MultiCompanyRunResult(BaseModel):
     cache_hit: bool = False
 
 
+class AnalystAnswer(BaseModel):
+    """One answer in the Q&A panel, grounded in a finished simulation."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    answer: str = Field(..., min_length=1, description="The answer, in the user's language.")
+    citations: list[str] = Field(
+        default_factory=list,
+        description="Where in the simulation this came from, e.g. '라운드 3 · SK hynix'.",
+    )
+    followups: list[str] = Field(
+        default_factory=list, description="Up to 3 short follow-up questions the user might ask next."
+    )
+    is_counterfactual: bool = Field(
+        default=False,
+        description="True when the question asks about an alternative the simulation never ran.",
+    )
+
+    @field_validator("citations")
+    @classmethod
+    def cap_citations(cls, value: list) -> list:
+        return value[:4]
+
+    @field_validator("followups")
+    @classmethod
+    def cap_followups(cls, value: list) -> list:
+        return value[:3]
+
+
 class EventMatch(BaseModel):
     """Result of comparing a new event prompt against previously simulated events."""
 

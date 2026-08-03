@@ -1445,6 +1445,16 @@
         applyViewMode("globe");
         startAutoPlay();
       },
+      // Read-only view state, used by the Q&A panel to resolve "this company".
+      selectedNodeName: () => {
+        const node = nodeById(selectedNodeId);
+        return node ? node.name : "";
+      },
+      currentRoundNumber: () => {
+        if (!data || currentRoundIndex < 0) return null;
+        const round = data.rounds[currentRoundIndex];
+        return round ? round.number : null;
+      },
       nextRound: () => playRound(),
       toggleAutoPlay,
       resetPlayback: () => {

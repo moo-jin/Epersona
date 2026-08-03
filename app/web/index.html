@@ -510,9 +510,62 @@
     #valueChainSummary {
       padding: 16px 16px 8px;
     }
+    /* ---- Q&A panel ---- */
+    #valueChainAskPanel { display: none; }
+    #valueChainAskPanel.active { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+    .ask-log {
+      flex: 1;
+      min-height: 120px;
+      overflow-y: auto;
+      padding-right: 4px;
+      margin: 6px 0 8px;
+    }
+    .ask-empty { color: #94a3b8; font-size: 12.5px; line-height: 1.6; }
+    .ask-turn { margin-bottom: 12px; font-size: 12.5px; line-height: 1.6; }
+    .ask-q {
+      color: #67e8f9;
+      font-weight: 700;
+      background: rgba(14, 116, 144, .18);
+      border-radius: 8px;
+      padding: 7px 10px;
+      margin-bottom: 6px;
+    }
+    .ask-a { color: #cbd8e8; padding: 0 2px; white-space: pre-wrap; }
+    .ask-cite {
+      margin-top: 5px;
+      font: 10.5px var(--mono);
+      color: #64748b;
+      letter-spacing: .02em;
+    }
+    .ask-flag {
+      display: inline-block;
+      margin-top: 5px;
+      font-size: 10.5px;
+      font-weight: 700;
+      color: #facc15;
+      background: rgba(250, 204, 21, .12);
+      border-radius: 999px;
+      padding: 2px 8px;
+    }
+    .ask-pending { color: #7dd3fc; font-size: 12.5px; }
+    .ask-error { color: #fca5a5; font-size: 12.5px; }
+    .ask-suggest { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+    .ask-suggest button {
+      background: rgba(15, 23, 42, .84);
+      border: 1px solid var(--line);
+      color: #bcd3e8;
+      border-radius: 999px;
+      padding: 5px 11px;
+      font-size: 11.5px;
+      font-weight: 500;
+    }
+    .ask-suggest button:hover { border-color: var(--primary); color: #7dd3fc; }
+    .ask-inputrow { display: flex; gap: 6px; }
+    .ask-inputrow input { flex: 1; font: 12.5px "Segoe UI", Arial, sans-serif; padding: 9px 11px; }
+    .ask-inputrow button { padding: 9px 14px; font-size: 12.5px; }
     .value-chain-panel-tabs {
       display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
+      grid-template-columns: repeat(5, minmax(0, 1fr));
       gap: 6px;
       padding: 0 16px 10px;
       border-bottom: 1px solid rgba(148, 163, 184, .18);
@@ -954,6 +1007,7 @@
               <button class="value-chain-panel-tab" type="button" data-panel="scenario">시나리오</button>
               <button class="value-chain-panel-tab" type="button" data-panel="round">라운드</button>
               <button class="value-chain-panel-tab" type="button" data-panel="node">노드</button>
+              <button class="value-chain-panel-tab" type="button" data-panel="ask">질문</button>
             </div>
             <div class="value-chain-panel-body">
               <section id="valueChainOverviewPanel" class="value-chain-panel-section active" data-panel-section="overview">
@@ -970,6 +1024,17 @@
               </section>
               <section id="valueChainNodePanel" class="value-chain-panel-section" data-panel-section="node">
                 <div id="valueChainDetail"></div>
+              </section>
+              <section id="valueChainAskPanel" class="value-chain-panel-section" data-panel-section="ask">
+                <div class="value-chain-panel-title">이 시뮬레이션에 질문하기</div>
+                <div id="askLog" class="ask-log">
+                  <div class="ask-empty">결과에 대해 물어보세요. 이 대화는 이번 실행에서 실제로 일어난 일만 근거로 답합니다.</div>
+                </div>
+                <div id="askSuggest" class="ask-suggest"></div>
+                <div class="ask-inputrow">
+                  <input id="askInput" placeholder="예: SK hynix는 왜 강한 상승인가요?" autocomplete="off">
+                  <button id="askSendBtn" type="button">질문</button>
+                </div>
               </section>
             </div>
           </aside>
@@ -1385,6 +1450,93 @@
       $("valueChainResetBtn").onclick = () => valueChainView.resetPlayback();
       $("valueChainTheaterBtn").onclick = () => enterTheater();
       $("theaterExitBtn").onclick = () => exitTheater();
+      $("askSendBtn").onclick = () => sendAsk();
+      $("askInput").addEventListener("keydown", (event) => {
+        if (event.key === "Enter") sendAsk();
+      });
+    }
+
+    // ---- Q&A panel: questions about the run currently on screen ----
+    let askHistory = [];
+    let askBusy = false;
+
+    function resetAsk() {
+      askHistory = [];
+      const log = $("askLog");
+      if (log) {
+        log.innerHTML = '<div class="ask-empty">결과에 대해 물어보세요. 이 대화는 이번 실행에서 실제로 일어난 일만 근거로 답합니다.</div>';
+      }
+      renderAskSuggestions(["가장 유리한 기업은?", "왜 그렇게 됐나요?", "가장 큰 위험은?"]);
+    }
+
+    function renderAskSuggestions(items) {
+      const root = $("askSuggest");
+      if (!root) return;
+      root.innerHTML = "";
+      for (const text of (items || []).slice(0, 3)) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = text;
+        button.onclick = () => sendAsk(text);
+        root.appendChild(button);
+      }
+    }
+
+    // What the user is looking at, so pronouns like "얘" resolve to the right actor.
+    function askFocus() {
+      const active = document.querySelector(".value-chain-panel-tab.active");
+      return {
+        selected_node: (valueChainView && valueChainView.selectedNodeName()) || "",
+        round_number: (valueChainView && valueChainView.currentRoundNumber()) || null,
+        tab: document.querySelector(".tab.active")?.dataset.tab || "",
+        panel: active ? active.dataset.panel : "",
+      };
+    }
+
+    async function sendAsk(text) {
+      const question = String(text ?? $("askInput").value).trim();
+      if (!question || askBusy) return;
+      askBusy = true;
+      $("askInput").value = "";
+      const log = $("askLog");
+      log.querySelector(".ask-empty")?.remove();
+      const turn = document.createElement("div");
+      turn.className = "ask-turn";
+      turn.innerHTML = `<div class="ask-q">${escapeHtml(question)}</div><div class="ask-pending">답을 찾는 중...</div>`;
+      log.appendChild(turn);
+      log.scrollTop = log.scrollHeight;
+      renderAskSuggestions([]);
+      try {
+        const res = await fetch(`${API_BASE}/api/chat`, {
+          method: "POST",
+          headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({
+            question,
+            history: askHistory.slice(-6),
+            focus: askFocus(),
+            language: $("english").checked ? "english" : "default",
+            session_id: activeWorld ? activeWorld.id : "",
+            timestep: activeWorld ? activeWorld.parent : null,
+          }),
+        });
+        if (!res.ok) throw new Error((await res.text()) || `HTTP ${res.status}`);
+        const data = await res.json();
+        const cites = (data.citations || []).length
+          ? `<div class="ask-cite">근거: ${escapeHtml(data.citations.join(" · "))}</div>` : "";
+        const flag = data.is_counterfactual
+          ? '<div class="ask-flag">이번 실행에서 검증되지 않은 가정</div>' : "";
+        turn.innerHTML = `<div class="ask-q">${escapeHtml(question)}</div>`
+          + `<div class="ask-a">${escapeHtml(data.answer || "")}</div>${cites}${flag}`;
+        askHistory.push({role: "user", content: question});
+        askHistory.push({role: "assistant", content: data.answer || ""});
+        renderAskSuggestions(data.followups);
+      } catch (error) {
+        turn.innerHTML = `<div class="ask-q">${escapeHtml(question)}</div>`
+          + `<div class="ask-error">답변 실패: ${escapeHtml(String(error.message || error))}</div>`;
+      } finally {
+        askBusy = false;
+        log.scrollTop = log.scrollHeight;
+      }
     }
 
     function enterTheater() {
@@ -1410,6 +1562,8 @@
 
     function renderValueChainResult(data) {
       initValueChainView();
+      // A new result means the previous conversation no longer describes the screen.
+      resetAsk();
       const visualization = window.EpersonaValueChainAdapter
         ? window.EpersonaValueChainAdapter.build(data)
         : null;

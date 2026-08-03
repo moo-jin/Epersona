@@ -74,6 +74,46 @@ def load_last_result() -> dict[str, Any] | None:
         return None
 
 
+def answer_about_last_result(request: dict[str, Any]) -> dict[str, Any]:
+    """Answer a question about the run currently on screen.
+
+    The browser sends only the question, what it is looking at, and the recent
+    turns — the result itself is already on disk, so nothing large crosses the wire.
+    """
+    from app.core.result_digest import build_result_digest, describe_focus
+
+    question = str(request.get("question", "")).strip()
+    if not question:
+        raise ValueError("Enter a question.")
+
+    result = None
+    session_id = str(request.get("session_id") or "").strip()
+    timestep = request.get("timestep")
+    if session_id and timestep is not None:
+        result = get_timestep_payload(session_id, int(timestep))
+    if result is None:
+        stored = load_last_result()
+        result = (stored or {}).get("payload")
+    if not result:
+        raise ValueError("No simulation to ask about yet. Run one first.")
+
+    digest = build_result_digest(result)
+    if not digest:
+        raise ValueError("This result has no simulation content to answer from.")
+
+    controller = AppController()
+    answer = controller.openai_client.answer_question(
+        question=question,
+        digest=digest,
+        history=[
+            item for item in (request.get("history") or []) if isinstance(item, dict)
+        ],
+        focus_note=describe_focus(request.get("focus")),
+        language=str(request.get("language", "default")),
+    )
+    return {**model_to_dict(answer), "digest_chars": len(digest)}
+
+
 def payload_company_names(payload: dict[str, Any]) -> list[str]:
     raw_names = payload.get("company_names")
     if isinstance(raw_names, list):
@@ -370,6 +410,17 @@ class Handler(BaseHTTPRequestHandler):
                 length = int(self.headers.get("Content-Length", "0"))
                 payload = json.loads(self.rfile.read(length).decode("utf-8")) if length else {}
                 self._json(create_session(str(payload.get("name", ""))))
+            except Exception as exc:
+                self.send_error(HTTPStatus.INTERNAL_SERVER_ERROR, str(exc))
+            return
+
+        if self.path == "/api/chat":
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                payload = json.loads(self.rfile.read(length).decode("utf-8")) if length else {}
+                self._json(answer_about_last_result(payload))
+            except ValueError as exc:
+                self.send_error(HTTPStatus.BAD_REQUEST, str(exc))
             except Exception as exc:
                 self.send_error(HTTPStatus.INTERNAL_SERVER_ERROR, str(exc))
             return

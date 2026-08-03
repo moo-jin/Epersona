@@ -12,6 +12,7 @@ from pydantic import BaseModel, ValidationError
 
 from app.core.schemas import (
     AgentRoundMove,
+    AnalystAnswer,
     BehaviorFramework,
     CompanyDiscoveryResponse,
     CompanyProfile,
@@ -439,6 +440,36 @@ Rules:
 - If truly no sector fits, use sector "general" with one of its generic stages.
 - Output a JSON mapping each company name (exactly as given) to its classification.
 - Output valid structured JSON only.
+""".strip()
+
+
+ANALYST_QA_SYSTEM_INSTRUCTION = """
+You answer questions about ONE finished corporate simulation. The user is looking at its
+results on screen and is asking you to explain them.
+
+GROUNDING (the point of this feature — violating it makes the product untrustworthy):
+1. Answer ONLY from the SIMULATION DIGEST provided. It is the complete record of what
+   happened in this run.
+2. If the digest does not contain the answer, say so plainly ("이번 시뮬레이션에서는 다루지
+   않았습니다") and, if useful, name what WAS covered instead. Never fill the gap with
+   general knowledge or invented specifics.
+3. If you add real-world context the simulation did not produce, label it explicitly
+   ("실제 시장에서는 …") so the user can tell the two apart. Keep it to one sentence.
+4. Cite where each claim came from: round number and actor name, or the section
+   ("시나리오 분기", "가치사슬 구조"). Put those in `citations`.
+5. Never invent numbers, dates, contracts, or quotes that are not in the digest. The
+   simulation's own specifics are scenario details, not verified facts — if the user asks
+   whether something is true in reality, say the simulation modeled it, not that it is true.
+
+COUNTERFACTUALS: if the question asks about an alternative the run never simulated
+("만약 …했다면"), set is_counterfactual true, say the run did not test it, and explain what
+the simulation's logic suggests — clearly marked as inference, not result.
+
+STYLE:
+- Answer in the language of the question (Korean question -> Korean answer).
+- 2-5 sentences, conversational and direct. Lead with the answer, then the reason.
+- Refer to actors by their exact names from the digest.
+- `followups`: up to 3 short questions this answer naturally invites, each under 30 characters.
 """.strip()
 
 
@@ -1221,6 +1252,45 @@ class OpenAIClient:
             cancel_event=cancel_event,
         )
 
+    def answer_question(
+        self,
+        question: str,
+        digest: str,
+        history: list[dict[str, str]] | None = None,
+        focus_note: str = "",
+        language: str = "default",
+        monitor_callback: Callable[[str], None] | None = None,
+        cancel_event: threading.Event | None = None,
+    ) -> AnalystAnswer:
+        """Answer a question about a finished run, grounded in its digest."""
+        self._emit(monitor_callback, f"\n[qa 1/2] Question received ({len(question)} chars).\n")
+        # The digest goes in its own system message and stays byte-identical across a
+        # conversation, so prompt caching covers it from the second question onward.
+        messages = [
+            {"role": "system", "content": ANALYST_QA_SYSTEM_INSTRUCTION},
+            {"role": "system", "content": f"SIMULATION DIGEST\n\n{digest}"},
+        ]
+        if focus_note:
+            messages.append({"role": "system", "content": focus_note})
+        for turn in (history or [])[-6:]:
+            role = "assistant" if str(turn.get("role")) == "assistant" else "user"
+            content = str(turn.get("content", "")).strip()
+            if content:
+                messages.append({"role": role, "content": content[:1500]})
+        messages.append({"role": "user", "content": question})
+        self._check_cancel(cancel_event, monitor_callback, "before Q&A API request")
+        return self._structured_response(
+            model=self.default_model,
+            schema_model=AnalystAnswer,
+            schema_name="analyst_answer",
+            messages=messages,
+            tools=None,
+            monitor_callback=monitor_callback,
+            stream_api_output=False,
+            completion_label="[qa 2/2] Answer ready.\n",
+            cancel_event=cancel_event,
+        )
+
     def match_equivalent_event(
         self,
         new_event: str,
@@ -1773,7 +1843,45 @@ class OpenAIClient:
         fence_match = re.search(r"```(?:json)?\s*(.*?)```", text, flags=re.DOTALL | re.IGNORECASE)
         if fence_match:
             text = fence_match.group(1).strip()
-        return json.loads(text)
+        try:
+            return json.loads(text)
+        except json.JSONDecodeError:
+            # Weaker models (and any non-OpenAI provider without strict structured
+            # output) often narrate before the JSON. Pull out the first balanced
+            # object rather than discarding an otherwise valid answer.
+            extracted = OpenAIClient._extract_json_object(text)
+            if extracted is None:
+                raise
+            return json.loads(extracted)
+
+    @staticmethod
+    def _extract_json_object(text: str) -> str | None:
+        """First top-level {...} block, ignoring braces inside strings."""
+        start = text.find("{")
+        while start != -1:
+            depth = 0
+            in_string = False
+            escaped = False
+            for index in range(start, len(text)):
+                char = text[index]
+                if in_string:
+                    if escaped:
+                        escaped = False
+                    elif char == "\\":
+                        escaped = True
+                    elif char == '"':
+                        in_string = False
+                    continue
+                if char == '"':
+                    in_string = True
+                elif char == "{":
+                    depth += 1
+                elif char == "}":
+                    depth -= 1
+                    if depth == 0:
+                        return text[start : index + 1]
+            start = text.find("{", start + 1)
+        return None
 
     @staticmethod
     def _emit(callback: Callable[[str], None] | None, message: str) -> None:
