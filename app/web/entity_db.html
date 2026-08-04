@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>기업 DB — Epersona</title>
+<style>
+  :root {
+    --bg: #05070d; --panel: #0b101c; --panel2: #101726; --line: #1d2739;
+    --text: #d7e0f0; --dim: #7c8aa5; --accent: #5eb0ff; --green: #4ade80;
+    --red: #f87171; --yellow: #facc15; --orange: #fb923c; --cyan: #67e8f9;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text); font: 14px/1.55 "Segoe UI", Pretendard, sans-serif; height: 100vh; display: flex; flex-direction: column; }
+  header { display: flex; align-items: center; gap: 14px; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  header h1 { font-size: 16px; letter-spacing: .12em; color: var(--accent); }
+  header .sub { color: var(--dim); font-size: 12px; }
+  header input { margin-left: auto; background: var(--panel2); border: 1px solid var(--line); color: var(--text); border-radius: 6px; padding: 6px 10px; width: 220px; }
+  header button, .tabbtn { background: var(--panel2); border: 1px solid var(--line); color: var(--text); border-radius: 6px; padding: 6px 12px; cursor: pointer; }
+  .tabbtn.on { border-color: var(--accent); color: var(--accent); }
+  main { flex: 1; display: flex; min-height: 0; }
+  #tree { width: 300px; border-right: 1px solid var(--line); overflow-y: auto; background: var(--panel); padding: 10px; }
+  #tree h2 { font-size: 12px; color: var(--dim); letter-spacing: .1em; margin: 12px 6px 6px; }
+  .item { padding: 7px 9px; border-radius: 7px; cursor: pointer; display: flex; align-items: center; gap: 7px; }
+  .item:hover { background: var(--panel2); }
+  .item.sel { background: #14203a; outline: 1px solid #274169; }
+  .item .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .badge { font-size: 10px; padding: 1px 6px; border-radius: 8px; border: 1px solid var(--line); color: var(--dim); flex: none; }
+  .badge.k { color: var(--green); border-color: #1d4a2e; }
+  .badge.r { color: var(--cyan); border-color: #144752; }
+  #content { flex: 1; overflow: auto; padding: 18px 22px; min-width: 0; }
+  #detail table { border-collapse: collapse; margin: 10px 0 16px; }
+  #detail td { border: 1px solid var(--line); padding: 5px 10px; vertical-align: top; }
+  #detail td:first-child { color: var(--dim); white-space: nowrap; }
+  .chip { display: inline-block; background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; padding: 1px 9px; margin: 2px 3px 2px 0; font-size: 12px; }
+  .relrow { padding: 4px 0; }
+  .reltype { display: inline-block; min-width: 100px; color: var(--yellow); font-family: Consolas, monospace; font-size: 12px; }
+  .ref { color: var(--accent); cursor: pointer; text-decoration: underline dotted; }
+  #body h2 { font-size: 15px; color: var(--accent); margin: 18px 0 6px; border-bottom: 1px solid var(--line); padding-bottom: 3px; }
+  #body h1 { font-size: 18px; margin: 8px 0; }
+  #body li { margin-left: 20px; margin-bottom: 4px; }
+  #body a { color: var(--cyan); }
+  #aliasAdd input { background: var(--panel2); border: 1px solid var(--line); color: var(--text); border-radius: 6px; padding: 3px 8px; width: 180px; }
+  #aliasAdd button { background: var(--panel2); border: 1px solid var(--line); color: var(--text); border-radius: 6px; padding: 3px 10px; cursor: pointer; }
+  #graphWrap { display: none; height: 100%; }
+  #graph { width: 100%; height: 100%; }
+  .empty { color: var(--dim); padding: 40px; text-align: center; }
+  #legend { position: absolute; right: 26px; bottom: 20px; background: rgba(11,16,28,.9); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; font-size: 11px; color: var(--dim); }
+  .lg { display: flex; align-items: center; gap: 6px; margin: 2px 0; }
+  .sw { width: 18px; height: 3px; border-radius: 2px; }
+  .muted { color: var(--dim); font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>기업 DB</h1>
+  <span class="sub" id="stats">불러오는 중…</span>
+  <button class="tabbtn on" id="btnDetail">상세</button>
+  <button class="tabbtn" id="btnGraph">관계 그래프</button>
+  <input id="search" placeholder="검색 (이름·alias)">
+  <button id="refresh">새로고침</button>
+</header>
+<main>
+  <nav id="tree"></nav>
+  <section id="content">
+    <div id="detail"><div class="empty">왼쪽에서 항목을 선택하세요.</div></div>
+    <div id="graphWrap"><svg id="graph"></svg><div id="legend"></div></div>
+  </section>
+</main>
+<script>
+const REL_COLORS = {
+  supplies_to: "#4ade80", depends_on: "#5eb0ff", competes_with: "#f87171",
+  pressures: "#fb923c", constrains: "#facc15", regulates: "#c084fc",
+  enables: "#67e8f9", simulated_in: "#41506b",
+};
+let DB = { events: [], companies: [] };
+let selected = null;   // {kind, id}
+let view = "detail";
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+async function loadDB() {
+  const res = await fetch("/api/db/entities");
+  DB = await res.json();
+  const withK = DB.companies.filter(c => c.has_knowledge).length;
+  const rels = DB.companies.reduce((a, c) => a + (c.relation_count || 0), 0);
+  $("stats").textContent = `이벤트 ${DB.events.length} · 기업 ${DB.companies.length} (지식 보유 ${withK}) · 관계 ${rels}건`;
+  renderTree();
+  if (view === "graph") renderGraph();
+  if (selected) showDetail(selected.kind, selected.id, false);
+}
+
+function renderTree() {
+  const q = $("search").value.trim().toLowerCase();
+  const match = (e) => !q || e.canonical.toLowerCase().includes(q) || (e.aliases || []).some(a => a.toLowerCase().includes(q));
+  const section = (title, kind, items) => {
+    let html = `<h2>${title} (${items.length})</h2>`;
+    for (const e of items) {
+      const sel = selected && selected.kind === kind && selected.id === e.id ? " sel" : "";
+      html += `<div class="item${sel}" onclick="showDetail('${kind}','${e.id}')">
+        <span class="name" title="${esc(e.canonical)}">${esc(e.canonical)}</span>
+        ${e.has_knowledge ? '<span class="badge k">지식</span>' : ""}
+        ${e.relation_count ? `<span class="badge r">관계 ${e.relation_count}</span>` : ""}
+        ${(e.aliases || []).length > 1 ? `<span class="badge">±${e.aliases.length - 1}</span>` : ""}
+      </div>`;
+    }
+    return html;
+  };
+  $("tree").innerHTML =
+    section("이벤트", "event", DB.events.filter(match)) +
+    section("기업", "company", DB.companies.filter(match));
+}
+
+function nameOf(id) {
+  const hit = [...DB.events, ...DB.companies].find(e => e.id === id);
+  return hit ? hit.canonical : id;
+}
+function kindOf(id) {
+  return DB.events.some(e => e.id === id) ? "event" : "company";
+}
+
+function mdToHtml(md) {
+  let h = esc(md);
+  h = h.replace(/\[\[([a-z0-9-]+)\]\]/g, (_, id) =>
+    `<span class="ref" onclick="showDetail('${kindOf(id)}','${id}')">${esc(nameOf(id))}</span>`);
+  h = h.replace(/\[([^\]]+)\]\((https?:[^)]+)\)/g, '<a href="$2" target="_blank">$1</a>');
+  h = h.replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>");
+  h = h.split("\n").map(line => {
+    if (line.startsWith("## ")) return `<h2>${line.slice(3)}</h2>`;
+    if (line.startsWith("# ")) return `<h1>${line.slice(2)}</h1>`;
+    if (line.startsWith("- ")) return `<li>${line.slice(2)}</li>`;
+    return line ? `<p>${line}</p>` : "";
+  }).join("");
+  return h;
+}
+
+async function showDetail(kind, id, refetchTree = true) {
+  selected = { kind, id };
+  setView("detail");
+  const res = await fetch(`/api/db/entity/${kind}/${encodeURIComponent(id)}`);
+  if (!res.ok) { $("detail").innerHTML = '<div class="empty">불러오지 못했습니다.</div>'; return; }
+  const e = await res.json();
+  const m = e.meta || {};
+  const aliases = (m.aliases || []).map(a => `<span class="chip">${esc(a)}</span>`).join("");
+  const relations = (m.relations || []).map(r => `
+    <div class="relrow"><span class="reltype">${esc(r.type)}</span> →
+      <span class="ref" onclick="showDetail('${kindOf(r.to)}','${r.to}')">${esc(nameOf(r.to))}</span>
+      ${r.note ? `<span class="muted"> — ${esc(r.note)}</span>` : ""}</div>`).join("") || '<span class="muted">기록된 관계 없음</span>';
+  const companies = (m.companies || []).map(cid =>
+    `<span class="ref chip" onclick="showDetail('company','${cid}')">${esc(nameOf(cid))}</span>`).join("");
+  $("detail").innerHTML = `
+    <h1 style="font-size:20px">${esc(m.canonical || id)} <span class="muted">(${kind === "event" ? "이벤트" : "기업"})</span></h1>
+    <table>
+      <tr><td>id</td><td><code>${esc(id)}</code></td></tr>
+      <tr><td>표기 (aliases)</td><td>${aliases}
+        <span id="aliasAdd"><input id="newAlias" placeholder="표기 추가">
+        <button onclick="addAlias('${kind}','${id}')">추가</button></span></td></tr>
+      ${m.as_of ? `<tr><td>지식 기준일</td><td>${esc(m.as_of)}</td></tr>` : ""}
+      ${m.first_seen ? `<tr><td>최초 등록</td><td>${esc(m.first_seen)}</td></tr>` : ""}
+      ${companies ? `<tr><td>참여 기업</td><td>${companies}</td></tr>` : ""}
+      <tr><td>관계</td><td>${relations}</td></tr>
+    </table>
+    <div id="body">${mdToHtml(e.body || "")}</div>`;
+  if (refetchTree) renderTree();
+}
+
+async function addAlias(kind, id) {
+  const alias = $("newAlias").value.trim();
+  if (!alias) return;
+  await fetch("/api/db/alias", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ kind, id, alias }) });
+  await loadDB();
+  showDetail(kind, id);
+}
+
+function setView(v) {
+  view = v;
+  $("btnDetail").classList.toggle("on", v === "detail");
+  $("btnGraph").classList.toggle("on", v === "graph");
+  $("detail").style.display = v === "detail" ? "" : "none";
+  $("graphWrap").style.display = v === "graph" ? "block" : "none";
+  if (v === "graph") renderGraph();
+}
+
+function renderGraph() {
+  const svg = $("graph");
+  const W = svg.clientWidth || 900, H = svg.clientHeight || 600;
+  const nodes = [
+    ...DB.events.map(e => ({ ...e, kind: "event" })),
+    ...DB.companies.map(c => ({ ...c, kind: "company" })),
+  ];
+  const idx = Object.fromEntries(nodes.map((n, i) => [n.id, i]));
+  const edges = [];
+  for (const c of DB.companies) {
+    // relations live on the detail payload; the list payload carries counts only,
+    // so fetch lazily once and cache on the node.
+  }
+  Promise.all(DB.companies.filter(c => c.relation_count).map(c =>
+    fetch(`/api/db/entity/company/${encodeURIComponent(c.id)}`).then(r => r.json())
+  )).then(details => {
+    for (const d of details) {
+      for (const r of (d.meta.relations || [])) {
+        if (idx[d.id] !== undefined && idx[r.to] !== undefined) {
+          edges.push({ s: idx[d.id], t: idx[r.to], type: r.type, note: r.note || "" });
+        }
+      }
+    }
+    draw(nodes, edges, W, H, svg);
+  });
+}
+
+function draw(nodes, edges, W, H, svg) {
+  // Companies with knowledge on the inner ring, identity-only on the outer,
+  // events at center — hierarchy is visible at a glance.
+  const cx = W / 2, cy = H / 2;
+  const inner = nodes.filter(n => n.kind === "company" && n.has_knowledge);
+  const outer = nodes.filter(n => n.kind === "company" && !n.has_knowledge);
+  const events = nodes.filter(n => n.kind === "event");
+  const place = (list, r) => list.forEach((n, i) => {
+    const a = (2 * Math.PI * i) / Math.max(1, list.length) - Math.PI / 2;
+    n.x = cx + r * Math.cos(a); n.y = cy + r * Math.sin(a);
+  });
+  events.forEach((n, i) => { n.x = cx + (i - (events.length - 1) / 2) * 120; n.y = cy; });
+  place(inner, Math.min(W, H) * 0.28);
+  place(outer, Math.min(W, H) * 0.44);
+
+  let s = "";
+  for (const e of edges) {
+    const a = nodes[e.s], b = nodes[e.t];
+    const color = REL_COLORS[e.type] || "#31405c";
+    const dash = e.type === "simulated_in" ? ' stroke-dasharray="3 5" stroke-width="1"' : ' stroke-width="1.6"';
+    s += `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="${color}" opacity="0.75"${dash}>
+      <title>${esc(nameOf(a.id))} ${esc(e.type)} ${esc(nameOf(b.id))}${e.note ? " — " + esc(e.note) : ""}</title></line>`;
+    // direction tick at 70% along the edge
+    if (e.type !== "simulated_in") {
+      const mx = a.x + (b.x - a.x) * 0.7, my = a.y + (b.y - a.y) * 0.7;
+      s += `<circle cx="${mx}" cy="${my}" r="2.6" fill="${color}"/>`;
+    }
+  }
+  for (const n of nodes) {
+    const label = n.canonical.length > 20 ? n.canonical.slice(0, 19) + "…" : n.canonical;
+    if (n.kind === "event") {
+      s += `<g style="cursor:pointer" onclick="showDetail('event','${n.id}')">
+        <rect x="${n.x - 9}" y="${n.y - 9}" width="18" height="18" transform="rotate(45 ${n.x} ${n.y})"
+          fill="#1a2b4a" stroke="#5eb0ff" stroke-width="1.5"/>
+        <text x="${n.x}" y="${n.y - 16}" text-anchor="middle" fill="#5eb0ff" font-size="12">${esc(label)}</text></g>`;
+    } else {
+      const fill = n.has_knowledge ? "#123324" : "#101726";
+      const stroke = n.has_knowledge ? "#4ade80" : "#31405c";
+      s += `<g style="cursor:pointer" onclick="showDetail('company','${n.id}')">
+        <circle cx="${n.x}" cy="${n.y}" r="${n.has_knowledge ? 11 : 7}" fill="${fill}" stroke="${stroke}" stroke-width="1.5"/>
+        <text x="${n.x}" y="${n.y + (n.has_knowledge ? 26 : 20)}" text-anchor="middle" fill="#aebbd4" font-size="11">${esc(label)}</text></g>`;
+    }
+  }
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  svg.innerHTML = s;
+  $("legend").innerHTML = Object.entries(REL_COLORS)
+    .map(([t, c]) => `<div class="lg"><span class="sw" style="background:${c}"></span>${t}</div>`).join("")
+    + '<div class="lg"><span class="sw" style="background:#4ade80;height:10px;width:10px;border-radius:50%"></span>지식 보유 기업</div>'
+    + '<div class="lg"><span class="sw" style="background:#31405c;height:8px;width:8px;border-radius:50%"></span>정체성만</div>';
+}
+
+$("btnDetail").onclick = () => setView("detail");
+$("btnGraph").onclick = () => setView("graph");
+$("refresh").onclick = loadDB;
+$("search").oninput = renderTree;
+window.addEventListener("resize", () => { if (view === "graph") renderGraph(); });
+loadDB();
+</script>
+</body>
+</html>

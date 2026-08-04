@@ -335,6 +335,31 @@ class Handler(BaseHTTPRequestHandler):
             self._send_file(WEB_ROOT / "index.html", "text/html; charset=utf-8")
             return
 
+        if self.path in {"/db", "/db/"}:
+            self._send_file(WEB_ROOT / "entity_db.html", "text/html; charset=utf-8")
+            return
+
+        if self.path == "/api/db/entities":
+            from app.core.wiki_entities import EntityStore
+
+            self._json(EntityStore().list_entities())
+            return
+
+        if self.path.startswith("/api/db/entity/"):
+            from app.core.wiki_entities import EntityStore
+
+            parts = self.path.strip("/").split("/")
+            # api/db/entity/<kind>/<id>
+            if len(parts) == 5 and parts[3] in {"event", "company"}:
+                entity = EntityStore().get_entity(parts[3], unquote(parts[4]))
+                if entity is None:
+                    self.send_error(HTTPStatus.NOT_FOUND)
+                else:
+                    self._json(entity)
+                return
+            self.send_error(HTTPStatus.NOT_FOUND)
+            return
+
         if self.path == "/api/cache":
             self._json({"entries": list_cache_entries()})
             return
@@ -405,6 +430,22 @@ class Handler(BaseHTTPRequestHandler):
         self.send_error(HTTPStatus.NOT_FOUND)
 
     def do_POST(self) -> None:
+        if self.path == "/api/db/alias":
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                payload = json.loads(self.rfile.read(length).decode("utf-8")) if length else {}
+                from app.core.wiki_entities import EntityStore
+
+                added = EntityStore().add_alias(
+                    str(payload.get("kind", "")),
+                    str(payload.get("id", "")),
+                    str(payload.get("alias", "")),
+                )
+                self._json({"added": added})
+            except Exception as exc:
+                self.send_error(HTTPStatus.INTERNAL_SERVER_ERROR, str(exc))
+            return
+
         if self.path == "/api/sessions":
             try:
                 length = int(self.headers.get("Content-Length", "0"))

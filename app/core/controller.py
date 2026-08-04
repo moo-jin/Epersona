@@ -308,7 +308,7 @@ class AppController:
         canonical_company = company_resolution.canonical
         if canonical_company != company_name and monitor_callback:
             monitor_callback(
-                f"[wiki] company '{company_name}' resolved to '{canonical_company}' ({company_resolution.company_id}).\n"
+                f"[db] company '{company_name}' resolved to '{canonical_company}' ({company_resolution.company_id}).\n"
             )
         macro_cache_path = MACRO_CONTEXT_CACHE_DIR / f"{cache_key('global_corporate_markets', language)}.json"
         behavior_cache_path = BEHAVIOR_FRAMEWORK_CACHE_DIR / f"{cache_key(scenario_type, language)}.json"
@@ -391,9 +391,18 @@ class AppController:
                 company_resolution.company_id, company_profile
             )
             if wiki_page and monitor_callback:
-                monitor_callback(f"[wiki] company knowledge updated: {wiki_page}\n")
+                monitor_callback(f"[db] company knowledge updated: {wiki_page}\n")
         else:
             status("Step 1/3: loaded company profile from cache.")
+            # Backfill: JSON caches predating the wiki hold knowledge the page
+            # doesn't have yet. Folding a cached profile in is deterministic
+            # and free, so an empty page picks it up on the first cache hit.
+            if "## 프로필" not in self.wiki_store.company_knowledge(company_resolution.company_id):
+                wiki_page = self.wiki_store.ingest_company_profile(
+                    company_resolution.company_id, company_profile, note="캐시된 프로필 백필"
+                )
+                if wiki_page and monitor_callback:
+                    monitor_callback(f"[db] cached profile backfilled: {wiki_page}\n")
 
         check_cancel("after company profile")
         if event_context is None:
@@ -1113,6 +1122,22 @@ class AppController:
                 cancel_event=cancel_event,
             )
             write_cache(scenario_cache_path, scenario_branches)
+
+        # 기업 DB: record this run's identity links — participants on the event
+        # page, graph edges as company-to-company relations. Deterministic, zero-call.
+        try:
+            event_resolution = self.wiki_store.resolve_event_exact(event)
+            db_company_ids = [self.wiki_store.resolve_company(name).company_id for name in companies]
+            if event_resolution is not None:
+                self.wiki_store.record_event_run(event_resolution.event_id, db_company_ids, mode=mode)
+            relation_count = 0
+            if interaction_graph is not None:
+                relation_count = self.wiki_store.record_graph_relations(db_company_ids, interaction_graph)
+            if monitor_callback:
+                monitor_callback(f"[db] 기업 DB 갱신: 관계 {relation_count}건 기록, 이벤트 실행 이력 추가.\n")
+        except Exception as exc:
+            if monitor_callback:
+                monitor_callback(f"[db] 기업 DB 갱신 실패 (실행에는 영향 없음): {exc}\n")
 
         status("Formatting multi-company comparison...")
         return MultiCompanyRunResult(

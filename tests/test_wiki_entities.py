@@ -138,3 +138,72 @@ def test_unknown_company_knowledge_is_empty(tmp_path):
 
 def test_normalize_alias():
     assert normalize_alias("  HBM  Super   Supply ") == "hbm super supply"
+
+
+# -------------------------------------------------------------- relations
+
+
+def test_add_relation_dedupes_and_mirrors_to_body(tmp_path):
+    store = make_store(tmp_path)
+    nvidia = store.resolve_company("NVIDIA")
+    hynix = store.resolve_company("SK hynix")
+
+    assert store.add_relation("company", nvidia.company_id, hynix.company_id, "depends_on", "HBM supply")
+    # Same (target, type) again: no-op.
+    assert not store.add_relation("company", nvidia.company_id, hynix.company_id, "depends_on")
+    # Different type on the same pair: recorded.
+    assert store.add_relation("company", nvidia.company_id, hynix.company_id, "competes_with")
+
+    entity = store.get_entity("company", nvidia.company_id)
+    assert len(entity["meta"]["relations"]) == 2
+    assert f"[[{hynix.company_id}]]" in entity["body"]
+    assert entity["body"].count("## 관계") == 1
+
+
+def test_record_event_run_links_participants_both_ways(tmp_path):
+    store = make_store(tmp_path)
+    event = store.resolve_event("HBM shortage deepens.")
+    nvidia = store.resolve_company("NVIDIA")
+    hynix = store.resolve_company("SK hynix")
+
+    store.record_event_run(event.event_id, [nvidia.company_id, hynix.company_id], mode="fast")
+
+    event_page = store.get_entity("event", event.event_id)
+    assert event_page["meta"]["companies"] == [nvidia.company_id, hynix.company_id]
+    assert f"[[{nvidia.company_id}]]" in event_page["body"]
+    assert "실행 기록" in event_page["body"]
+
+    company_page = store.get_entity("company", nvidia.company_id)
+    relations = company_page["meta"]["relations"]
+    assert any(r["to"] == event.event_id and r["type"] == "simulated_in" for r in relations)
+
+    # Re-running the same event keeps the participant list deduplicated.
+    store.record_event_run(event.event_id, [nvidia.company_id], mode="fast")
+    event_page = store.get_entity("event", event.event_id)
+    assert event_page["meta"]["companies"] == [nvidia.company_id, hynix.company_id]
+    assert event_page["body"].count("## 참여 기업") == 1
+
+
+def test_record_graph_relations_maps_company_edges_only(tmp_path):
+    from tests.test_formatter import sample_interaction_graph
+
+    store = make_store(tmp_path)
+    nvidia = store.resolve_company("NVIDIA")
+    hynix = store.resolve_company("SK hynix")
+
+    recorded = store.record_graph_relations([nvidia.company_id, hynix.company_id], sample_interaction_graph())
+    assert recorded == 1
+
+    entity = store.get_entity("company", nvidia.company_id)
+    assert entity["meta"]["relations"] == [
+        {"to": hynix.company_id, "type": "depends_on", "note": "NVIDIA depends on HBM supply."}
+    ]
+
+    # Second recording of the same graph: fully deduplicated.
+    assert store.record_graph_relations([nvidia.company_id, hynix.company_id], sample_interaction_graph()) == 0
+
+
+def test_page_path_rejects_traversal(tmp_path):
+    store = make_store(tmp_path)
+    assert store.get_entity("company", "../../etc/passwd") is None
+    assert store.get_entity("company", "..") is None
