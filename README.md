@@ -1,4 +1,4 @@
-# Corporate Persona Simulator v0.1
+# Corporate Persona Simulator v0.2
 
 기업 이름과 시장 이벤트를 입력하면, OpenAI API를 사용해 기업 페르소나 기반 대응 시뮬레이션을 생성하는 프로젝트입니다.
 
@@ -37,6 +37,8 @@
 - Markdown, Context, JSON 저장
 - 로컬 캐시 사용 및 캐시 우회 실행
 - Windows GUI 앱과 브라우저용 Web UI 지원
+- 기업 DB (v0.2): 이벤트·기업의 정체성(표기 변형 alias)과 축적 지식·관계를
+  `knowledge/wiki/` 마크다운 페이지로 관리, `/db` 관리 툴과 오프라인 스냅샷 제공
 
 ### 시뮬레이션 엔진 (multi-agent)
 
@@ -54,7 +56,8 @@
   섹터 클러스터는 섹터 단위 결론; Value Chain 캔버스에 초록/빨강으로 표시
 - 유저 프롬프트만 넣고 기업 자동 선정: Auto-select 체크박스 (`DISCOVERY_MIN/MAX_COMPANIES`)
 - 이벤트 의미 유사도 캐시: 패러프레이즈/번역된 프롬프트는 과거 동일 이벤트의 캐시를
-  전체 재사용 (`EVENT_SIMILARITY`, `cache/event_registry.json`)
+  전체 재사용 (`EVENT_SIMILARITY`) — 판정 결과는 기업 DB의 이벤트 페이지 alias로
+  영구 축적되어 같은 표현을 다시 묻지 않음 (v0.2)
 - Value Chain 캔버스: 가치사슬 순서대로 좌→우 배치(업스트림→코어→다운스트림→수요),
   섹터 세부 단계(EDA→소재→장비→팹리스→파운드리→메모리→OSAT) 서브 정렬,
   스테이지 레인 배경/라벨과 흐름 화살표, Companies Only 토글로 기업/클러스터 노드만 보기
@@ -80,10 +83,13 @@ Epersona/
 │  ├─ main.py            # 데스크톱 GUI 실행 진입점
 │  └─ web_server.py      # 로컬 Web UI 서버
 ├─ tests/                # pytest 테스트
-├─ cache/                # 실행 캐시, JSON 결과는 git 제외
+├─ cache/                # 실행 캐시(계산 재사용), JSON 결과는 git 제외
+├─ knowledge/            # 기업 DB: 이벤트·기업 엔티티 마크다운 페이지 (wiki/)
+├─ docs/                 # 설계 제안서·장애 보고서
 ├─ outputs/              # 저장 결과, git 제외
 ├─ .env.example          # 환경변수 예시
 ├─ requirements.txt      # Python 의존성
+├─ export_entity_db.py   # 기업 DB 오프라인 스냅샷 내보내기
 ├─ build_exe.bat         # exe 빌드 스크립트
 └─ run_web.bat           # Web UI 실행 스크립트
 ```
@@ -286,7 +292,44 @@ Shock     정책, 공급망, 지정학 등 외부 충격 경로
 
 주의: 여러 기업을 선택한 전체 분석은 API 호출이 많을 수 있습니다. 비용을 줄이려면 같은 입력을 다시 확인할 때 `Bypass cache`를 끄고 실행합니다. 캐시가 있으면 기업별 context, simulation, comparison, graph, round, scenario 결과를 재사용할 수 있습니다.
 
-## 7. exe 빌드
+## 7. 기업 DB (v0.2)
+
+JSON 캐시와 기업 DB는 역할이 다릅니다. **캐시는 계산 재사용**(같은 입력이면 API
+호출 생략), **기업 DB는 캐시가 못 하는 두 가지** — 어떤 문자열이 같은 대상인가
+(정체성), 실행을 넘어 쌓여야 하는 지식(축적) — 를 담당합니다.
+
+- 저장 위치: `knowledge/wiki/events/`, `knowledge/wiki/companies/` 마크다운 페이지.
+  frontmatter(id·canonical·aliases·relations)가 기계용, 본문이 사람용입니다.
+- **정체성**: 표기 변형이 alias로 영구 축적됩니다. "SK hynix"와 "SK하이닉스",
+  같은 사건의 다른 문장이 같은 캐시 체인을 공유합니다. 유사도 판정(LLM)은
+  표현당 1회만 일어나고 결과가 기록되므로 재실행 때 다시 묻지 않습니다.
+- **지식**: 기업 프로필 재조사 결과가 페이지에 누적되고(스냅샷 교체 + 이력 로그),
+  다음 재조사 때 "아는 것 위에서 검증·갱신"하도록 프롬프트에 동봉됩니다.
+- **관계**: 실행마다 가치사슬 그래프의 기업 간 엣지(공급/의존/경쟁 + 근거)와
+  이벤트 참여가 자동 기록됩니다 (본문에는 `[[id]]` 링크, 중복 제거).
+- 페이지 쓰기는 전부 결정적 코드입니다(LLM이 쓰지 않음) — 축적된 내용이
+  요약·통합 과정에서 변질되지 않습니다.
+
+관리 툴 (서버 실행 중일 때):
+
+```text
+http://127.0.0.1:8765/db
+```
+
+계층 트리(지식·관계 배지, 검색), 페이지 상세(관계 클릭 이동, 출처 링크),
+관계 그래프(타입별 색), 표기(alias) 등록을 지원합니다.
+
+서버 없이 보는 스냅샷 — `outputs/entity_db_snapshot.html` 하나로 떨어지며
+더블클릭으로 열립니다:
+
+```powershell
+python export_entity_db.py
+```
+
+유사도 판정이 틀렸다면 사람이 교정합니다: `/db`에서 맞는 페이지에 alias를
+추가하거나, md 파일의 `aliases`를 직접 옮기면 이후 해석이 그쪽으로 갑니다.
+
+## 8. exe 빌드
 
 Windows 배포용 exe는 아래 명령으로 빌드합니다.
 
@@ -308,7 +351,7 @@ dist\CorporatePersonaSimulator.exe
 
 `dist/`와 `build/`는 빌드 산출물이므로 GitHub에는 올리지 않습니다. 팀원은 각자 clone 후 위 명령으로 빌드하면 됩니다.
 
-## 8. 테스트
+## 9. 테스트
 
 수정 후에는 최소한 아래 테스트를 실행합니다.
 
@@ -322,7 +365,7 @@ python -m pytest -q
 python -m compileall app tests
 ```
 
-## 9. 캐시와 결과 파일
+## 10. 캐시와 결과 파일
 
 캐시 위치:
 
@@ -367,7 +410,9 @@ scenario_branches    기본 24시간
 
 Value Chain 관련 캐시는 프롬프트/스키마 계약 버전을 hash에 포함합니다. `interaction_graph`, `round_simulation`, `scenario_branches`의 생성 규칙이 바뀌면 이전 캐시와 섞이지 않도록 새 캐시 키가 만들어집니다.
 
-## 10. Git 작업 규칙
+캐시 키가 사용하는 이벤트·기업의 표준 표기(canonical)는 v0.2부터 기업 DB(`knowledge/wiki/`)가 결정합니다. 표기 변형은 해당 페이지의 alias로 축적되어 같은 캐시 체인을 공유하며, `cache/event_registry.json`은 더 이상 사용하지 않습니다(레거시로 남아 있음).
+
+## 11. Git 작업 규칙
 
 팀원이 수정할 때 권장 흐름:
 
@@ -393,7 +438,7 @@ git push
 - `__pycache__/`
 - `.pytest_cache/`
 
-## 11. 자주 생기는 문제
+## 12. 자주 생기는 문제
 
 ### API 호출이 안 되는 것처럼 보일 때
 
@@ -418,7 +463,7 @@ git push
 
 Stop은 cooperative cancel 방식입니다. 단계 사이에서는 바로 멈추고, 스트리밍 중에는 다음 이벤트에서 멈춥니다. 단일 네트워크 요청이 이미 진행 중이면 timeout 또는 응답이 돌아온 뒤 중단 처리됩니다.
 
-## 12. 팀 개발 메모
+## 13. 팀 개발 메모
 
 - 핵심 실행 흐름은 `app/core/controller.py`의 `AppController.run_simulation()`입니다.
 - 컨텍스트 생성은 `app/core/prompt_builder.py`에서 관리합니다.
@@ -428,3 +473,4 @@ Stop은 cooperative cancel 방식입니다. 단계 사이에서는 바로 멈추
 - 데스크톱 UI 수정은 `app/gui/main_window.py`에서 합니다.
 - Web UI 수정은 `app/web/index.html`, 서버 수정은 `app/web_server.py`에서 합니다.
 - Value Chain 데이터 변환은 `app/web/value_chain_adapter.js`, 캔버스 렌더링은 `app/web/value_chain_canvas.js`에서 합니다.
+- 기업 DB(엔티티 정체성·지식·관계)는 `app/core/wiki_entities.py`, 관리 툴 UI는 `app/web/entity_db.html`, API는 `app/web_server.py`의 `/api/db/*`에서 관리합니다.
