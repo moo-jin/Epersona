@@ -302,14 +302,18 @@ class AppController:
             event = canonical_event
         status("Step 0/3: checking layered context cache...")
         scenario_type = self._scenario_type(event)
-        # Company identity: alias-resolve through the wiki store so spelling
-        # variants ("SK hynix" / "SK하이닉스") share one profile cache chain.
+        # Company identity: alias-resolve through the entity store and substitute
+        # the canonical spelling for the whole run (mirrors event canonicalization),
+        # so variants ("SK hynix" / "SK하이닉스") share one cache chain end to end —
+        # profile, event context, and simulation keys all hash the company name.
         company_resolution = self.wiki_store.resolve_company(company_name)
         canonical_company = company_resolution.canonical
-        if canonical_company != company_name and monitor_callback:
-            monitor_callback(
-                f"[db] company '{company_name}' resolved to '{canonical_company}' ({company_resolution.company_id}).\n"
-            )
+        if canonical_company != company_name:
+            if monitor_callback:
+                monitor_callback(
+                    f"[db] company '{company_name}' resolved to '{canonical_company}' ({company_resolution.company_id}).\n"
+                )
+            company_name = canonical_company
         macro_cache_path = MACRO_CONTEXT_CACHE_DIR / f"{cache_key('global_corporate_markets', language)}.json"
         behavior_cache_path = BEHAVIOR_FRAMEWORK_CACHE_DIR / f"{cache_key(scenario_type, language)}.json"
         company_cache_path = COMPANY_PROFILE_CACHE_DIR / f"{cache_key(canonical_company, language)}.json"
