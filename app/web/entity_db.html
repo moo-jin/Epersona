@@ -76,16 +76,31 @@ const REL_COLORS = {
 let DB = { events: [], companies: [] };
 let selected = null;   // {kind, id}
 let view = "detail";
+// Snapshot mode: an exporter can inject `window.EMBEDDED = {entities, details,
+// generated_at}` before this script, making the page fully offline/read-only.
+const EMB = window.EMBEDDED || null;
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 
+async function fetchEntity(kind, id) {
+  if (EMB) return EMB.details[`${kind}/${id}`] || null;
+  const res = await fetch(`/api/db/entity/${kind}/${encodeURIComponent(id)}`);
+  return res.ok ? await res.json() : null;
+}
+
 async function loadDB() {
-  const res = await fetch("/api/db/entities");
-  DB = await res.json();
+  if (EMB) {
+    DB = EMB.entities;
+  } else {
+    const res = await fetch("/api/db/entities");
+    DB = await res.json();
+  }
   const withK = DB.companies.filter(c => c.has_knowledge).length;
   const rels = DB.companies.reduce((a, c) => a + (c.relation_count || 0), 0);
-  $("stats").textContent = `이벤트 ${DB.events.length} · 기업 ${DB.companies.length} (지식 보유 ${withK}) · 관계 ${rels}건`;
+  $("stats").textContent = `이벤트 ${DB.events.length} · 기업 ${DB.companies.length} (지식 보유 ${withK}) · 관계 ${rels}건`
+    + (EMB ? ` · 스냅샷 ${EMB.generated_at}` : "");
+  if (EMB) $("refresh").style.display = "none";
   renderTree();
   if (view === "graph") renderGraph();
   if (selected) showDetail(selected.kind, selected.id, false);
@@ -138,9 +153,8 @@ function mdToHtml(md) {
 async function showDetail(kind, id, refetchTree = true) {
   selected = { kind, id };
   setView("detail");
-  const res = await fetch(`/api/db/entity/${kind}/${encodeURIComponent(id)}`);
-  if (!res.ok) { $("detail").innerHTML = '<div class="empty">불러오지 못했습니다.</div>'; return; }
-  const e = await res.json();
+  const e = await fetchEntity(kind, id);
+  if (!e) { $("detail").innerHTML = '<div class="empty">불러오지 못했습니다.</div>'; return; }
   const m = e.meta || {};
   const aliases = (m.aliases || []).map(a => `<span class="chip">${esc(a)}</span>`).join("");
   const relations = (m.relations || []).map(r => `
@@ -154,8 +168,8 @@ async function showDetail(kind, id, refetchTree = true) {
     <table>
       <tr><td>id</td><td><code>${esc(id)}</code></td></tr>
       <tr><td>표기 (aliases)</td><td>${aliases}
-        <span id="aliasAdd"><input id="newAlias" placeholder="표기 추가">
-        <button onclick="addAlias('${kind}','${id}')">추가</button></span></td></tr>
+        ${EMB ? "" : `<span id="aliasAdd"><input id="newAlias" placeholder="표기 추가">
+        <button onclick="addAlias('${kind}','${id}')">추가</button></span>`}</td></tr>
       ${m.as_of ? `<tr><td>지식 기준일</td><td>${esc(m.as_of)}</td></tr>` : ""}
       ${m.first_seen ? `<tr><td>최초 등록</td><td>${esc(m.first_seen)}</td></tr>` : ""}
       ${companies ? `<tr><td>참여 기업</td><td>${companies}</td></tr>` : ""}
@@ -192,14 +206,12 @@ function renderGraph() {
   ];
   const idx = Object.fromEntries(nodes.map((n, i) => [n.id, i]));
   const edges = [];
-  for (const c of DB.companies) {
-    // relations live on the detail payload; the list payload carries counts only,
-    // so fetch lazily once and cache on the node.
-  }
+  // Relations live on the detail payload; the list payload carries counts only.
   Promise.all(DB.companies.filter(c => c.relation_count).map(c =>
-    fetch(`/api/db/entity/company/${encodeURIComponent(c.id)}`).then(r => r.json())
+    fetchEntity("company", c.id)
   )).then(details => {
     for (const d of details) {
+      if (!d) continue;
       for (const r of (d.meta.relations || [])) {
         if (idx[d.id] !== undefined && idx[r.to] !== undefined) {
           edges.push({ s: idx[d.id], t: idx[r.to], type: r.type, note: r.note || "" });
