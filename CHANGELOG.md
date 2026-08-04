@@ -42,6 +42,69 @@ Epersona — Corporate Persona Simulator. 최근 개발 이력 (최신이 위).
   스냅샷 (`de3e875`).
 - cache_probe의 정확 일치 검사를 registry 대신 alias 저장소 기반으로.
   `cache/event_registry.json`은 더 이상 쓰지 않음(레거시로 잔존).
+
+**md 데이터 형식** — 페이지 하나가 엔티티 하나. frontmatter가 기계용(키가
+`키: JSON값` 형태라 YAML 라이브러리 불필요), 본문이 사람용이며 둘은 항상 함께
+갱신된다. 실제 생성된 페이지 그대로:
+
+```markdown
+# knowledge/wiki/companies/sk-hynix.md
+---
+id: "sk-hynix"                      ← 캐시 키가 참조하는 정체성 앵커 (불변)
+type: "company"
+canonical: "SK hynix"               ← 파이프라인이 쓰는 표준 표기
+aliases: ["SK hynix", "SK하이닉스"]  ← 표기 변형 누적: 어느 쪽으로 실행해도 같은 체인
+first_seen: "2026-08-03"
+as_of: "2026-08-03"                 ← 지식 신선도 (재조사 시 갱신)
+relations: [{"to": "hbm-super-supply", "type": "simulated_in"},
+            {"to": "nvidia", "type": "supplies_to",
+             "note": "NVIDIA platforms rely on HBM supply..."}]
+---
+# SK hynix
+
+## 프로필 (as of 2026-08-03)        ← 재조사마다 통째로 교체되는 스냅샷
+- **사업 모델**: ... (출처 링크 유지)
+- **위기 대응 이력**: 2020–2021 칩 부족: ... / 2024–2025 AI 붐: ...
+
+## 관계                              ← frontmatter relations의 사람용 미러
+- simulated_in → [[hbm-super-supply]]
+- supplies_to → [[nvidia]] — NVIDIA platforms rely on HBM supply...
+
+## 관찰 기록                          ← 실행마다 한 줄씩 누적 (교체 안 됨)
+- 2026-08-03: 캐시된 프로필 백필
+```
+
+```markdown
+# knowledge/wiki/events/hbm-super-supply.md
+---
+id: "hbm-super-supply"
+canonical: "HBM super supply"
+aliases: ["HBM super supply", "HBM 메모리 공급 부족이 다시 심해지고 있다"]
+companies: ["sk-hynix", "samsung-electronics", ..., "broadcom"]  ← 참여 기업 id
+---
+# HBM super supply
+
+## 참여 기업
+- [[sk-hynix]]
+- [[nvidia]] ...
+
+## 실행 기록
+- 2026-08-04: 시뮬레이션 실행 (fast, 기업 8곳)
+```
+
+**관계성이 들어오는 경로** — 전부 실행 중 자동, 결정적, 중복 제거:
+
+1. `interaction graph 엣지` → 양 끝이 모두 알려진 기업으로 alias 해석되는
+   엣지만 `relations`에 기록 (`supplies_to`/`depends_on`/`competes_with` 등
+   타입 + 근거 문장). 자원·시장·규제 노드는 기업 DB를 오염시키지 않도록 제외.
+2. `실행 참여` → 이벤트 페이지의 `companies` + `## 참여 기업` [[링크]],
+   각 기업 페이지에 `simulated_in` 역링크. 양방향이 항상 함께 기록됨.
+3. 같은 (대상, 타입) 재기록은 no-op — 몇 번을 재실행해도 페이지가 불어나지
+   않음 (실측: 재실행 전후 관계 수 동일).
+
+섹션 규약: `## 프로필`은 교체(최신 스냅샷), `## 관찰 기록`·`## 실행 기록`은
+append-only(이력), `## 관계`·`## 참여 기업`은 전체 재생성(frontmatter가 원본).
+`[[id]]` 참조는 /db 툴에서 클릭 내비게이션으로 동작한다.
 - **실측 검증**: 처음 보는 한국어 패러프레이즈로 8기업 멀티 실행 →
   alias 2단(이벤트+기업) 해석 → **전체 파이프라인 0콜 0.2초 복원**.
   md 18페이지 무결성 전수 통과, 테스트 86개 통과.
