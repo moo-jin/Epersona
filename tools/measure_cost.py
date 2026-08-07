@@ -44,6 +44,12 @@ ENC = tiktoken.get_encoding("o200k_base")
 CACHE = REPO / "cache"
 CALLS: list[dict] = []
 
+# Web search billing (verify against your invoice — these are list rates):
+# a per-call fee, plus retrieved search content billed as input tokens.
+SEARCH_CONTENT_TOKENS = 8_000
+SEARCH_FEE_LOW = 0.010   # $10 / 1K calls (standard)
+SEARCH_FEE_HIGH = 0.025  # $25 / 1K calls (preview, non-reasoning)
+
 # Where a stand-in response of each schema can be found in the cache.
 CACHE_SOURCE = {
     "macro_context": ("macro_contexts", None),
@@ -221,10 +227,22 @@ def report(calls: list[dict], tiers: list[tuple[str, float, float]]) -> None:
         share = (row["in"] + row["out"]) / max(1, total_in + total_out) * 100
         print(f"{stage:<26}{row['n']:>6}{row['in']:>10,}{row['out']:>9,}{share:>7.1f}%")
 
-    print(f"\n{'tier':<16}{'$/1M in':>9}{'$/1M out':>10}{'cost/run':>11}")
+    # A web search is billed twice: a per-call fee AND the retrieved content,
+    # which OpenAI bills as a fixed 8k input-token block per search. Leaving the
+    # content out understates a research-heavy run badly.
+    search_tokens = searches * SEARCH_CONTENT_TOKENS
+    print(
+        f"\nweb search adds {search_tokens:,} billed input tokens "
+        f"({SEARCH_CONTENT_TOKENS:,}/search) plus "
+        f"${searches * SEARCH_FEE_LOW:.2f}-${searches * SEARCH_FEE_HIGH:.2f} in call fees"
+    )
+    print(f"\n{'tier':<16}{'$/1M in':>9}{'$/1M out':>10}{'tokens':>10}{'+search':>17}")
     for name, price_in, price_out in tiers:
-        cost = total_in / 1e6 * price_in + total_out / 1e6 * price_out
-        print(f"{name:<16}{price_in:>9.2f}{price_out:>10.2f}{'$' + format(cost, '.3f'):>11}")
+        token_cost = (total_in + search_tokens) / 1e6 * price_in + total_out / 1e6 * price_out
+        low = token_cost + searches * SEARCH_FEE_LOW
+        high = token_cost + searches * SEARCH_FEE_HIGH
+        span = f"${low:.2f} - ${high:.2f}"
+        print(f"{name:<16}{price_in:>9.2f}{price_out:>10.2f}{'$' + format(token_cost, '.3f'):>10}{span:>17}")
 
 
 def main() -> None:
