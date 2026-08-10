@@ -1626,6 +1626,12 @@ class OpenAIClient:
                 is_rate_limit, is_daily_quota, retry_delay = self._rate_limit_info(str(exc))
                 if is_rate_limit:
                     if is_daily_quota:
+                        if "insufficient_quota" in str(exc).lower() or "credit" in str(exc).lower():
+                            raise OpenAIServiceError(
+                                "The API account is out of credits, so no call can succeed. "
+                                "Add credits, or switch provider in .env "
+                                "(OPENAI_BASE_URL + OPENAI_API_KEY) and pick that provider's model."
+                            ) from exc
                         raise OpenAIServiceError(
                             f"Daily free-tier quota is exhausted for model {model}. "
                             "Pick a different model in the UI or .env (each model has its own daily limit), "
@@ -1800,7 +1806,12 @@ class OpenAIClient:
 
     @staticmethod
     def _rate_limit_info(error_text: str) -> tuple[bool, bool, float]:
-        """Classify a provider error: (is_rate_limit, is_daily_quota, suggested_retry_seconds)."""
+        """Classify a provider error: (is_rate_limit, is_unrecoverable, suggested_retry_seconds).
+
+        The second flag means "waiting will not help": a daily quota that has not
+        reset, or an account with no credits. Both arrive as 429s alongside ordinary
+        per-minute throttling, and retrying them just burns minutes per call.
+        """
         lowered = error_text.lower()
         is_rate_limit = (
             "resource_exhausted" in lowered
@@ -1811,7 +1822,17 @@ class OpenAIClient:
         )
         if not is_rate_limit:
             return False, False, 0.0
-        is_daily_quota = "perday" in lowered.replace(" ", "") or "per day" in lowered
+        # Billing exhaustion is permanent until the user tops up — never retry it.
+        out_of_credit = (
+            "insufficient_quota" in lowered
+            or "credit_balance_exhausted" in lowered
+            or "no credits remaining" in lowered
+            or "exceeded your current quota" in lowered
+            or "billing" in lowered
+        )
+        is_daily_quota = (
+            out_of_credit or "perday" in lowered.replace(" ", "") or "per day" in lowered
+        )
         delay = 0.0
         match = re.search(r"(?:retry|try again) in ([0-9.]+)m?s", lowered)
         if match is None:

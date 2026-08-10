@@ -104,3 +104,26 @@ def test_strip_schema_titles_removes_only_titles() -> None:
     assert "title" not in json.dumps(stripped)
     assert stripped["properties"]["company"]["type"] == "string"
     assert stripped["properties"]["items"]["items"]["type"] == "string"
+
+
+def test_billing_exhaustion_is_never_retried():
+    """A 429 from an empty account must fail fast, not wait-and-retry per call."""
+    from app.services.openai_client import OpenAIClient
+
+    credit = (
+        "Error code: 429 - {'error': {'message': 'You have no credits remaining. "
+        "Add credits to continue using the API at "
+        "https://platform.openai.com/settings/organization/billing/.', "
+        "'type': 'insufficient_quota', 'code': 'credit_balance_exhausted'}}"
+    )
+    is_rate_limit, unrecoverable, _ = OpenAIClient._rate_limit_info(credit)
+    assert is_rate_limit and unrecoverable
+
+    # A genuine per-minute throttle still retries.
+    throttle = "Error code: 429 - {'error': {'message': 'Rate limit reached. Try again in 20s'}}"
+    is_rate_limit, unrecoverable, delay = OpenAIClient._rate_limit_info(throttle)
+    assert is_rate_limit and not unrecoverable and delay == 20.0
+
+    # A daily cap still fails fast.
+    daily = "Error code: 429 - {'error': {'message': 'Limit reached on tokens per day (TPD)'}}"
+    assert OpenAIClient._rate_limit_info(daily)[1] is True
