@@ -29,6 +29,7 @@ from app.utils.world_sessions import (
     add_timestep,
     build_world_state,
     create_session,
+    delete_session,
     get_timestep_payload,
     get_world_state,
     list_sessions,
@@ -326,7 +327,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_OPTIONS(self) -> None:
         self.send_response(HTTPStatus.NO_CONTENT)
         self._send_cors_headers()
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "Content-Type")
         self.end_headers()
 
@@ -400,6 +401,22 @@ class Handler(BaseHTTPRequestHandler):
 
         if not self.path.startswith("/api/"):
             self._static_file()
+            return
+
+        self.send_error(HTTPStatus.NOT_FOUND)
+
+    def do_DELETE(self) -> None:
+        if self.path.startswith("/api/sessions/"):
+            session_id = unquote(self.path[len("/api/sessions/"):]).strip("/")
+            try:
+                if delete_session(session_id):
+                    self._json({"deleted": session_id})
+                else:
+                    self.send_error(HTTPStatus.NOT_FOUND, "no such world")
+            except ValueError as exc:
+                self.send_error(HTTPStatus.BAD_REQUEST, str(exc))
+            except OSError as exc:
+                self.send_error(HTTPStatus.INTERNAL_SERVER_ERROR, str(exc))
             return
 
         self.send_error(HTTPStatus.NOT_FOUND)

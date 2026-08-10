@@ -1335,6 +1335,7 @@
               <strong>🌍 ${escapeText(session.name)}</strong>
               <span class="hint">${(session.timesteps || []).length} timesteps</span>
               ${isActive ? '<span style="color:#7dd3fc;font-size:11px">● 활성</span>' : `<button class="secondary" style="font-size:11px;padding:3px 8px" onclick="continueFrom('${session.id}', ${(session.timesteps || []).length ? (session.timesteps.length - 1) : "null"}, '${escapeText(session.name).replace(/'/g, "")}')">이 세계 활성화</button>`}
+              <button class="danger" style="font-size:11px;padding:3px 8px;margin-left:auto" onclick="deleteWorld('${session.id}', '${escapeText(session.name).replace(/'/g, "")}', ${(session.timesteps || []).length})">삭제</button>
             </div>
             ${steps || '<div class="hint" style="margin-top:6px">아직 타임스텝이 없습니다. 이 세계를 활성화하고 실행하세요.</div>'}
           </div>`;
@@ -2545,6 +2546,30 @@
     $("worldNewBtn").onclick = newSession;
     $("worldDetachBtn").onclick = () => { activeWorld = null; saveWorld(); loadSessions(); };
     window.viewTimestep = viewTimestep;
+    async function deleteWorld(sessionId, name, timestepCount) {
+      const warning = timestepCount
+        ? `타임스텝 ${timestepCount}개가 함께 삭제되며 되돌릴 수 없습니다.`
+        : "빈 세계입니다.";
+      if (!confirm(`'${name}' 세계를 삭제할까요?\n\n${warning}`)) return;
+      try {
+        const res = await fetch(`${API_BASE}/api/sessions/${encodeURIComponent(sessionId)}`, {
+          method: "DELETE",
+        });
+        if (!res.ok) throw new Error((await res.text()) || `HTTP ${res.status}`);
+        // Deleting the active world leaves the app pointing at nothing.
+        if (activeWorld && activeWorld.id === sessionId) {
+          activeWorld = null;
+          saveWorld();
+          updateWorldBar();
+        }
+        setStatus(`'${name}' 세계를 삭제했습니다.`);
+        loadSessions();
+      } catch (error) {
+        setStatus(`세계 삭제 실패: ${error.message || error}`);
+      }
+    }
+
+    window.deleteWorld = deleteWorld;
     window.continueFrom = continueFrom;
     updateWorldBar();
     loadSessions();

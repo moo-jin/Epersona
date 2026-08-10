@@ -10,6 +10,7 @@ Layout on disk:
 from __future__ import annotations
 
 import json
+import shutil
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -65,6 +66,18 @@ def list_sessions() -> list[dict[str, Any]]:
             sessions.append(meta)
     sessions.sort(key=lambda m: m.get("created_at", ""), reverse=True)
     return sessions
+
+
+def delete_session(session_id: str) -> bool:
+    """Remove a world and every timestep in it. Returns False if it never existed."""
+    directory = _session_dir(session_id)
+    # Guard against a crafted id escaping the sessions directory.
+    if not str(directory.resolve()).startswith(str(SESSIONS_DIR.resolve())):
+        raise ValueError("Invalid session id.")
+    if not directory.is_dir():
+        return False
+    shutil.rmtree(directory)
+    return True
 
 
 def add_timestep(
