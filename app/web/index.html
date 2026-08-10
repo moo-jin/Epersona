@@ -836,8 +836,14 @@
     #introOverlay.intro-loading .intro-chips,
     #introOverlay.intro-loading .intro-sub { display: none; }
     #introOverlay.intro-loading .intro-status { display: block; }
-    #introSkip {
+    .intro-actions {
       margin-top: 26px;
+      display: flex;
+      gap: 10px;
+      justify-content: center;
+      align-items: center;
+    }
+    #introSkip {
       background: none;
       border: 0;
       color: #64748b;
@@ -845,6 +851,17 @@
       font-weight: 500;
     }
     #introSkip:hover { color: #93a4b8; box-shadow: none; }
+    /* Only offered while a run is in flight — there is nothing to stop otherwise. */
+    .intro-stop { display: none; }
+    #introOverlay.intro-loading .intro-stop {
+      display: inline-block;
+      background: rgba(159, 47, 47, .22);
+      border: 1px solid rgba(248, 113, 113, .45);
+      color: #fca5a5;
+      border-radius: 8px;
+      padding: 8px 14px;
+      font-size: 12.5px;
+    }
     @media (max-width: 1100px) {
       .app { grid-template-columns: 1fr; }
       #sideResizer { display: none; }
@@ -870,7 +887,10 @@
         <button class="intro-chip" data-event="AI datacenter power crunch: surging AI compute demand outstrips grid capacity and power availability in key regions, delaying new datacenter buildouts and raising electricity costs.">AI 데이터센터 전력 부족</button>
         <button class="intro-chip" data-event="US tightens advanced semiconductor export controls toward China and pressures allies to align, disrupting chip supply chains.">대중 반도체 수출규제 강화</button>
       </div>
-      <button id="introSkip">기존 화면으로 건너뛰기 →</button>
+      <div class="intro-actions">
+        <button id="introStop" class="intro-stop">■ 실행 중단</button>
+        <button id="introSkip">기존 화면으로 건너뛰기 →</button>
+      </div>
     </div>
   </div>
   <div class="app">
@@ -2636,6 +2656,20 @@
           launchFromIntro(chip.dataset.event);
         };
       });
+      $("introStop").onclick = async () => {
+        $("introStatus").textContent = "중단하는 중...";
+        await stop();
+        if (window.__introMirror) {
+          window.clearInterval(window.__introMirror);
+          window.__introMirror = null;
+        }
+        // Back to the prompt screen so another scenario can be started at once.
+        window.__cinematic = false;
+        overlay.classList.remove("intro-loading");
+        $("introSkip").textContent = "기존 화면으로 건너뛰기 →";
+        $("introStatus").textContent = "";
+        $("introInput").focus();
+      };
       $("introSkip").onclick = closeIntro;
       window.setTimeout(() => $("introInput").focus(), 900);
     })();
