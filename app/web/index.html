@@ -126,6 +126,13 @@
       flex-wrap: wrap;
       align-items: center;
     }
+    .add-company {
+      display: flex;
+      gap: 6px;
+      margin-top: 8px;
+    }
+    .add-company input { flex: 1; font-size: 12.5px; padding: 7px 10px; }
+    .add-company button { padding: 7px 12px; font-size: 12.5px; white-space: nowrap; }
     .demo-strip {
       display: flex;
       flex-wrap: wrap;
@@ -910,13 +917,17 @@
           <label>Selected companies</label>
         </div>
         <div>
-          <input id="company" value="NVIDIA" readonly>
-          <div class="hint">Choose one or more company presets below.</div>
+          <input id="company" value="NVIDIA" placeholder="예: NVIDIA, 현대차, ASML">
+          <div class="hint">쉼표로 여러 기업을 직접 입력하거나, 아래 프리셋을 누르세요.</div>
           <div class="hint" id="runEstimate">Selected 1 company. Estimated uncached AI calls: 5.</div>
         </div>
 
         <div><label>Company presets</label></div>
         <div class="presets" id="presets"></div>
+        <div class="add-company">
+          <input id="newCompany" placeholder="기업 추가 (예: 현대차)" autocomplete="off">
+          <button id="addCompanyBtn" class="secondary" type="button">+ 추가</button>
+        </div>
 
         <div><label for="event">Event or scenario</label></div>
         <div>
@@ -1241,12 +1252,50 @@
       }
     }
 
-    function renderPresets() {
+    // Presets are the seven built-ins plus whatever the user has added. Any
+    // company can be simulated, so the list must not be a closed menu.
+    function customCompanies() {
+      try {
+        const saved = JSON.parse(localStorage.getItem("epersonaCompanies") || "[]");
+        return Array.isArray(saved) ? saved.filter((item) => typeof item === "string") : [];
+      } catch (error) {
+        return [];
+      }
+    }
+
+    function saveCustomCompanies(list) {
+      localStorage.setItem("epersonaCompanies", JSON.stringify(list));
+    }
+
+    function allPresets() {
+      const seen = new Set();
+      return [...companies, ...customCompanies()].filter((name) => {
+        const key = name.toLowerCase();
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+    }
+
+    function addCompany(rawName) {
+      const name = String(rawName || "").trim().replace(/,+$/, "");
+      if (!name) return;
+      const exists = allPresets().some((item) => item.toLowerCase() === name.toLowerCase());
+      if (!exists) saveCustomCompanies([...customCompanies(), name]);
+      if (!selectedCompanies.some((item) => item.toLowerCase() === name.toLowerCase())) {
+        selectedCompanies = [...selectedCompanies, name];
+      }
+      renderPresets();
+    }
+
+    function renderPresets(skipInputSync) {
       const root = $("presets");
       root.innerHTML = "";
-      $("company").value = selectedCompanies.join(", ");
+      // Don't fight the user while they are typing in the field itself.
+      if (!skipInputSync) $("company").value = selectedCompanies.join(", ");
       updateRunEstimate();
-      for (const company of companies) {
+      const custom = new Set(customCompanies().map((item) => item.toLowerCase()));
+      for (const company of allPresets()) {
         const button = document.createElement("button");
         button.textContent = company;
         button.className = `secondary ${selectedCompanies.includes(company) ? "active" : ""}`;
@@ -1260,6 +1309,17 @@
           }
           renderPresets();
         };
+        if (custom.has(company.toLowerCase())) {
+          // Right-click removes a company the user added; built-ins stay put.
+          button.title = "직접 추가한 기업 — 오른쪽 클릭으로 목록에서 제거";
+          button.oncontextmenu = (event) => {
+            event.preventDefault();
+            saveCustomCompanies(customCompanies().filter((item) => item !== company));
+            selectedCompanies = selectedCompanies.filter((item) => item !== company);
+            if (!selectedCompanies.length) selectedCompanies = [allPresets()[0]];
+            renderPresets();
+          };
+        }
         root.appendChild(button);
       }
     }
@@ -2533,12 +2593,33 @@
     $("cacheTypeFilter").onchange = renderCacheEntries;
     $("autoSelect").onchange = () => {
       const on = $("autoSelect").checked;
-      const presets = $("presets");
-      presets.style.opacity = on ? "0.35" : "1";
-      presets.style.pointerEvents = on ? "none" : "auto";
+      for (const id of ["presets", "newCompany", "addCompanyBtn"]) {
+        const el = $(id);
+        el.style.opacity = on ? "0.35" : "1";
+        el.style.pointerEvents = on ? "none" : "auto";
+      }
+      $("company").readOnly = on;
       $("company").value = on ? "(AI auto-selects 5-8 companies from the event)" : selectedCompanies.join(", ");
       updateRunEstimate();
     };
+
+    // Typing companies directly is the escape hatch from the preset list.
+    $("company").oninput = () => {
+      if ($("autoSelect").checked) return;
+      const names = $("company").value.split(",").map((item) => item.trim()).filter(Boolean);
+      if (names.length) selectedCompanies = names;
+      renderPresets(true);
+    };
+    $("addCompanyBtn").onclick = () => {
+      addCompany($("newCompany").value);
+      $("newCompany").value = "";
+      $("newCompany").focus();
+    };
+    $("newCompany").addEventListener("keydown", (event) => {
+      if (event.key !== "Enter") return;
+      event.preventDefault();
+      $("addCompanyBtn").onclick();
+    });
     $("refreshHistoryBtn").onclick = loadHistoryEntries;
     $("clearHistoryBtn").onclick = clearHistoryEntries;
     $("newSessionBtn").onclick = newSession;
