@@ -824,6 +824,12 @@
       font-weight: 500;
     }
     .intro-chip:hover { border-color: #38bdf8; color: #7dd3fc; }
+    .intro-chipnote {
+      margin-top: 10px;
+      font-size: 11.5px;
+      color: #64748b;
+    }
+    #introOverlay.intro-loading .intro-chipnote { display: none; }
     .intro-status {
       display: none;
       margin-top: 20px;
@@ -882,11 +888,8 @@
         <button id="introRunBtn">시뮬레이션 ▶</button>
       </div>
       <div id="introStatus" class="intro-status"></div>
-      <div class="intro-chips">
-        <button class="intro-chip" data-event="HBM supply shortage worsens while AI GPU demand from cloud providers remains strong.">HBM 공급 부족 × AI GPU 수요 강세</button>
-        <button class="intro-chip" data-event="AI datacenter power crunch: surging AI compute demand outstrips grid capacity and power availability in key regions, delaying new datacenter buildouts and raising electricity costs.">AI 데이터센터 전력 부족</button>
-        <button class="intro-chip" data-event="US tightens advanced semiconductor export controls toward China and pressures allies to align, disrupting chip supply chains.">대중 반도체 수출규제 강화</button>
-      </div>
+      <div id="introChips" class="intro-chips"></div>
+      <div id="introChipNote" class="intro-chipnote"></div>
       <div class="intro-actions">
         <button id="introStop" class="intro-stop">■ 실행 중단</button>
         <button id="introSkip">기존 화면으로 건너뛰기 →</button>
@@ -2650,12 +2653,33 @@
       $("introInput").addEventListener("keydown", (event) => {
         if (event.key === "Enter") launchFromIntro($("introInput").value);
       });
-      overlay.querySelectorAll(".intro-chip").forEach((chip) => {
-        chip.onclick = () => {
-          $("introInput").value = chip.dataset.event;
-          launchFromIntro(chip.dataset.event);
-        };
-      });
+      // The chips replay finished scenarios (0 API calls). Typing a scenario in
+      // the box still starts a real run — the two must not look alike.
+      (async function loadIntroChips() {
+        const box = $("introChips");
+        const note = $("introChipNote");
+        try {
+          const res = await fetch(`${API_BASE}/api/demos`);
+          if (!res.ok) throw new Error(String(res.status));
+          const data = await res.json();
+          if (!data.demos || !data.demos.length) throw new Error("no demos");
+          for (const demo of data.demos) {
+            const chip = document.createElement("button");
+            chip.type = "button";
+            chip.className = "intro-chip";
+            chip.textContent = `▶ ${demo.event_summary.slice(0, 24)}...`;
+            chip.title = `${demo.event_summary}\n\n등장: ${demo.companies.join(", ")}`;
+            chip.onclick = () => {
+              closeIntro();
+              runDemo(demo.id);
+            };
+            box.appendChild(chip);
+          }
+          note.textContent = "위 예시는 저장된 결과를 즉시 재생합니다 (API 호출 0회). 직접 입력하면 새로 시뮬레이션합니다.";
+        } catch (error) {
+          note.textContent = "시나리오를 입력해 새 시뮬레이션을 실행하세요.";
+        }
+      })();
       $("introStop").onclick = async () => {
         $("introStatus").textContent = "중단하는 중...";
         await stop();
