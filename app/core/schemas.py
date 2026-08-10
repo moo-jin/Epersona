@@ -247,7 +247,9 @@ class StrategicAction(BaseModel):
     rationale: str = Field(..., min_length=1)
     expected_effect: str = Field(..., min_length=1)
     risk: str = Field(..., min_length=1)
-    confidence: float = Field(..., ge=0.0, le=1.0)
+    # Display-only: models routinely omit it under the brevity rules, and losing a
+    # whole paid run over a decorative number is the wrong trade.
+    confidence: float | None = Field(default=None, ge=0.0, le=1.0)
 
 
 class SimulationResponse(BaseModel):

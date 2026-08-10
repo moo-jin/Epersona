@@ -1534,6 +1534,7 @@ class OpenAIClient:
         cancel_event: threading.Event | None = None,
     ) -> Any:
         last_error: Exception | None = None
+        repair_note: str | None = None
         validation_retries = 0
         generic_retries = 0
         rate_limit_retries = 0
@@ -1546,10 +1547,15 @@ class OpenAIClient:
                     f"\n[API] {schema_name} request started. model={model}, style={self.api_style}, "
                     f"timeout={self.timeout_seconds:.0f}s, stream={stream_api_output}\n",
                 )
+                # A repair note from a failed attempt rides along without mutating
+                # the caller's message list.
+                attempt_messages = (
+                    messages + [{"role": "user", "content": repair_note}] if repair_note else messages
+                )
                 if self.api_style == "chat":
                     raw_text = self._chat_completion_text(
                         model=model,
-                        messages=messages,
+                        messages=attempt_messages,
                         schema_name=schema_name,
                         schema=schema_model.model_json_schema(),
                         stream_api_output=stream_api_output,
@@ -1560,7 +1566,7 @@ class OpenAIClient:
                 else:
                     request_payload = {
                         "model": model,
-                        "input": messages,
+                        "input": attempt_messages,
                         "text": {
                             "format": {
                                 "type": "json_schema",
@@ -1593,9 +1599,21 @@ class OpenAIClient:
             except (ValidationError, json.JSONDecodeError, OpenAIServiceError) as exc:
                 last_error = exc
                 self._emit(monitor_callback, f"\n[API] {schema_name} validation/parsing failed: {exc}\n")
-                if validation_retries == 0:
+                if validation_retries < 2:
                     validation_retries += 1
-                    self._emit(monitor_callback, f"[API] Retrying {schema_name} once...\n")
+                    # Retrying the identical request just reproduces a deterministic
+                    # omission, so tell the model exactly what failed.
+                    repair_note = (
+                        "Your previous reply did not satisfy the schema:\n"
+                        f"{str(exc)[:1200]}\n"
+                        "Return the SAME content again as valid JSON with every listed "
+                        "problem fixed. Include every required field on every list item."
+                    )
+                    self._emit(
+                        monitor_callback,
+                        f"[API] Retrying {schema_name} with the validation errors "
+                        f"({validation_retries}/2)...\n",
+                    )
                     time.sleep(0.5)
                     continue
                 break

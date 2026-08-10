@@ -123,3 +123,60 @@ def test_compact_graph_payload_keeps_only_ids_and_labels() -> None:
     assert set(compact.keys()) == {"event_summary", "nodes", "bottleneck_nodes", "leverage_shifts"}
     assert all(set(node.keys()) == {"id", "label"} for node in compact["nodes"])
     assert "rationale" not in str(compact)
+
+
+def test_strategic_action_survives_a_missing_confidence():
+    """Models omit this display-only field under the brevity rules; a run must not die."""
+    from app.core.schemas import SimulationResponse
+
+    action = {
+        "action": "HBM 물량을 핵심 고객에 우선 배정한다.",
+        "rationale": "공급 부족에서 관계 가치를 지킨다.",
+        "expected_effect": "핵심 고객 이탈 방지.",
+        "risk": "비핵심 고객 이탈.",
+    }
+    parsed = SimulationResponse.model_validate(
+        {
+            "company": "SK hynix",
+            "event_summary": "HBM 공급 부족",
+            "core_assumption": "부족이 지속된다",
+            "likely_public_message": "고객과의 약속을 지키겠습니다.",
+            "immediate_response": [action],
+            "medium_term_strategy": [action],
+            "long_term_strategy": [action],
+            "overall_confidence": 0.7,
+        }
+    )
+    assert parsed.immediate_response[0].confidence is None
+    # A supplied confidence is still kept and still range-checked.
+    with_conf = dict(action, confidence=0.8)
+    parsed2 = SimulationResponse.model_validate(
+        {
+            "company": "X",
+            "event_summary": "e",
+            "core_assumption": "c",
+            "likely_public_message": "m",
+            "immediate_response": [with_conf],
+            "overall_confidence": 0.5,
+        }
+    )
+    assert parsed2.immediate_response[0].confidence == 0.8
+
+
+def test_markdown_report_renders_a_missing_confidence():
+    from app.core.formatter import _actions
+    from app.core.schemas import SimulationResponse
+
+    simulation = SimulationResponse.model_validate(
+        {
+            "company": "SK hynix",
+            "event_summary": "HBM 공급 부족",
+            "core_assumption": "부족 지속",
+            "likely_public_message": "m",
+            "immediate_response": [
+                {"action": "a", "rationale": "r", "expected_effect": "e", "risk": "k"}
+            ],
+            "overall_confidence": 0.6,
+        }
+    )
+    assert "n/a" in _actions(simulation.immediate_response)

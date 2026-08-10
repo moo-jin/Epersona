@@ -34,7 +34,7 @@ def _actions(items: list[StrategicAction]) -> str:
                     f"- Rationale: {item.rationale}",
                     f"- Expected effect: {item.expected_effect}",
                     f"- Risk: {item.risk}",
-                    f"- Confidence: {item.confidence:.2f}",
+                    f"- Confidence: {item.confidence:.2f}" if item.confidence is not None else "- Confidence: n/a",
                 ]
             )
         )
