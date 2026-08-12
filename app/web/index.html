@@ -8,13 +8,16 @@
   <style>
     :root {
       color-scheme: dark;
-      --bg: #050508;
-      --panel: rgba(8, 13, 24, .96);
-      --surface: #0c131f;
-      --raised: #131c2c;
-      --line: rgba(148, 163, 184, .22);
-      --text: #e5edf7;
-      --muted: #94a3b8;
+      /* Neutral graphite chrome: the blue-navy tint read as "gaming terminal".
+         Color now belongs to data (market red/blue, flow colors) and the one
+         cyan accent — not to the furniture. */
+      --bg: #0a0b0d;
+      --panel: rgba(15, 16, 20, .96);
+      --surface: #141519;
+      --raised: #1d1f24;
+      --line: rgba(255, 255, 255, .09);
+      --text: #e8eaed;
+      --muted: #9aa3ad;
       --primary: #38bdf8;
       --primary-soft: rgba(56, 189, 248, .12);
       --danger: #f87171;
@@ -46,8 +49,8 @@
     body {
       margin: 0;
       background:
-        radial-gradient(circle at 12% 8%, rgba(56, 189, 248, .07), transparent 30%),
-        radial-gradient(circle at 90% 85%, rgba(168, 85, 247, .06), transparent 32%),
+        radial-gradient(circle at 12% 8%, rgba(56, 189, 248, .035), transparent 30%),
+        radial-gradient(circle at 90% 85%, rgba(168, 85, 247, .03), transparent 32%),
         var(--bg);
       color: var(--text);
       font-family: "Segoe UI", Arial, sans-serif;
@@ -77,7 +80,7 @@
       height: 100vh;
       overflow-y: auto;
       padding: 18px 18px 26px;
-      background: rgba(6, 10, 18, .92);
+      background: #0e0f13;
       border-right: 1px solid var(--line);
     }
     .content {
@@ -93,6 +96,36 @@
       user-select: none;
     }
     h1:hover { filter: brightness(1.2); }
+    .logo-globe {
+      vertical-align: -4px;
+      margin-right: 7px;
+      opacity: .9;
+    }
+    /* Sidebar collapse: full-width stage on demand. */
+    #sideCollapseBtn {
+      position: absolute;
+      top: 16px;
+      right: 12px;
+      z-index: 30;
+      background: transparent;
+      color: #64748b;
+      padding: 4px 8px;
+      font-size: 12px;
+    }
+    #sideCollapseBtn:hover { color: #cbd5e1; box-shadow: none; filter: none; }
+    #sideExpandBtn {
+      display: none;
+      position: fixed;
+      top: 14px;
+      left: 12px;
+      z-index: 60;
+      padding: 8px 12px;
+      font-size: 12.5px;
+      border-radius: 9px;
+    }
+    body.side-collapsed .app { grid-template-columns: 0 minmax(0, 1fr); }
+    body.side-collapsed .side, body.side-collapsed #sideResizer { display: none; }
+    body.side-collapsed #sideExpandBtn { display: block; }
     h1 .h1-sub {
       display: block;
       font: 600 10.5px var(--mono);
@@ -116,7 +149,7 @@
       width: 100%;
       border: 1px solid var(--line);
       border-radius: 8px;
-      background: rgba(15, 23, 42, .84);
+      background: #101216;
       color: var(--text);
       padding: 9px 11px;
       font: 13.5px var(--mono);
@@ -397,7 +430,7 @@
       vertical-align: top;
     }
     .cache-table th {
-      background: #0d1524;
+      background: #17181d;
       position: sticky;
       top: 0;
     }
@@ -442,7 +475,7 @@
     .ov-empty { color: #93a4b8; text-align: center; padding: 120px 20px; }
     /* Loading skeleton: the result's shape arrives before the result does. */
     .skel {
-      background: linear-gradient(100deg, #101a2c 35%, #1a2740 48%, #101a2c 61%);
+      background: linear-gradient(100deg, #17191e 35%, #22252c 48%, #17191e 61%);
       background-size: 300% 100%;
       animation: skel-shimmer 1.5s ease-in-out infinite;
       border-radius: 8px;
@@ -620,6 +653,41 @@
       text-align: center;
       pointer-events: none;
     }
+    /* On-canvas key: what each line means, readable at a glance. */
+    .stage-legend {
+      position: absolute;
+      right: 16px;
+      bottom: 16px;
+      z-index: 6;
+      background: rgba(5, 8, 13, .85);
+      border-radius: 10px;
+      padding: 8px 12px 10px;
+      font-size: 12.5px;
+      line-height: 1.9;
+      color: #cbd8e8;
+      max-width: 220px;
+    }
+    .stage-legend button {
+      background: none;
+      border: 0;
+      color: #94a3b8;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 0;
+      cursor: pointer;
+    }
+    .stage-legend button:hover { color: #e5edf7; filter: none; box-shadow: none; }
+    .stage-legend.min .sl-body { display: none; }
+    .stage-legend i {
+      display: inline-block;
+      width: 22px;
+      margin-right: 8px;
+      vertical-align: middle;
+      border-top: 3px solid currentColor;
+    }
+    .sl-solid { color: rgba(255, 255, 255, .5); }
+    .sl-dash { border-top-style: dashed !important; }
+    .sl-faint { color: rgba(255, 255, 255, .3); border-top-style: dotted !important; }
     .value-chain-controls {
       position: absolute;
       left: 18px;
@@ -1107,7 +1175,8 @@
   </div>
   <div class="app">
   <aside class="side">
-    <h1 id="brandHome" title="처음 화면으로 돌아가기">Epersona<span class="h1-sub">Corporate Persona Simulator</span></h1>
+    <button id="sideCollapseBtn" type="button" title="설정 패널 접기">◀</button>
+    <h1 id="brandHome" title="처음 화면으로 돌아가기"><svg class="logo-globe" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="9.2"/><ellipse cx="12" cy="12" rx="4.2" ry="9.2"/><path d="M3.4 8.5h17.2M3.4 15.5h17.2"/></svg>Epersona<span class="h1-sub">Corporate Persona Simulator</span></h1>
     <div id="demoStrip" class="demo-strip" style="display:none">
       <span class="demo-label">처음이신가요? 완성된 예시 결과를 바로 볼 수 있습니다 (API 호출 0회):</span>
       <span id="demoButtons"></span>
@@ -1206,6 +1275,7 @@
     <div class="status" id="status" style="margin-top:10px">준비됨</div>
   </aside>
   <div id="sideResizer" title="드래그로 폭 조절 · 더블클릭하면 기본 폭"></div>
+  <button id="sideExpandBtn" class="secondary" type="button">☰ 설정</button>
 
   <main class="content">
       <div id="progressBanner" class="progress-banner" style="display:none">
@@ -1250,6 +1320,17 @@
         <div class="value-chain-shell">
           <div class="value-chain-stage">
             <canvas id="valueChainCanvas"></canvas>
+            <div id="stageLegend" class="stage-legend">
+              <button id="stageLegendToggle" type="button">선 읽는 법 ▾</button>
+              <div class="sl-body">
+                <div><i class="sl-solid"></i>상시 관계망 (공급·의존)</div>
+                <div style="color:#f87171"><i class="sl-dash"></i>압박·제약</div>
+                <div style="color:#4ade80"><i class="sl-dash"></i>공급·협력</div>
+                <div style="color:#facc15"><i class="sl-dash"></i>규제</div>
+                <div style="color:#7dd3fc"><i class="sl-dash"></i>공개 메시지</div>
+                <div><i class="sl-faint"></i>지나간 수 (잔상)</div>
+              </div>
+            </div>
             <button id="theaterExitBtn" class="secondary" type="button">✕ 전체화면 종료</button>
             <div id="valueChainEmpty" class="value-chain-empty">여러 기업 비교를 실행하면 AI 가치사슬이 그려집니다.</div>
             <div class="value-chain-controls">
@@ -2842,6 +2923,24 @@
         }
       }
     });
+
+    // Sidebar collapse: give the stage the whole width when asked.
+    function setSideCollapsed(collapsed) {
+      document.body.classList.toggle("side-collapsed", collapsed);
+      localStorage.setItem("epersonaSideCollapsed", collapsed ? "1" : "");
+      window.dispatchEvent(new Event("resize"));
+      if (valueChainView) setTimeout(() => valueChainView.fitView(), 80);
+    }
+    $("sideCollapseBtn").onclick = () => setSideCollapsed(true);
+    $("sideExpandBtn").onclick = () => setSideCollapsed(false);
+    if (localStorage.getItem("epersonaSideCollapsed") === "1") setSideCollapsed(true);
+
+    // Canvas line legend: collapsible chip.
+    $("stageLegendToggle").onclick = () => {
+      const box = $("stageLegend");
+      box.classList.toggle("min");
+      $("stageLegendToggle").textContent = box.classList.contains("min") ? "선 읽는 법 ▸" : "선 읽는 법 ▾";
+    };
 
     // Q&A drawer: one floating conversation, reachable from every tab.
     $("askFab").onclick = () => {
