@@ -65,7 +65,7 @@
     let beats = [];
     let roundClock = 0;
     let beatsActivated = 0;
-    const BEAT_SECONDS = 2.6; // one actor's move is spotlighted per beat
+    const BEAT_SECONDS = 4.5; // one actor's move per beat, paced for reading
     let activeNodeIds = [];
     let activeEdgeKeys = [];
     let selectedNodeId = "";
@@ -443,7 +443,7 @@
         return value.length > limit ? `${value.slice(0, limit - 1)}…` : value;
       };
       roundLog.innerHTML = round.actions.map((action) => `
-        <div class="value-chain-log-item">
+        <div class="value-chain-log-item" data-actor="${escapeHtml(action.actor)}">
           <strong>${escapeHtml(action.actor)}</strong>
           <span>${escapeHtml(clampText(action.text, 220))}</span>
           ${(action.publicMessages || []).map((message) => `
@@ -474,17 +474,18 @@
         const beatIndex = beats.length;
         beats.push({
           actorId: node.id,
+          actorName: action.actor,
           targets: (action.targets.length ? action.targets : connectedTargets(node.id)).slice(0, 3),
           messages: (action.publicMessages || []).filter((message) => message.targetId),
         });
-        // One-line headline per beat; click the node for the full action text.
+        // Headline per beat (full first sentence); click the node for details.
         // Anchored by node id so it follows the node in map/globe modes.
         bubbles.push({
           nodeId: node.id,
-          text: oneLineSummary(action.text, 46),
+          text: oneLineSummary(action.text, 110),
           color: node.color,
           opacity: 1,
-          life: 4.2,
+          life: BEAT_SECONDS - 0.4,
           delay: beatIndex * BEAT_SECONDS,
         });
       }
@@ -531,6 +532,7 @@
         addFlow(beat.actorId, message.targetId, index, true);
         flashes.push({nodeId: message.targetId, t: 0});
       });
+      scrollRoundLogTo(beat.actorName);
       // The camera follows the story. On the globe, participants sit on a
       // sphere — no bounding box can frame them — so instead the globe itself
       // rotates the acting company to face the viewer.
@@ -550,9 +552,24 @@
       } else {
         focusOnNodes(
           [beat.actorId, ...beat.targets, ...beat.messages.map((message) => message.targetId)],
-          0.8,
-          1.35
+          0.7,
+          1.0
         );
+      }
+    }
+
+    // Keep the round log in step with the stage: scroll the acting company's
+    // entry into view and flag it briefly.
+    function scrollRoundLogTo(actorName) {
+      if (!roundLog || !actorName) return;
+      const rows = roundLog.querySelectorAll("[data-actor]");
+      for (const row of rows) {
+        if (row.dataset.actor === actorName) {
+          row.scrollIntoView({block: "nearest", behavior: "smooth"});
+          row.classList.add("log-focus");
+          window.setTimeout(() => row.classList.remove("log-focus"), 3000);
+          return;
+        }
       }
     }
 
@@ -1566,7 +1583,11 @@
       const hit = nodeAtPoint(event.clientX, event.clientY);
       selectedNodeId = hit ? hit.id : "";
       renderNodeDetail();
-      if (hit) setPanel("node");
+      if (hit) {
+        setPanel("node");
+        // Pre-position the round log on this company for when it's opened.
+        scrollRoundLogTo(hit.name);
+      }
     });
 
     window.addEventListener("resize", resize);
