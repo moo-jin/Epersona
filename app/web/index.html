@@ -2215,7 +2215,9 @@
       const key = String(name || "").toLowerCase().trim();
       const initial = escapeHtml(String(name || "?").trim().charAt(0).toUpperCase());
       const bg = isCluster ? "hsl(215, 15%, 34%)" : `hsl(${avatarHue(key)}, 52%, 42%)`;
-      const domain = isCluster ? null : COMPANY_DOMAINS[key];
+      const domain = isCluster || !window.EpersonaResolveCompanyDomain
+        ? null
+        : window.EpersonaResolveCompanyDomain(name);
       const logo = domain
         ? `<img src="https://www.google.com/s2/favicons?domain=${domain}&sz=64" alt="" loading="lazy" onerror="this.remove()">`
         : "";

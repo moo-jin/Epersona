@@ -639,6 +639,25 @@
     "exxon mobil": "exxonmobil.com", "shell": "shell.com", "chevron": "chevron.com",
     "hapag-lloyd": "hapag-lloyd.com", "verizon": "verizon.com", "sk telecom": "sktelecom.com",
     "sandisk": "sandisk.com", "western digital": "westerndigital.com", "kioxia": "kioxia.com",
+    "삼성전자": "samsung.com", "엔비디아": "nvidia.com", "마이크론": "micron.com",
+    "인텔": "intel.com", "구글": "google.com", "애플": "apple.com",
+    "마이크로소프트": "microsoft.com", "아마존": "amazon.com", "테슬라": "tesla.com",
+    "도요타": "toyota.com", "토요타": "toyota.com",
+  };
+
+  // Canvas labels are clipped ("Samsung Elec"), so exact lookup is not enough:
+  // fall back to prefix matching in either direction for names of real length.
+  window.EpersonaResolveCompanyDomain = function (name) {
+    const domains = window.EpersonaCompanyDomains;
+    const key = String(name || "").toLowerCase().trim();
+    if (!key) return null;
+    if (domains[key]) return domains[key];
+    if (key.length >= 5) {
+      for (const known of Object.keys(domains)) {
+        if (known.startsWith(key) || key.startsWith(known)) return domains[known];
+      }
+    }
+    return null;
   };
 
   window.EpersonaValueChainAdapter = {

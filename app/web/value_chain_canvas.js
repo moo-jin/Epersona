@@ -1254,8 +1254,8 @@
       if (cached) return cached.ready ? cached.img : null;
       const entry = {img: null, ready: false};
       logoCache.set(key, entry);
-      const domains = (typeof window !== "undefined" && window.EpersonaCompanyDomains) || {};
-      const domain = domains[key];
+      const resolve = typeof window !== "undefined" ? window.EpersonaResolveCompanyDomain : null;
+      const domain = resolve ? resolve(name) : null;
       if (!domain || typeof Image === "undefined") return null;
       const img = new Image();
       img.onload = () => {
