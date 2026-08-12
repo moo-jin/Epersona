@@ -515,7 +515,10 @@
     function activateBeat(index) {
       const beat = beats[index];
       if (!beat) return;
-      if (!activeNodeIds.includes(beat.actorId)) activeNodeIds.push(beat.actorId);
+      // Beat-scoped, not accumulated: the previous beat's rings and bright
+      // edges hand the stage over. Its flows stay as faint trails.
+      activeNodeIds = [beat.actorId];
+      activeEdgeKeys = [];
       beat.targets.forEach((targetId) => {
         activeEdgeKeys.push(edgeKey(beat.actorId, targetId));
         addFlow(beat.actorId, targetId, index, false);
@@ -530,6 +533,11 @@
 
     function currentBeatIndex() {
       return beats.length ? Math.floor(roundClock / BEAT_SECONDS) : -1;
+    }
+
+    function beatsPlaying() {
+      const index = currentBeatIndex();
+      return index >= 0 && index < beats.length;
     }
 
     // While a beat is playing, only its actor and targets stay bright.
@@ -632,6 +640,12 @@
         while (beatsActivated < beats.length && roundClock >= beatsActivated * BEAT_SECONDS) {
           activateBeat(beatsActivated);
           beatsActivated += 1;
+        }
+        // After the last beat, the stage goes dark again: only the faint flow
+        // trails remain as this round's record.
+        if (!beatsPlaying() && beatsActivated >= beats.length && activeNodeIds.length) {
+          activeNodeIds = [];
+          activeEdgeKeys = [];
         }
       }
       flows.forEach((flow) => {
@@ -1046,7 +1060,8 @@
         flowPairs.add(`${flow.fromId}→${flow.toId}`);
         flowPairs.add(`${flow.toId}→${flow.fromId}`);
       });
-      const selecting = Boolean(selectedNodeId && nodeById(selectedNodeId));
+      // Selection-based muting waits until the round has finished playing.
+      const selecting = !beatsPlaying() && Boolean(selectedNodeId && nodeById(selectedNodeId));
       data.edges.forEach((edge) => {
         const from = edgeEndpoint(edge, "from");
         const to = edgeEndpoint(edge, "to");
@@ -1054,7 +1069,7 @@
         if (!isNodeVisible(from) || !isNodeVisible(to)) return;
         if (viewMode === "globe" && ((from.depth ?? 1) <= 0 || (to.depth ?? 1) <= 0)) return;
         const hasFlow = flowPairs.has(`${edge.from}→${edge.to}`);
-        const selTouch = selectedNodeId && (edge.from === selectedNodeId || edge.to === selectedNodeId);
+        const selTouch = selecting && (edge.from === selectedNodeId || edge.to === selectedNodeId);
         // While a node is selected, everything not touching it goes near-black.
         const mutedBySelection = selecting && !selTouch;
         const active = !hasFlow && (isActiveEdge(edge) || selTouch);
@@ -1111,7 +1126,8 @@
     // "who hit whom" stays reconstructable until the next round plays.
     function drawFlows() {
       const beatNow = currentBeatIndex();
-      const selecting = Boolean(selectedNodeId && nodeById(selectedNodeId));
+      // While beats play, flows follow the beat; selection muting comes after.
+      const selecting = !beatsPlaying() && Boolean(selectedNodeId && nodeById(selectedNodeId));
       flows.forEach((flow) => {
         const from = nodeById(flow.fromId);
         const to = nodeById(flow.toId);
@@ -1199,9 +1215,13 @@
         nodes = [...nodes].sort((a, b) => (a.depth ?? 1) - (b.depth ?? 1));
       }
       const labelJobs = [];
-      const spot = selectedNodeId && nodeById(selectedNodeId)
-        ? relatedSet(selectedNodeId)
-        : spotlightSet();
+      // During playback the beat owns the stage; a selection takes over only
+      // once the round has finished playing.
+      const spot = beatsPlaying()
+        ? spotlightSet()
+        : selectedNodeId && nodeById(selectedNodeId)
+          ? relatedSet(selectedNodeId)
+          : null;
       nodes.forEach((node) => {
         const active = activeNodeIds.includes(node.id);
         const selected = selectedNodeId === node.id;
