@@ -529,6 +529,12 @@
         addFlow(beat.actorId, message.targetId, index, true);
         flashes.push({nodeId: message.targetId, t: 0});
       });
+      // The camera follows the story: each beat frames its actor and targets.
+      focusOnNodes(
+        [beat.actorId, ...beat.targets, ...beat.messages.map((message) => message.targetId)],
+        0.8,
+        1.35
+      );
     }
 
     function currentBeatIndex() {
@@ -613,6 +619,26 @@
         || activeNodeIds.includes(edge.to);
     }
 
+    // Frame a set of nodes: fit their bounding box, clamped so the camera
+    // neither crawls inside one node nor zooms out past readability.
+    function focusOnNodes(ids, minZoom, maxZoom) {
+      const nodes = ids.map(nodeById).filter(Boolean);
+      if (!nodes.length) return;
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width < 2) return;
+      const xs = nodes.map((node) => node.x);
+      const ys = nodes.map((node) => node.y);
+      const minX = Math.min(...xs) - 170;
+      const maxX = Math.max(...xs) + 170;
+      const minY = Math.min(...ys) - 150;
+      const maxY = Math.max(...ys) + 150;
+      const fit = Math.min(rect.width / Math.max(1, maxX - minX), rect.height / Math.max(1, maxY - minY));
+      const zoom = Math.max(minZoom, Math.min(maxZoom, fit));
+      camera.targetZoom = zoom;
+      camera.targetX = rect.width / 2 - ((minX + maxX) / 2) * zoom;
+      camera.targetY = rect.height / 2 - ((minY + maxY) / 2) * zoom;
+    }
+
     function focusActiveNodes(ids) {
       const focusIds = ids && ids.length ? ids : activeNodeIds;
       if (!focusIds.length) return;
@@ -632,7 +658,11 @@
       camera.zoom += (camera.targetZoom - camera.zoom) * 0.12;
       if (viewMode === "globe") {
         // Auto-spin resumes a moment after the user stops dragging.
-        if (!dragging && performance.now() > globeSpinPauseUntil) globeTheta += dt * 0.1;
+        // The globe holds still while a round plays — the camera is telling a
+        // story and the stage must not rotate out from under it.
+        if (!dragging && !beatsPlaying() && performance.now() > globeSpinPauseUntil) {
+          globeTheta += dt * 0.1;
+        }
         updateGlobePositions();
       }
       if (beats.length) {
@@ -642,10 +672,12 @@
           beatsActivated += 1;
         }
         // After the last beat, the stage goes dark again: only the faint flow
-        // trails remain as this round's record.
+        // trails remain as this round's record, and the camera pulls back to
+        // show the whole board.
         if (!beatsPlaying() && beatsActivated >= beats.length && activeNodeIds.length) {
           activeNodeIds = [];
           activeEdgeKeys = [];
+          fitView();
         }
       }
       flows.forEach((flow) => {
