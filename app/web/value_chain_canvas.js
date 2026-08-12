@@ -78,6 +78,7 @@
     let camera = {x: 0, y: 0, zoom: 1, targetX: 0, targetY: 0, targetZoom: 1};
     let dragging = false;
     let dragMoved = false;
+    let hoveredNodeId = "";
     let dragStart = {x: 0, y: 0, cameraX: 0, cameraY: 0};
 
     function applyViewMode(mode) {
@@ -1057,8 +1058,14 @@
         // While a node is selected, everything not touching it goes near-black.
         const mutedBySelection = selecting && !selTouch;
         const active = !hasFlow && (isActiveEdge(edge) || selTouch);
+        // Zoomed out, context-to-context edges are noise: fade them until the
+        // user leans in. Company and high-importance connections stay readable.
+        const minorAtDistance = camera.zoom < 0.55 && !active && !hasFlow && !selTouch
+          && from.type !== "company" && to.type !== "company"
+          && from.importance !== "high" && to.importance !== "high";
         ctx.save();
         if (mutedBySelection) ctx.globalAlpha = 0.12;
+        else if (minorAtDistance) ctx.globalAlpha = 0.25;
         ctx.strokeStyle = hasFlow
           ? "rgba(255,255,255,0.06)"
           : active ? edge.color : "rgba(255,255,255,0.13)";
@@ -1068,8 +1075,8 @@
         ctx.moveTo(from.x, from.y);
         ctx.bezierCurveTo(from.x + dx * 0.5, from.y, from.x + dx * 0.5, to.y, to.x, to.y);
         ctx.stroke();
-        drawArrowHead(from, to, edge, active);
-        if (!mutedBySelection && (active || camera.zoom > 0.8)) {
+        if (!minorAtDistance) drawArrowHead(from, to, edge, active);
+        if (!mutedBySelection && !minorAtDistance && (active || camera.zoom > 0.8)) {
           ctx.fillStyle = active ? edge.color : "rgba(255,255,255,0.42)";
           ctx.font = "9px Consolas, monospace";
           ctx.textAlign = "center";
@@ -1179,7 +1186,9 @@
         const dimmed = Boolean(spot) && !spot.has(node.id) && !selected;
         const outlook = node.outlook;
         const backSide = viewMode === "globe" && (node.depth ?? 1) <= 0;
-        const scale = nodeScale(node);
+        // A touchable object reacts before it is clicked.
+        const hovered = node.id === hoveredNodeId && !dragging;
+        const scale = nodeScale(node) * (hovered ? 1.06 : 1);
         ctx.save();
         ctx.translate(node.x, node.y);
         ctx.scale(scale, scale);
@@ -1398,6 +1407,31 @@
       camera.targetY = dragStart.cameraY + event.clientY - dragStart.y;
     });
 
+    function nodeAtPoint(clientX, clientY) {
+      if (!data) return null;
+      const point = worldPoint(clientX, clientY);
+      return [...visibleNodes()]
+        .filter((node) => viewMode !== "globe" || (node.depth ?? 1) > 0)
+        .reverse()
+        .find((node) => {
+          const dx = point.x - node.x;
+          const dy = point.y - node.y;
+          return Math.sqrt(dx * dx + dy * dy) <= node.radius * nodeScale(node);
+        }) || null;
+    }
+
+    canvas.addEventListener("mousemove", (event) => {
+      if (dragging) return;
+      const hit = nodeAtPoint(event.clientX, event.clientY);
+      hoveredNodeId = hit ? hit.id : "";
+      canvas.style.cursor = hit ? "pointer" : "grab";
+    });
+
+    canvas.addEventListener("mouseleave", () => {
+      hoveredNodeId = "";
+      canvas.style.cursor = "grab";
+    });
+
     canvas.addEventListener("wheel", (event) => {
       event.preventDefault();
       const before = worldPoint(event.clientX, event.clientY);
@@ -1410,15 +1444,8 @@
 
     canvas.addEventListener("click", (event) => {
       if (!data || dragging || dragMoved) return;
-      const point = worldPoint(event.clientX, event.clientY);
-      const hit = [...visibleNodes()]
-        .filter((node) => viewMode !== "globe" || (node.depth ?? 1) > 0)
-        .reverse()
-        .find((node) => {
-          const dx = point.x - node.x;
-          const dy = point.y - node.y;
-          return Math.sqrt(dx * dx + dy * dy) <= node.radius;
-        });
+      // Same scaled hit-test as hover, so what highlights is what selects.
+      const hit = nodeAtPoint(event.clientX, event.clientY);
       selectedNodeId = hit ? hit.id : "";
       renderNodeDetail();
       if (hit) setPanel("node");
