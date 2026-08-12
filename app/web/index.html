@@ -19,8 +19,8 @@
       --line: rgba(255, 255, 255, .09);
       --text: #e8eaed;
       --muted: #9aa3ad;
-      --primary: #8b5cf6;
-      --primary-soft: rgba(139, 92, 246, .14);
+      --primary: #e8eaed;
+      --primary-soft: rgba(255, 255, 255, .08);
       --danger: #f87171;
       /* Market direction follows Korean convention: 상승 = red, 하락 = blue. */
       --up: #f87171;
@@ -74,7 +74,7 @@
     }
     #sideResizer:hover,
     #sideResizer.dragging {
-      background: rgba(139, 92, 246, .4);
+      background: rgba(255, 255, 255, .22);
     }
     .side {
       position: sticky;
@@ -93,7 +93,7 @@
     h1 {
       font-size: 19px;
       margin: 0 0 14px;
-      color: #a78bfa;
+      color: #f2f4f7;
       letter-spacing: .02em;
       cursor: pointer;
       user-select: none;
@@ -170,8 +170,8 @@
       font: 13.5px var(--mono);
     }
     input:focus, textarea:focus, select:focus {
-      outline: 1px solid rgba(139, 92, 246, .6);
-      border-color: rgba(139, 92, 246, .6);
+      outline: 1px solid rgba(255, 255, 255, .38);
+      border-color: rgba(255, 255, 255, .38);
     }
     input[readonly] { color: #9fb2c8; }
     textarea {
@@ -236,18 +236,18 @@
       flex-wrap: wrap;
       gap: 8px;
       align-items: center;
-      background: rgba(139, 92, 246, .08);
+      background: rgba(255, 255, 255, .04);
       border: 0;
       border-radius: 10px;
       padding: 10px 12px;
       margin: 0 0 16px;
       font-size: 12.5px;
     }
-    .demo-strip .demo-label { color: #c9b8fd; font-weight: 600; }
+    .demo-strip .demo-label { color: #c6ccd4; font-weight: 600; }
     .demo-strip button { padding: 6px 12px; font-size: 12.5px; }
     .progress-banner {
       border: 0;
-      background: rgba(139, 92, 246, .08);
+      background: rgba(255, 255, 255, .05);
       border-radius: 12px;
       padding: 14px 18px;
       margin: 0 0 16px;
@@ -263,9 +263,9 @@
     }
     .pstep { color: #64748b; white-space: nowrap; }
     .pstep.done { color: #4ade80; }
-    .pstep.now { color: #c9b8fd; font-weight: 700; }
+    .pstep.now { color: #ffffff; font-weight: 700; }
     .pstep-arrow { color: #334155; }
-    .progress-phase { font-size: var(--fs-title); font-weight: 700; color: #c9b8fd; }
+    .progress-phase { font-size: var(--fs-title); font-weight: 700; color: #e8eaed; }
     .progress-stats { font: 12.5px var(--mono); color: var(--muted); margin-top: 4px; }
     .summary-strip {
       border: 0;
@@ -285,47 +285,55 @@
     }
     .summary-badge.ok { background: rgba(74, 222, 128, .14); color: #4ade80; }
     .summary-badge.warn { background: rgba(250, 204, 21, .13); color: #facc15; }
-    .summary-badge.info { background: var(--primary-soft); color: #c9b8fd; }
+    .summary-badge.info { background: rgba(255, 255, 255, .08); color: #c6ccd4; }
     .summary-headline { font-size: 16px; font-weight: 700; margin-bottom: 6px; }
     .summary-answer { font-size: 14px; line-height: 1.55; }
     .summary-meta { margin-top: 10px; font-size: 12.5px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 14px; }
     .summary-meta b { color: var(--text); }
+    /* Three tiers: one filled primary per screen, ghost for everything else,
+       text-links for the rest. Color is reserved for data. */
     button {
       border: 0;
       border-radius: 9px;
-      background: rgba(109, 40, 217, .3);
-      color: #c9b8fd;
+      background: transparent;
+      color: #b6bdc6;
       padding: 9px 15px;
-      font-weight: 700;
+      font-weight: 600;
       font-size: 13px;
       cursor: pointer;
     }
-    button:hover:not(:disabled) { filter: brightness(1.15); }
+    button:hover:not(:disabled) { background: rgba(255, 255, 255, .07); filter: none; }
     button:disabled {
       cursor: not-allowed;
-      background: rgba(148, 163, 184, .1);
-      border-color: var(--line);
-      color: #64748b;
+      background: transparent;
+      color: #5b636d;
       box-shadow: none;
     }
+    button.primary {
+      background: #f2f4f7;
+      color: #0d0e11;
+      font-weight: 700;
+    }
+    button.primary:hover:not(:disabled) { background: #ffffff; }
+    button.primary:disabled { background: rgba(255, 255, 255, .14); color: #7c8590; }
     button.secondary {
-      background: var(--raised);
+      background: rgba(255, 255, 255, .05);
       border: 0;
-      color: #cbd5e1;
+      color: #cbd2da;
     }
+    button.secondary:hover:not(:disabled) { background: rgba(255, 255, 255, .1); }
     button.secondary.active {
-      background: rgba(109, 40, 217, .3);
-      color: #c9b8fd;
-      box-shadow: inset 0 0 0 1px rgba(139, 92, 246, .55);
+      background: rgba(255, 255, 255, .14);
+      color: #ffffff;
+      font-weight: 700;
+      box-shadow: none;
     }
-    button.danger {
-      background: rgba(159, 47, 47, .28);
-      color: #fca5a5;
-    }
+    button.danger { background: transparent; color: #f08a8a; }
+    button.danger:hover:not(:disabled) { background: rgba(220, 60, 60, .12); }
     #runBtn {
-      padding: 11px 22px;
+      padding: 12px 22px;
       font-size: 14.5px;
-      box-shadow: 0 0 18px rgba(139, 92, 246, .3);
+      width: 100%;
     }
     .checks label {
       display: inline-flex;
@@ -393,8 +401,8 @@
     }
     .tab:hover { background: rgba(255, 255, 255, .05); filter: none; }
     .tab.active {
-      background: var(--raised);
-      color: #c9b8fd;
+      background: rgba(255, 255, 255, .12);
+      color: #ffffff;
       font-weight: 700;
     }
     .tab.more-toggle { color: #64748b; }
@@ -538,7 +546,7 @@
       border-radius: 10px;
     }
     .ov-answer { margin-top: 12px; font-size: 14.5px; line-height: 1.65; color: #c9d6e6; max-width: 860px; }
-    .ov-signals { margin-top: 8px; font-size: 12px; color: #c9b8fd; }
+    .ov-signals { margin-top: 8px; font-size: 12px; color: #9aa3ad; }
     .ov-section-title {
       font: 700 12px var(--font);
       letter-spacing: .06em;
@@ -605,7 +613,7 @@
     .ov-more {
       border: 0;
       background: transparent;
-      color: #64d3a2;
+      color: #9aa3ad;
       font-size: 11px;
       padding: 0 2px;
       margin-left: 4px;
@@ -793,9 +801,9 @@
     .ask-empty { color: #94a3b8; font-size: 12.5px; line-height: 1.6; }
     .ask-turn { margin-bottom: 12px; font-size: 12.5px; line-height: 1.6; }
     .ask-q {
-      color: #c9b8fd;
+      color: #e8eaed;
       font-weight: 700;
-      background: rgba(109, 40, 217, .2);
+      background: rgba(255, 255, 255, .08);
       border-radius: 8px;
       padding: 7px 10px;
       margin-bottom: 6px;
@@ -1171,13 +1179,13 @@
       --line: rgba(15, 23, 42, .12);
       --text: #1a202c;
       --muted: #5f6b7a;
-      --primary: #7c3aed;
-      --primary-soft: rgba(124, 58, 237, .1);
+      --primary: #3182f6;
+      --primary-soft: rgba(49, 130, 246, .1);
       background: var(--bg);
       color: var(--text);
     }
     body.light .side { background: #ffffff; }
-    body.light h1 { color: #6d28d9; }
+    body.light h1 { color: #191f28; }
     body.light label { color: #5f6b7a; }
     body.light .checks label { color: #333e4c; }
     body.light input, body.light textarea, body.light select {
@@ -1185,35 +1193,36 @@
       border-color: rgba(15, 23, 42, .18);
     }
     body.light input[readonly] { color: #5f6b7a; }
-    body.light button {
-      background: rgba(124, 58, 237, .1);
-      color: #6d28d9;
-    }
-    body.light button.secondary { background: #eef0f3; color: #333e4c; }
+    body.light button { background: transparent; color: #4e5968; }
+    body.light button:hover:not(:disabled) { background: rgba(0, 19, 43, .05); }
+    body.light button.primary { background: #3182f6; color: #ffffff; }
+    body.light button.primary:hover:not(:disabled) { background: #1b64da; }
+    body.light button.primary:disabled { background: rgba(49, 130, 246, .35); color: #ffffff; }
+    body.light button.secondary { background: #f2f4f6; color: #4e5968; }
     body.light button.secondary.active {
-      background: rgba(124, 58, 237, .12);
-      color: #6d28d9;
-      box-shadow: inset 0 0 0 1px rgba(124, 58, 237, .45);
+      background: rgba(49, 130, 246, .12);
+      color: #1b64da;
+      box-shadow: none;
     }
-    body.light button.danger { background: rgba(220, 38, 38, .1); color: #b91c1c; }
+    body.light button.danger { background: transparent; color: #d22030; }
     body.light button:disabled { background: #e5e7eb; color: #9aa3ad; }
-    body.light #runBtn { box-shadow: 0 2px 10px rgba(124, 58, 237, .25); }
+    body.light #runBtn { box-shadow: 0 4px 14px rgba(49, 130, 246, .3); }
     body.light .tab { color: #5f6b7a; }
     body.light .tab:hover { background: rgba(15, 23, 42, .05); }
-    body.light .tab.active { background: #ffffff; color: #6d28d9; box-shadow: 0 1px 6px rgba(15, 23, 42, .1); }
+    body.light .tab.active { background: rgba(49, 130, 246, .1); color: #1b64da; box-shadow: none; }
     body.light .side-block, body.light details.advanced { background: #f6f7f9; }
     body.light details.advanced summary { color: #5f6b7a; }
-    body.light .demo-strip { background: rgba(124, 58, 237, .07); }
-    body.light .demo-strip .demo-label { color: #6d28d9; }
-    body.light .progress-banner { background: rgba(124, 58, 237, .07); }
-    body.light .progress-phase { color: #6d28d9; }
+    body.light .demo-strip { background: rgba(49, 130, 246, .06); }
+    body.light .demo-strip .demo-label { color: #1b64da; }
+    body.light .progress-banner { background: rgba(49, 130, 246, .06); }
+    body.light .progress-phase { color: #1b64da; }
     body.light .pstep { color: #9aa3ad; }
     body.light .pstep.done { color: #15803d; }
-    body.light .pstep.now { color: #6d28d9; }
+    body.light .pstep.now { color: #1b64da; }
     body.light .summary-strip { box-shadow: 0 1px 8px rgba(15, 23, 42, .08); }
     body.light .summary-badge.ok { background: rgba(21, 128, 61, .1); color: #15803d; }
     body.light .summary-badge.warn { background: rgba(180, 83, 9, .1); color: #b45309; }
-    body.light .summary-badge.info { background: rgba(124, 58, 237, .1); color: #6d28d9; }
+    body.light .summary-badge.info { background: rgba(49, 130, 246, .1); color: #1b64da; }
     body.light .status { color: #333e4c; }
     body.light pre { color: #2a323c; box-shadow: inset 0 0 0 1px rgba(15, 23, 42, .08); }
     body.light .cache-table th { background: #f0f2f5; }
@@ -1223,7 +1232,7 @@
     /* Briefing (종합) in document colors */
     body.light .ov-root { color: #1a202c; }
     body.light .ov-answer { color: #3b4552; }
-    body.light .ov-signals { color: #6d28d9; }
+    body.light .ov-signals { color: #1b64da; }
     body.light .ov-card { box-shadow: 0 1px 10px rgba(15, 23, 42, .08); }
     body.light .ov-card-name .ov-kind { color: #7c8794; }
     body.light .ov-conf-big { color: #1a202c; }
@@ -1241,11 +1250,11 @@
     /* Q&A drawer */
     body.light #askDrawer { box-shadow: 0 12px 40px rgba(15, 23, 42, .25); }
     body.light .ask-drawer-head { color: #1a202c; }
-    body.light .ask-q { background: rgba(124, 58, 237, .1); color: #6d28d9; }
+    body.light .ask-q { background: rgba(49, 130, 246, .1); color: #1b64da; }
     body.light .ask-a { color: #2a323c; }
     body.light .ask-empty { color: #7c8794; }
     body.light .ask-suggest button { background: #f0f2f5; color: #4a5560; border-color: rgba(15,23,42,.12); }
-    body.light .ask-pending { color: #6d28d9; }
+    body.light .ask-pending { color: #1b64da; }
     /* World bar keeps its inline tint but text follows the document */
     body.light #worldBar { color: #333e4c; }
 
@@ -1279,7 +1288,7 @@
     </div>
   </div>
   <!-- Q&A drawer: available from every tab once a result exists. -->
-  <button id="askFab" type="button" title="이 시뮬레이션에 질문하기">💬 질문</button>
+  <button id="askFab" type="button" class="primary" title="이 시뮬레이션에 질문하기">💬 질문</button>
   <div id="askDrawer">
     <div class="ask-drawer-head">
       <span>이 시뮬레이션에 질문하기</span>
@@ -1384,13 +1393,13 @@
       </div>
     </section>
 
-    <div id="worldBar" style="margin:14px 0 6px;padding:10px 14px;border-radius:10px;background:rgba(125,211,252,0.07);font-size:12.5px;display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+    <div id="worldBar" style="margin:14px 0 6px;padding:10px 14px;border-radius:10px;background:rgba(255,255,255,0.04);font-size:12.5px;display:flex;align-items:center;gap:10px;flex-wrap:wrap">
       <span id="worldBarText">🌍 독립 실행 모드 — 실행 결과가 세계(세션)에 저장되지 않습니다.</span>
       <button id="worldNewBtn" class="secondary" type="button" style="font-size:11.5px;padding:4px 10px">새 세계 시작</button>
       <button id="worldDetachBtn" class="secondary" type="button" style="font-size:11.5px;padding:4px 10px">세계 없이 실행</button>
     </div>
     <div class="actions" style="margin-top:14px">
-      <button id="runBtn">시뮬레이션 시작</button>
+      <button id="runBtn" class="primary">시뮬레이션 시작</button>
       <button id="stopBtn" class="danger" disabled>중단</button>
       <span class="progress" id="progress"></span>
     </div>
@@ -2557,7 +2566,7 @@
         }
         html += `</div>`;
       }
-      html += `<div class="ov-cta-row"><button class="ov-cta" type="button" id="ovOpenCanvas">▶ 가치사슬에서 전개 보기</button></div>`;
+      html += `<div class="ov-cta-row"><button class="ov-cta primary" type="button" id="ovOpenCanvas">▶ 가치사슬에서 전개 보기</button></div>`;
       root.innerHTML = html;
       const canvasCta = root.querySelector("#ovOpenCanvas");
       if (canvasCta) canvasCta.onclick = () => selectTab("interactions");
