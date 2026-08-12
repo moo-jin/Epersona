@@ -544,16 +544,19 @@
         const finalY = -GLOBE_RADIUS * (Math.sin(la) * Math.cos(GLOBE_TILT) - Math.cos(la) * Math.sin(GLOBE_TILT));
         const rect = canvas.getBoundingClientRect();
         if (rect.width >= 2) {
-          const zoom = Math.max(0.75, Math.min(1.0, camera.targetZoom));
+          const zoom = Math.max(0.6, Math.min(0.8, camera.targetZoom));
           camera.targetZoom = zoom;
           camera.targetX = rect.width / 2;
           camera.targetY = rect.height / 2 - finalY * zoom * 0.6;
         }
+      } else if (viewMode === "map") {
+        // The world map reads as a whole; playback pans but never zooms.
+        panToNodes([beat.actorId, ...beat.targets, ...beat.messages.map((message) => message.targetId)]);
       } else {
         focusOnNodes(
           [beat.actorId, ...beat.targets, ...beat.messages.map((message) => message.targetId)],
-          0.7,
-          1.0
+          0.6,
+          0.85
         );
       }
     }
@@ -653,6 +656,18 @@
         || activeEdgeKeys.includes(edgeKey(edge.to, edge.from))
         || activeNodeIds.includes(edge.from)
         || activeNodeIds.includes(edge.to);
+    }
+
+    // Center a set of nodes without touching the zoom level.
+    function panToNodes(ids) {
+      const nodes = ids.map(nodeById).filter(Boolean);
+      if (!nodes.length) return;
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width < 2) return;
+      const cx = nodes.reduce((sum, node) => sum + node.x, 0) / nodes.length;
+      const cy = nodes.reduce((sum, node) => sum + node.y, 0) / nodes.length;
+      camera.targetX = rect.width / 2 - cx * camera.targetZoom;
+      camera.targetY = rect.height / 2 - cy * camera.targetZoom;
     }
 
     // Frame a set of nodes: fit their bounding box, clamped so the camera
