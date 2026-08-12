@@ -1196,25 +1196,28 @@
       const zoomComp = Math.max(0.4, camera.zoom);
       flows.forEach((flow) => {
         const live = flow.beatIndex === beatNow;
-        if (layer === "live" ? !live : live) return;
+        const involvesSelection = flow.fromId === selectedNodeId || flow.toId === selectedNodeId;
+        // Selecting a company promotes its own flows to full strength — "what
+        // did this actor exchange this round" is the point of clicking it.
+        const emphasized = live || (selecting && involvesSelection);
+        if (layer === "live" ? !emphasized : emphasized) return;
         const from = nodeById(flow.fromId);
         const to = nodeById(flow.toId);
         if (!from || !to) return;
         if (!isNodeVisible(from) || !isNodeVisible(to)) return;
         if (viewMode === "globe" && ((from.depth ?? 1) <= 0 || (to.depth ?? 1) <= 0)) return;
-        const involvesSelection = flow.fromId === selectedNodeId || flow.toId === selectedNodeId;
         ctx.save();
         // Flows unrelated to the selected node go near-black with the edges.
         ctx.globalAlpha = selecting && !involvesSelection
-          ? (live ? 0.08 : 0.04)
-          : live ? 0.95 : 0.35;
+          ? 0.04
+          : emphasized ? 0.95 : 0.35;
         ctx.strokeStyle = flow.color;
-        ctx.lineWidth = (live ? (flow.isMessage ? 2.4 : 3.6) : 1.6) / zoomComp;
-        const dash = live ? (flow.isMessage ? [5, 9] : [14, 10]) : [3, 7];
+        ctx.lineWidth = (emphasized ? (flow.isMessage ? 2.4 : 3.6) : 1.6) / zoomComp;
+        const dash = emphasized ? (flow.isMessage ? [5, 9] : [14, 10]) : [3, 7];
         ctx.setLineDash(dash.map((v) => v / zoomComp));
         ctx.lineDashOffset = flow.dashOffset / zoomComp;
         ctx.shadowColor = flow.color;
-        ctx.shadowBlur = live ? 12 : 0;
+        ctx.shadowBlur = emphasized ? 12 : 0;
         const dx = to.x - from.x;
         ctx.beginPath();
         ctx.moveTo(from.x, from.y);
