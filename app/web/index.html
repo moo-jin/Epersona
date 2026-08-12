@@ -126,6 +126,30 @@
       flex-wrap: wrap;
       align-items: center;
     }
+    /* Advanced settings fold: developer-grade knobs stay out of the main flow. */
+    details.advanced {
+      margin-top: 18px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: rgba(15, 23, 42, .4);
+    }
+    details.advanced summary {
+      cursor: pointer;
+      list-style: none;
+      padding: 10px 12px;
+      font: 700 11px var(--mono);
+      letter-spacing: .12em;
+      text-transform: uppercase;
+      color: #7f95ac;
+      user-select: none;
+    }
+    details.advanced summary::-webkit-details-marker { display: none; }
+    details.advanced summary::after { content: " ▾"; }
+    details.advanced[open] summary::after { content: " ▴"; }
+    details.advanced .advanced-body {
+      padding: 0 12px 14px;
+      border-top: 1px solid var(--line);
+    }
     .add-company {
       display: flex;
       gap: 6px;
@@ -189,7 +213,7 @@
       font-size: 13px;
       cursor: pointer;
     }
-    button:hover:not(:disabled) { box-shadow: 0 0 14px rgba(56, 189, 248, .22); }
+    button:hover:not(:disabled) { filter: brightness(1.15); }
     button:disabled {
       cursor: not-allowed;
       background: rgba(148, 163, 184, .1);
@@ -206,7 +230,6 @@
       background: rgba(14, 116, 144, .24);
       border-color: var(--primary);
       color: #67e8f9;
-      box-shadow: 0 0 14px rgba(56, 189, 248, .2);
     }
     button.danger {
       background: rgba(159, 47, 47, .22);
@@ -286,7 +309,6 @@
       background: rgba(14, 116, 144, .24);
       border-color: var(--primary);
       color: #67e8f9;
-      box-shadow: 0 0 14px rgba(56, 189, 248, .18);
     }
     .tab.more-toggle {
       min-width: 0;
@@ -514,7 +536,6 @@
     .value-chain-chip.active {
       border-color: #38bdf8;
       color: #67e8f9;
-      box-shadow: 0 0 16px rgba(56, 189, 248, .24);
     }
     .value-chain-panel {
       min-height: 620px;
@@ -578,7 +599,7 @@
       background: rgba(250, 204, 21, .1);
       color: #facc15;
     }
-    .ask-cf-run:hover { box-shadow: 0 0 14px rgba(250, 204, 21, .2); }
+    .ask-cf-run:hover { filter: brightness(1.15); }
     .ask-error { color: #fca5a5; font-size: 12.5px; }
     .ask-suggest { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
     .ask-suggest button {
@@ -914,81 +935,80 @@
     <section class="side-block">
       <div class="grid">
         <div>
-          <label>Selected companies</label>
+          <label>분석할 기업</label>
         </div>
         <div>
           <input id="company" value="NVIDIA" placeholder="예: NVIDIA, 현대차, ASML">
-          <div class="hint">쉼표로 여러 기업을 직접 입력하거나, 아래 프리셋을 누르세요.</div>
-          <div class="hint" id="runEstimate">Selected 1 company. Estimated uncached AI calls: 5.</div>
+          <div class="hint">쉼표로 여러 기업을 직접 입력하거나, 아래에서 선택하세요.</div>
+          <div class="hint" id="runEstimate"></div>
         </div>
 
-        <div><label>Company presets</label></div>
-        <div class="presets" id="presets"></div>
+        <div class="presets" id="presets" style="margin-top:8px"></div>
         <div class="add-company">
           <input id="newCompany" placeholder="기업 추가 (예: 현대차)" autocomplete="off">
           <button id="addCompanyBtn" class="secondary" type="button">+ 추가</button>
         </div>
+        <div class="checks" style="margin-top:8px">
+          <label><input id="autoSelect" type="checkbox"> AI가 기업 자동 선정 (이벤트에서 5~8개)</label>
+        </div>
 
-        <div><label for="event">Event or scenario</label></div>
+        <div><label for="event">시장 이벤트 · 시나리오</label></div>
         <div>
           <textarea id="event">HBM supply shortage worsens while AI GPU demand from cloud providers remains strong.</textarea>
-          <div class="hint">Describe the market event, risk, regulation, supply issue, or leadership change.</div>
+          <div class="hint">시장 사건, 리스크, 규제, 공급 이슈, 경영 변화를 자유롭게 서술하세요.</div>
         </div>
 
-        <div><label>Run options</label></div>
-        <div class="checks">
-          <label><input type="radio" name="mode" value="fast" checked> Fast / Low-cost</label>
-          <label><input type="radio" name="mode" value="high_quality"> High-quality</label>
-          <label><input id="bypassCache" type="checkbox"> Bypass cache</label>
-          <label><input id="english" type="checkbox"> Force English output</label>
-          <label><input id="autoSelect" type="checkbox"> Auto-select companies (AI picks 5-8 from the event)</label>
-          <label>실행 깊이
-            <select id="runDepth" style="width:auto; padding:6px 8px;">
-              <option value="fast">빠름 — 선택한 기업 위주, 결과 2~3분</option>
-              <option value="standard" selected>표준 — 주요 경쟁사까지 (권장)</option>
-              <option value="deep">정밀 — 인접 산업까지 전체 시장, 5분+</option>
-            </select>
-          </label>
-          <span class="hint" id="depthHint" style="margin:0"></span>
+        <div><label>분석 깊이</label></div>
+        <div>
+          <select id="runDepth">
+            <option value="fast">빠름 — 선택한 기업 위주, 결과 2~3분</option>
+            <option value="standard" selected>표준 — 주요 경쟁사까지 (권장)</option>
+            <option value="deep">정밀 — 인접 산업까지 전체 시장, 5분+</option>
+          </select>
+          <span class="hint" id="depthHint" style="margin-top:5px"></span>
         </div>
 
-        <div><label>API options</label></div>
-        <div class="api-row">
-          <div>
-            <label for="fastModel">Fast model</label>
-            <select id="fastModel">
-              <option>gpt-5.4-mini</option>
-              <option>gpt-5.4</option>
-              <option>gpt-5.5</option>
-            </select>
+        <details id="advancedSettings" class="advanced">
+          <summary>⚙ 고급 설정</summary>
+          <div class="advanced-body">
+            <div class="checks">
+              <label><input type="radio" name="mode" value="fast" checked> 빠른 모드 (저비용)</label>
+              <label><input type="radio" name="mode" value="high_quality"> 고품질 모드</label>
+              <label><input id="bypassCache" type="checkbox"> 캐시 무시 (전체 새로 분석)</label>
+              <label><input id="english" type="checkbox"> 영어로 출력</label>
+              <label><input id="webSearch" type="checkbox" checked> 웹 검색으로 근거 수집</label>
+              <label><input id="stream" type="checkbox" checked> AI 출력 실시간 표시</label>
+            </div>
+            <div class="api-row">
+              <div>
+                <label for="fastModel">기본 모델</label>
+                <select id="fastModel">
+                  <option>gpt-5.4-mini</option>
+                  <option>gpt-5.4</option>
+                  <option>gpt-5.5</option>
+                </select>
+              </div>
+              <div>
+                <label for="hqModel">고품질 모델</label>
+                <select id="hqModel">
+                  <option>gpt-5.5</option>
+                  <option>gpt-5.4</option>
+                  <option>gpt-5.4-mini</option>
+                </select>
+              </div>
+              <div>
+                <label for="timeout">응답 제한 (초)</label>
+                <input id="timeout" type="number" min="30" max="600" step="30" value="120">
+              </div>
+              <div>
+                <label for="roundCount">라운드 수</label>
+                <input id="roundCount" type="number" min="1" max="10" step="1" value="5">
+              </div>
+            </div>
+            <div class="hint">라운드 수는 분석 깊이 선택 시 자동 설정됩니다. 호출 수 = 라운드 × 참여 기업.</div>
+            <div class="hint" id="runtimeStatus" style="margin-top:8px">실행 환경 확인 중...</div>
           </div>
-          <div>
-            <label for="hqModel">HQ model</label>
-            <select id="hqModel">
-              <option>gpt-5.5</option>
-              <option>gpt-5.4</option>
-              <option>gpt-5.4-mini</option>
-            </select>
-          </div>
-          <div>
-            <label for="timeout">Timeout seconds</label>
-            <input id="timeout" type="number" min="30" max="600" step="30" value="120">
-          </div>
-          <div>
-            <label for="roundCount">Rounds</label>
-            <input id="roundCount" type="number" min="1" max="10" step="1" value="5">
-            <div class="hint">시장 상호작용 라운드 수. 호출 수 = 라운드 × 액터라 비용에 직결.</div>
-          </div>
-        </div>
-
-        <div><label>Monitor options</label></div>
-        <div class="checks">
-          <label><input id="webSearch" type="checkbox" checked> Use web search</label>
-          <label><input id="stream" type="checkbox" checked> Stream API output</label>
-        </div>
-
-        <div><label>Runtime</label></div>
-        <div class="hint" id="runtimeStatus">Checking Python runtime...</div>
+        </details>
       </div>
     </section>
 
@@ -998,11 +1018,11 @@
       <button id="worldDetachBtn" class="secondary" type="button" style="font-size:11.5px;padding:4px 10px">세계 없이 실행</button>
     </div>
     <div class="actions" style="margin-top:14px">
-      <button id="runBtn">Run Analysis</button>
-      <button id="stopBtn" class="danger" disabled>Stop</button>
+      <button id="runBtn">시뮬레이션 시작</button>
+      <button id="stopBtn" class="danger" disabled>중단</button>
       <span class="progress" id="progress"></span>
     </div>
-    <div class="status" id="status" style="margin-top:10px">Ready</div>
+    <div class="status" id="status" style="margin-top:10px">준비됨</div>
   </aside>
   <div id="sideResizer" title="드래그로 폭 조절 · 더블클릭하면 기본 폭"></div>
 
@@ -1021,29 +1041,29 @@
 
       <div class="tabs">
         <button class="tab active" data-tab="overview">종합</button>
-        <button class="tab" data-tab="interactions">Value Chain</button>
-        <button class="tab" data-tab="sessions">Worlds</button>
+        <button class="tab" data-tab="interactions">가치사슬</button>
+        <button class="tab" data-tab="sessions">세계</button>
         <button class="tab more-toggle" id="moreTabsBtn" type="button">상세 ▾</button>
         <span id="extraTabs" class="extra-tabs">
-          <button class="tab" data-tab="report">Report</button>
-          <button class="tab" data-tab="rounds">Rounds</button>
-          <button class="tab" data-tab="scenarios">Scenarios</button>
-          <button class="tab" data-tab="monitor">Monitor</button>
-          <button class="tab" data-tab="comparison">Comparison</button>
-          <button class="tab" data-tab="quality">Quality</button>
-          <button class="tab" data-tab="prompt">Context</button>
+          <button class="tab" data-tab="report">리포트</button>
+          <button class="tab" data-tab="rounds">라운드</button>
+          <button class="tab" data-tab="scenarios">시나리오</button>
+          <button class="tab" data-tab="monitor">모니터</button>
+          <button class="tab" data-tab="comparison">비교</button>
+          <button class="tab" data-tab="quality">품질</button>
+          <button class="tab" data-tab="prompt">컨텍스트</button>
           <button class="tab" data-tab="json">JSON</button>
-          <button class="tab" data-tab="evidence">Evidence</button>
-          <button class="tab" data-tab="cache">Cache</button>
-          <button class="tab" data-tab="history">History</button>
+          <button class="tab" data-tab="evidence">근거</button>
+          <button class="tab" data-tab="cache">캐시</button>
+          <button class="tab" data-tab="history">기록</button>
         </span>
       </div>
       <div id="overview" class="output ov-root">
         <div class="ov-empty">실행이 끝나면 기업별 전망·라운드 전개·시나리오가 여기에 정리됩니다.</div>
       </div>
-      <pre id="monitor" class="output active">Ready.</pre>
-      <pre id="report" class="output">The Markdown report will appear here.</pre>
-      <pre id="comparison" class="output">The multi-company comparison will appear here.</pre>
+      <pre id="monitor" class="output active">실행하면 진행 로그가 여기에 표시됩니다.</pre>
+      <pre id="report" class="output">실행이 끝나면 리포트가 여기에 표시됩니다.</pre>
+      <pre id="comparison" class="output">여러 기업 비교 결과가 여기에 표시됩니다.</pre>
       <div id="interactions" class="output value-chain-output">
         <div class="value-chain-shell">
           <div class="value-chain-stage">
@@ -1101,17 +1121,17 @@
         </div>
         <pre id="interactionText" class="interaction-text">The interaction graph will appear here.</pre>
       </div>
-      <pre id="rounds" class="output">The round-based market simulation will appear here.</pre>
-      <pre id="scenarios" class="output">Scenario branches will appear here.</pre>
-      <pre id="quality" class="output">Data quality diagnostics will appear here.</pre>
-      <pre id="prompt" class="output">The context bundle will appear here.</pre>
-      <pre id="json" class="output">The full JSON result will appear here.</pre>
-      <pre id="evidence" class="output">Evidence summary will appear here.</pre>
+      <pre id="rounds" class="output">라운드 시뮬레이션 기록이 여기에 표시됩니다.</pre>
+      <pre id="scenarios" class="output">시나리오 분기가 여기에 표시됩니다.</pre>
+      <pre id="quality" class="output">근거 품질 진단이 여기에 표시됩니다.</pre>
+      <pre id="prompt" class="output">AI에 전달된 컨텍스트가 여기에 표시됩니다.</pre>
+      <pre id="json" class="output">전체 JSON 결과가 여기에 표시됩니다.</pre>
+      <pre id="evidence" class="output">웹서치 근거와 출처가 여기에 표시됩니다.</pre>
       <div id="cache" class="output cache-panel">
         <div class="cache-toolbar">
-          <button id="refreshCacheBtn" type="button">Refresh Cache</button>
+          <button id="refreshCacheBtn" type="button">캐시 새로고침</button>
           <select id="cacheTypeFilter">
-            <option value="">All cache types</option>
+            <option value="">모든 캐시 유형</option>
             <option value="macro_context">Macro context</option>
             <option value="behavior_framework">Behavior framework</option>
             <option value="company_profile">Company profile</option>
@@ -1125,23 +1145,23 @@
             <option value="classification">Classification</option>
             <option value="consensus_simulation">Consensus simulation</option>
           </select>
-          <span class="hint" id="cacheStatus">Cache entries have not been loaded.</span>
+          <span class="hint" id="cacheStatus">아직 캐시를 불러오지 않았습니다.</span>
         </div>
         <div id="cacheList"></div>
-        <pre id="cacheDetail" class="cache-detail">Select View on a cache row to inspect the JSON payload.</pre>
+        <pre id="cacheDetail" class="cache-detail">캐시 행의 보기를 누르면 내용이 여기에 표시됩니다.</pre>
       </div>
       <div id="history" class="output history-panel">
         <div class="cache-toolbar">
-          <button id="refreshHistoryBtn" type="button">Refresh History</button>
-          <button id="clearHistoryBtn" type="button" class="danger">Clear History</button>
-          <span class="hint" id="historyStatus">Run history has not been loaded.</span>
+          <button id="refreshHistoryBtn" type="button">기록 새로고침</button>
+          <button id="clearHistoryBtn" type="button" class="danger">기록 비우기</button>
+          <span class="hint" id="historyStatus">아직 실행 기록을 불러오지 않았습니다.</span>
         </div>
         <div id="historyList"></div>
       </div>
       <div id="sessions" class="output history-panel">
         <div class="cache-toolbar">
-          <button id="newSessionBtn" type="button">🌍 New World</button>
-          <button id="refreshSessionsBtn" type="button">Refresh</button>
+          <button id="newSessionBtn" type="button">🌍 새 세계</button>
+          <button id="refreshSessionsBtn" type="button">새로고침</button>
           <span class="hint" id="sessionStatus">각 세계(세션)는 독립된 시뮬레이션 우주입니다. 타임스텝을 눌러 그 시점의 결과를 보거나, 그 시점에서 새 이벤트를 이어갈 수 있습니다.</span>
         </div>
         <div id="sessionList"></div>
@@ -1484,13 +1504,12 @@
     function updateRunEstimate() {
       const autoSelectInput = document.getElementById("autoSelect");
       if (autoSelectInput && autoSelectInput.checked) {
-        $("runEstimate").textContent = "Auto-select mode. AI picks 5-8 companies from the event; presets are ignored. Expect roughly 40-70 uncached AI calls (rounds dominate).";
+        $("runEstimate").textContent = "자동 선정 모드 — AI가 이벤트에서 기업 5~8개를 고릅니다. 위 선택은 무시되며, 호출이 많아 비용이 가장 큰 설정입니다 (약 40~70회).";
         return;
       }
       const count = selectedCompanies.length;
       const calls = estimatedUncachedCalls();
-      const mode = count > 1 ? "Comparison mode" : "Single-company mode";
-      $("runEstimate").textContent = `${mode}. Selected ${count} ${count === 1 ? "company" : "companies"}. Estimated AI calls (cold): ~${calls}. Checking cache...`;
+      $("runEstimate").textContent = `기업 ${count}개 · 예상 AI 호출 ~${calls}회 · 캐시 확인 중...`;
       clearTimeout(estimateTimer);
       estimateTimer = setTimeout(refreshServerEstimate, 500);
     }
@@ -1517,13 +1536,9 @@
         const data = await res.json();
         if (!data.total_calls) return;
         lastLiveEstimate = data.live_calls;
-        const mode = count > 1 ? "Comparison mode" : "Single-company mode";
-        const note = data.chained_predicted_from_history
-          ? " (recent identical run found; synthesis stages expected cached)"
-          : "";
+        const note = data.chained_predicted_from_history ? " · 동일 실행 기록 있음" : "";
         $("runEstimate").textContent =
-          `${mode}. Selected ${count} ${count === 1 ? "company" : "companies"}. ` +
-          `AI calls: ~${data.live_calls} live of ~${data.total_calls} total — cache saves ~${data.cached_calls}${note}.`;
+          `기업 ${count}개 · 실제 호출 ~${data.live_calls}회 (전체 ${data.total_calls}회 중 ${data.cached_calls}회는 이전 분석 재활용)${note}`;
       } catch (error) {
         /* estimate is best-effort; the cold estimate above stays visible */
       }
@@ -2191,33 +2206,33 @@
       setText("evidence", "Evidence summary will appear here.");
       selectTab("overview");
       setRunning(true);
-      setStatus("Starting...");
+      setStatus("시작하는 중...");
       currentRunId = null;
       streamAbortController = new AbortController();
       const calls = estimatedUncachedCalls();
       if ($("autoSelect").checked && !window.__cinematic) {
-        const ok = confirm("Auto-select mode: the AI will pick 5-8 companies from the event and run a full multi-company simulation (roughly 40-70 AI calls uncached).\n\nContinue?");
+        const ok = confirm("자동 선정 모드: AI가 이벤트에서 기업 5~8개를 골라 전체 시뮬레이션을 실행합니다.\n비용이 가장 큰 설정입니다 (캐시 없을 때 약 40~70회 호출).\n\n계속할까요?");
         if (!ok) {
           streamAbortController = null;
           setRunning(false);
-          setStatus("Ready");
+          setStatus("준비됨");
           return;
         }
       } else if (selectedCompanies.length > 2 && !$("bypassCache").checked && !window.__cinematic) {
-        const ok = confirm(`This comparison may require up to ${calls} uncached AI calls before cache reuse.\n\nContinue?`);
+        const ok = confirm(`이 비교는 캐시가 없을 경우 최대 ${calls}회의 AI 호출이 필요할 수 있습니다.\n\n계속할까요?`);
         if (!ok) {
           streamAbortController = null;
           setRunning(false);
-          setStatus("Ready");
+          setStatus("준비됨");
           return;
         }
       }
       if (selectedCompanies.length > 1 && $("bypassCache").checked && !window.__cinematic) {
-        const ok = confirm(`Bypass cache is enabled. This will force a fresh multi-company run and may require up to ${calls} AI calls.\n\nContinue?`);
+        const ok = confirm(`캐시 무시가 켜져 있어 처음부터 전부 새로 분석합니다 (최대 ${calls}회 호출).\n\n계속할까요?`);
         if (!ok) {
           streamAbortController = null;
           setRunning(false);
-          setStatus("Ready");
+          setStatus("준비됨");
           return;
         }
       }
@@ -2242,7 +2257,7 @@
       } catch (error) {
         append("monitor", `\n[monitor] Streaming request failed: ${error}\n`);
         setRunning(false);
-        setStatus("Disconnected");
+        setStatus("연결이 끊어졌습니다");
       } finally {
         streamAbortController = null;
       }
@@ -2251,11 +2266,11 @@
     async function stop() {
       $("stopBtn").disabled = true;
       append("monitor", "\n[monitor] Stop clicked.\n");
-      setStatus("Stop requested...");
+      setStatus("중단 요청...");
       if (!currentRunId) {
         if (streamAbortController) streamAbortController.abort();
         setRunning(false);
-        setStatus("Stopped before server run id");
+        setStatus("실행 전에 중단됨");
         return;
       }
       try {
@@ -2330,7 +2345,7 @@
       renderedCacheEntries = entries;
       $("cacheStatus").textContent = `${entries.length} shown / ${cacheEntries.length} total`;
       if (!entries.length) {
-        $("cacheList").innerHTML = "<div class=\"hint\">No cache entries found.</div>";
+        $("cacheList").innerHTML = "<div class=\"hint\">캐시 항목이 없습니다.</div>";
         return;
       }
       const rows = entries.map((entry, index) => `
@@ -2350,12 +2365,12 @@
         <table class="cache-table">
           <thead>
             <tr>
-              <th>Type</th>
-              <th>Label</th>
-              <th>Created</th>
-              <th>Expires</th>
-              <th>Status</th>
-              <th>Actions</th>
+              <th>유형</th>
+              <th>이름</th>
+              <th>생성</th>
+              <th>만료</th>
+              <th>상태</th>
+              <th>동작</th>
             </tr>
           </thead>
           <tbody>${rows}</tbody>
@@ -2401,7 +2416,7 @@
     async function deleteCacheEntryUi(cacheType, filename) {
       const entry = cacheEntries.find((item) => item.cache_type === cacheType && item.filename === filename);
       const label = entry ? `${cacheTypeLabel(entry.cache_type)}: ${entry.label}` : filename;
-      if (!confirm(`Delete cache entry?\n\n${label}`)) return;
+      if (!confirm(`이 캐시 항목을 삭제할까요?\n\n${label}`)) return;
       try {
         const res = await fetch(`${API_BASE}/api/cache/delete/${encodeURIComponent(cacheType)}/${encodeURIComponent(filename)}`, {method: "POST"});
         if (!res.ok) throw new Error(await res.text());
@@ -2415,7 +2430,7 @@
     function renderHistoryEntries() {
       $("historyStatus").textContent = `${historyEntries.length} runs shown`;
       if (!historyEntries.length) {
-        $("historyList").innerHTML = "<div class=\"hint\">No run history found.</div>";
+        $("historyList").innerHTML = "<div class=\"hint\">실행 기록이 없습니다.</div>";
         return;
       }
       const rows = historyEntries.map((entry) => `
@@ -2432,12 +2447,12 @@
         <table class="cache-table">
           <thead>
             <tr>
-              <th>Created</th>
-              <th>Companies</th>
-              <th>Result</th>
-              <th>Event</th>
-              <th>Quality</th>
-              <th>Cache Hit</th>
+              <th>실행 시각</th>
+              <th>기업</th>
+              <th>결과</th>
+              <th>이벤트</th>
+              <th>품질</th>
+              <th>캐시</th>
             </tr>
           </thead>
           <tbody>${rows}</tbody>
@@ -2501,12 +2516,12 @@
         if ($("roundCount")) $("roundCount").value = currentDepth().rounds;
         updateRunEstimate();
       } catch (error) {
-        $("runtimeStatus").textContent = `Runtime check failed: ${error}`;
+        $("runtimeStatus").textContent = `실행 환경 확인 실패: ${error}`;
       }
     }
 
     async function clearHistoryEntries() {
-      if (!confirm("Clear local run history?")) return;
+      if (!confirm("실행 기록을 모두 지울까요?")) return;
       try {
         const res = await fetch(`${API_BASE}/api/history/clear`, {method: "POST"});
         if (!res.ok) throw new Error(await res.text());
@@ -2599,7 +2614,7 @@
         el.style.pointerEvents = on ? "none" : "auto";
       }
       $("company").readOnly = on;
-      $("company").value = on ? "(AI auto-selects 5-8 companies from the event)" : selectedCompanies.join(", ");
+      $("company").value = on ? "(AI가 이벤트에서 기업 5~8개를 자동 선정)" : selectedCompanies.join(", ");
       updateRunEstimate();
     };
 

@@ -12,7 +12,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 def test_value_chain_tab_exposes_canvas_controls() -> None:
     html = (PROJECT_ROOT / "app" / "web" / "index.html").read_text(encoding="utf-8")
 
-    assert 'data-tab="interactions">Value Chain</button>' in html
+    assert 'data-tab="interactions">가치사슬</button>' in html
     assert 'id="valueChainCanvas"' in html
     assert 'id="valueChainAutoBtn"' in html
     assert 'id="valueChainResetBtn"' in html
