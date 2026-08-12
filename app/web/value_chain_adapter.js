@@ -585,6 +585,35 @@
       node.chainX = node.x;
       node.chainY = node.y;
     });
+    // Attach each company's profile/positioning to its node so the detail
+    // panel can say what the company actually is, not just its graph role.
+    const profileByName = {};
+    for (const entry of result.company_results || []) {
+      const simCompany = ((entry.simulation || {}).company || "").trim();
+      if (!simCompany) continue;
+      const profile = ((entry.context_bundle || {}).company_profile) || {};
+      profileByName[simCompany] = {business: profile.business_model || ""};
+    }
+    for (const comp of ((result.comparison || {}).companies) || []) {
+      const slot = profileByName[comp.company] = profileByName[comp.company] || {};
+      slot.position = comp.strategic_position || "";
+      slot.advantage = comp.main_advantage || "";
+      slot.vulnerability = comp.main_vulnerability || "";
+    }
+    const normName = (text) => String(text || "").toLowerCase().replace(/[^a-z0-9가-힣]/g, "");
+    nodes.forEach((node) => {
+      if (node.type !== "company") return;
+      const nodeKey = normName(node.name);
+      if (!nodeKey) return;
+      for (const [name, profile] of Object.entries(profileByName)) {
+        const key = normName(name);
+        if (key === nodeKey || key.startsWith(nodeKey) || nodeKey.startsWith(key)) {
+          node.profile = profile;
+          break;
+        }
+      }
+    });
+
     const verdict = buildVerdict(result.round_simulation, nodes);
     const sim = result.round_simulation || {};
     // The closing market state reads as bullets, so split it into lines for the panel.

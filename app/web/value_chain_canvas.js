@@ -353,18 +353,56 @@
       `;
     }
 
+    // Which company node does an impact sentence belong to? Impacts start
+    // with the company's name, so prefix-match against company nodes.
+    function nodeForImpactText(text) {
+      const normalized = String(text || "").toLowerCase().replace(/[^a-z0-9가-힣]/g, "");
+      let best = null;
+      for (const node of data.nodes) {
+        if (node.type !== "company") continue;
+        const key = String(node.name || "").toLowerCase().replace(/[^a-z0-9가-힣]/g, "");
+        if (key && normalized.startsWith(key) && (!best || key.length > best.key.length)) {
+          best = {node, key};
+        }
+      }
+      return best ? best.node : null;
+    }
+
+    function selectCompanyById(nodeId) {
+      const node = nodeById(nodeId);
+      if (!node) return;
+      selectedNodeId = node.id;
+      renderNodeDetail();
+      renderScenarioDetail();
+      scrollRoundLogTo(node.name);
+    }
+
     function renderScenarioDetail() {
       if (!data || !scenarioDetail) return;
       const scenario = data.scenarios.find((item) => item.key === activeScenarioKey);
       if (scenario) {
+        const impacts = (scenario.companyImpacts || []).slice(0, 8);
+        const impactsHtml = impacts.length
+          ? `
+            <div class="value-chain-list-title">기업별 영향 <span class="value-chain-muted" style="font-weight:400">— 누르면 가치사슬에서 강조</span></div>
+            <div class="vc-impacts">${impacts.map((text) => {
+              const node = nodeForImpactText(text);
+              const isSelected = node && node.id === selectedNodeId;
+              return `<div class="vc-impact${isSelected ? " sel" : ""}"${node ? ` data-node="${escapeHtml(node.id)}"` : ""}>${escapeHtml(text)}</div>`;
+            }).join("")}</div>`
+          : "";
         scenarioDetail.innerHTML = `
           <div class="value-chain-panel-title">${escapeHtml(scenario.name)}</div>
           <p><strong>확률:</strong> ${escapeHtml(scenario.probability || "-")}</p>
           <p>${escapeHtml(scenario.coreAssumption)}</p>
+          ${impactsHtml}
           ${listSection("발동 조건", scenario.triggerConditions)}
           ${listSection("시장 영향", scenario.marketImplications)}
           ${listSection("조기 신호", scenario.earlyIndicators)}
         `;
+        scenarioDetail.querySelectorAll(".vc-impact[data-node]").forEach((row) => {
+          row.onclick = () => selectCompanyById(row.dataset.node);
+        });
         return;
       }
       scenarioDetail.innerHTML = `
@@ -403,9 +441,20 @@
           `;
         }
       }
+      const profile = node.profile || {};
+      const profileHtml = (profile.business || profile.position)
+        ? `
+          <div class="value-chain-list-title">기업 개요</div>
+          ${profile.business ? `<p>${escapeHtml(profile.business)}</p>` : ""}
+          ${profile.position ? `<p class="value-chain-muted">${escapeHtml(profile.position)}</p>` : ""}
+          ${profile.advantage ? `<p><span style="color:#4ade80">강점</span> ${escapeHtml(profile.advantage)}</p>` : ""}
+          ${profile.vulnerability ? `<p><span style="color:#fca5a5">약점</span> ${escapeHtml(profile.vulnerability)}</p>` : ""}
+        `
+        : "";
       detail.innerHTML = `
         <div class="value-chain-panel-title">${escapeHtml(node.name)}</div>
         <p><strong>${escapeHtml(node.role)}</strong>${node.isBottleneck ? " · 병목" : ""}</p>
+        ${profileHtml}
         ${roundHtml}
         ${outlookHtml}
         <div class="value-chain-metrics">
@@ -744,8 +793,11 @@
       }
       drawEdges();
       drawFlows("trail");
-      drawNodes();
+      // Live flows sit above edges but below nodes: a long-range flow passes
+      // behind foreign companies instead of appearing to run them over. The
+      // hit itself is told by the target's flash ring and lit endpoints.
       drawFlows("live");
+      drawNodes();
       drawFlashes();
       drawBubbles();
       ctx.restore();
@@ -1578,6 +1630,7 @@
       const hit = nodeAtPoint(event.clientX, event.clientY);
       selectedNodeId = hit ? hit.id : "";
       renderNodeDetail();
+      renderScenarioDetail(); // keep the scenario panel's highlight in sync
       if (hit) {
         setPanel("node");
         // Pre-position the round log on this company for when it's opened.
