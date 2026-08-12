@@ -622,6 +622,25 @@
     };
   }
 
+  // Shared company→domain map: the 종합 cards and the canvas nodes both draw
+  // logos from it (favicon fetch, silent fallback to initials/plain nodes).
+  window.EpersonaCompanyDomains = {
+    "nvidia": "nvidia.com", "sk hynix": "skhynix.com", "samsung electronics": "samsung.com",
+    "tsmc": "tsmc.com", "google": "google.com", "microsoft": "microsoft.com", "apple": "apple.com",
+    "amd": "amd.com", "advanced micro devices": "amd.com", "micron": "micron.com",
+    "micron technology": "micron.com", "intel": "intel.com", "asml": "asml.com",
+    "amazon": "amazon.com", "meta": "meta.com", "alphabet": "abc.xyz", "qualcomm": "qualcomm.com",
+    "broadcom": "broadcom.com", "tesla": "tesla.com", "toyota": "toyota.com",
+    "hyundai": "hyundai.com", "현대차": "hyundai.com", "현대자동차": "hyundai.com",
+    "lg전자": "lge.co.kr", "포스코": "posco.co.kr", "셀트리온": "celltrion.com",
+    "celltrion": "celltrion.com", "삼성바이오로직스": "samsungbiologics.com",
+    "samsung biologics": "samsungbiologics.com", "pfizer": "pfizer.com", "novartis": "novartis.com",
+    "maersk": "maersk.com", "qatarenergy": "qatarenergy.qa", "saudi aramco": "aramco.com",
+    "exxon mobil": "exxonmobil.com", "shell": "shell.com", "chevron": "chevron.com",
+    "hapag-lloyd": "hapag-lloyd.com", "verizon": "verizon.com", "sk telecom": "sktelecom.com",
+    "sandisk": "sandisk.com", "western digital": "westerndigital.com", "kioxia": "kioxia.com",
+  };
+
   window.EpersonaValueChainAdapter = {
     build,
     normalize,

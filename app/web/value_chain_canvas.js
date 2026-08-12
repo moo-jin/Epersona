@@ -1160,6 +1160,28 @@
       });
     }
 
+    // Company logos inside nodes: fetched once per company, drawn only after
+    // load. No image (unknown company, offline, headless) means no change.
+    const logoCache = new Map();
+
+    function logoFor(name) {
+      const key = String(name || "").toLowerCase().trim();
+      const cached = logoCache.get(key);
+      if (cached) return cached.ready ? cached.img : null;
+      const entry = {img: null, ready: false};
+      logoCache.set(key, entry);
+      const domains = (typeof window !== "undefined" && window.EpersonaCompanyDomains) || {};
+      const domain = domains[key];
+      if (!domain || typeof Image === "undefined") return null;
+      const img = new Image();
+      img.onload = () => {
+        entry.img = img;
+        entry.ready = true;
+      };
+      img.src = `https://www.google.com/s2/favicons?domain=${domain}&sz=64`;
+      return null;
+    }
+
     // Screen scale of a node in the current view mode: geographic modes shrink
     // circles (dense metros further, via adapter geoScale) and the globe adds
     // perspective depth.
@@ -1212,6 +1234,21 @@
         ctx.arc(0, 0, node.radius - 8, 0, Math.PI * 2);
         ctx.stroke();
         ctx.globalAlpha = backSide ? 0.16 : dimmed ? 0.4 : 1;
+        if (node.type === "company") {
+          const logo = logoFor(node.name);
+          if (logo) {
+            const logoRadius = 12;
+            const logoY = -node.radius * 0.45;
+            ctx.save();
+            ctx.beginPath();
+            ctx.arc(0, logoY, logoRadius, 0, Math.PI * 2);
+            ctx.fillStyle = "#fff";
+            ctx.fill();
+            ctx.clip();
+            ctx.drawImage(logo, -logoRadius + 2, logoY - logoRadius + 2, logoRadius * 2 - 4, logoRadius * 2 - 4);
+            ctx.restore();
+          }
+        }
         if (outlook) {
           // The outlook arrow is a key signal and tiny, so it always draws.
           ctx.textAlign = "center";
@@ -1252,14 +1289,16 @@
         if (collides && !mustShow) return;
         placed.push(rect);
         ctx.save();
-        if (job.dimmed) ctx.globalAlpha = 0.45;
+        // While something is spotlighted or selected, background labels recede
+        // almost completely — the highlight should own the screen.
+        if (job.dimmed) ctx.globalAlpha = 0.15;
         ctx.translate(node.x, node.y);
         ctx.scale(scale, scale);
         ctx.textAlign = "center";
         ctx.fillStyle = "#ffffff";
         ctx.font = "bold 13px Segoe UI, Arial";
         haloText(node.name, 0, -2);
-        if (screenRadius >= 32 || mustShow) {
+        if (!job.dimmed && (screenRadius >= 32 || mustShow)) {
           ctx.fillStyle = node.color;
           ctx.font = "bold 8px Consolas, monospace";
           haloText(node.role.toUpperCase(), 0, 16, 3);
