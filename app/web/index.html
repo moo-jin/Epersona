@@ -84,6 +84,7 @@
       border-right: 1px solid var(--line);
     }
     .content {
+      grid-column: 2; /* stays in the main column even when the side is hidden */
       min-width: 0;
       padding: 18px 22px 30px;
     }
@@ -102,6 +103,17 @@
       opacity: .9;
     }
     /* Sidebar collapse: full-width stage on demand. */
+    #themeToggleBtn {
+      position: absolute;
+      top: 16px;
+      right: 44px;
+      z-index: 30;
+      background: transparent;
+      color: #64748b;
+      padding: 4px 8px;
+      font-size: 13px;
+    }
+    #themeToggleBtn:hover { color: #cbd5e1; box-shadow: none; filter: none; }
     #sideCollapseBtn {
       position: absolute;
       top: 16px;
@@ -1129,8 +1141,98 @@
       padding: 8px 14px;
       font-size: 12.5px;
     }
+
+    /* ── Light mode: the document turns light, the stage (canvas, intro,
+       value-chain panel) stays cinematic dark. ── */
+    body.light {
+      --bg: #f3f4f6;
+      --panel: #ffffff;
+      --surface: #ffffff;
+      --raised: #ffffff;
+      --line: rgba(15, 23, 42, .12);
+      --text: #1a202c;
+      --muted: #5f6b7a;
+      --primary: #0284c7;
+      --primary-soft: rgba(2, 132, 199, .1);
+      background: var(--bg);
+      color: var(--text);
+    }
+    body.light .side { background: #ffffff; }
+    body.light h1 { color: #0284c7; }
+    body.light label { color: #5f6b7a; }
+    body.light .checks label { color: #333e4c; }
+    body.light input, body.light textarea, body.light select {
+      background: #ffffff;
+      border-color: rgba(15, 23, 42, .18);
+    }
+    body.light input[readonly] { color: #5f6b7a; }
+    body.light button {
+      background: rgba(2, 132, 199, .1);
+      color: #0369a1;
+    }
+    body.light button.secondary { background: #eef0f3; color: #333e4c; }
+    body.light button.secondary.active {
+      background: rgba(2, 132, 199, .12);
+      color: #0369a1;
+      box-shadow: inset 0 0 0 1px rgba(2, 132, 199, .45);
+    }
+    body.light button.danger { background: rgba(220, 38, 38, .1); color: #b91c1c; }
+    body.light button:disabled { background: #e5e7eb; color: #9aa3ad; }
+    body.light #runBtn { box-shadow: 0 2px 10px rgba(2, 132, 199, .25); }
+    body.light .tab { color: #5f6b7a; }
+    body.light .tab:hover { background: rgba(15, 23, 42, .05); }
+    body.light .tab.active { background: #ffffff; color: #0369a1; box-shadow: 0 1px 6px rgba(15, 23, 42, .1); }
+    body.light .side-block, body.light details.advanced { background: #f6f7f9; }
+    body.light details.advanced summary { color: #5f6b7a; }
+    body.light .demo-strip { background: rgba(2, 132, 199, .07); }
+    body.light .demo-strip .demo-label { color: #0369a1; }
+    body.light .progress-banner { background: rgba(2, 132, 199, .07); }
+    body.light .progress-phase { color: #0369a1; }
+    body.light .pstep { color: #9aa3ad; }
+    body.light .pstep.done { color: #15803d; }
+    body.light .pstep.now { color: #0369a1; }
+    body.light .summary-strip { box-shadow: 0 1px 8px rgba(15, 23, 42, .08); }
+    body.light .summary-badge.ok { background: rgba(21, 128, 61, .1); color: #15803d; }
+    body.light .summary-badge.warn { background: rgba(180, 83, 9, .1); color: #b45309; }
+    body.light .summary-badge.info { background: rgba(2, 132, 199, .1); color: #0369a1; }
+    body.light .status { color: #333e4c; }
+    body.light pre { color: #2a323c; box-shadow: inset 0 0 0 1px rgba(15, 23, 42, .08); }
+    body.light .cache-table th { background: #f0f2f5; }
+    body.light .cache-badge { background: rgba(21, 128, 61, .1); color: #15803d; }
+    body.light .cache-badge.expired { background: rgba(220, 38, 38, .1); color: #b91c1c; }
+    body.light .data-fold summary { color: #7c8794; }
+    /* Briefing (종합) in document colors */
+    body.light .ov-root { color: #1a202c; }
+    body.light .ov-answer { color: #3b4552; }
+    body.light .ov-signals { color: #0369a1; }
+    body.light .ov-card { box-shadow: 0 1px 10px rgba(15, 23, 42, .08); }
+    body.light .ov-card-name .ov-kind { color: #7c8794; }
+    body.light .ov-conf-big { color: #1a202c; }
+    body.light .ov-conf-cap { color: #9aa3ad; }
+    body.light .ov-position, body.light .ov-conf { color: #4a5560; }
+    body.light .ov-round-text { color: #3b4552; }
+    body.light .ov-round-num { color: #5f6b7a; }
+    body.light .ov-empty { color: #7c8794; }
+    body.light .ov-timeline-toggle { background: #f0f2f5; color: #5f6b7a; }
+    body.light .ov-scenario-head, body.light .ov-headline { color: #1a202c; }
+    body.light .ov-scenario, body.light .ov-scenario-trigger { color: #4a5560; }
+    body.light .ov-more { color: #0f766e; }
+    body.light .skel { background: linear-gradient(100deg, #e9ebee 35%, #f4f5f7 48%, #e9ebee 61%); background-size: 300% 100%; }
+    body.light .skel-card { box-shadow: 0 1px 8px rgba(15, 23, 42, .06); }
+    /* Q&A drawer */
+    body.light #askDrawer { box-shadow: 0 12px 40px rgba(15, 23, 42, .25); }
+    body.light .ask-drawer-head { color: #1a202c; }
+    body.light .ask-q { background: rgba(2, 132, 199, .1); color: #0369a1; }
+    body.light .ask-a { color: #2a323c; }
+    body.light .ask-empty { color: #7c8794; }
+    body.light .ask-suggest button { background: #f0f2f5; color: #4a5560; border-color: rgba(15,23,42,.12); }
+    body.light .ask-pending { color: #0369a1; }
+    /* World bar keeps its inline tint but text follows the document */
+    body.light #worldBar { color: #333e4c; }
+
     @media (max-width: 1100px) {
       .app { grid-template-columns: 1fr; }
+      .content { grid-column: 1; }
       #sideResizer { display: none; }
       .side { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--line); }
       .value-chain-shell { grid-template-columns: 1fr; }
@@ -1175,6 +1277,7 @@
   </div>
   <div class="app">
   <aside class="side">
+    <button id="themeToggleBtn" type="button" title="라이트/다크 전환">☀</button>
     <button id="sideCollapseBtn" type="button" title="설정 패널 접기">◀</button>
     <h1 id="brandHome" title="처음 화면으로 돌아가기"><svg class="logo-globe" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="9.2"/><ellipse cx="12" cy="12" rx="4.2" ry="9.2"/><path d="M3.4 8.5h17.2M3.4 15.5h17.2"/></svg>Epersona<span class="h1-sub">Corporate Persona Simulator</span></h1>
     <div id="demoStrip" class="demo-strip" style="display:none">
@@ -2931,6 +3034,15 @@
       window.dispatchEvent(new Event("resize"));
       if (valueChainView) setTimeout(() => valueChainView.fitView(), 80);
     }
+    // Light/dark: the chrome flips, the stage stays cinematic.
+    function setTheme(light) {
+      document.body.classList.toggle("light", light);
+      localStorage.setItem("epersonaTheme", light ? "light" : "dark");
+      $("themeToggleBtn").textContent = light ? "🌙" : "☀";
+    }
+    $("themeToggleBtn").onclick = () => setTheme(!document.body.classList.contains("light"));
+    if (localStorage.getItem("epersonaTheme") === "light") setTheme(true);
+
     $("sideCollapseBtn").onclick = () => setSideCollapsed(true);
     $("sideExpandBtn").onclick = () => setSideCollapsed(false);
     if (localStorage.getItem("epersonaSideCollapsed") === "1") setSideCollapsed(true);
