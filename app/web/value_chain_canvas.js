@@ -336,8 +336,8 @@
         <ul>${scenarioLines.map((line) => `<li>${escapeHtml(line)}</li>`).join("")}</ul>
         ${winners.length || pressured.length ? `
         <div class="value-chain-metrics" style="margin-top:4px">
-          ${winners.length ? `<span style="color:#4ade80">▲ ${escapeHtml(winners.join(", "))}</span>` : ""}
-          ${pressured.length ? `<span style="color:#fca5a5">▼ ${escapeHtml(pressured.join(", "))}</span>` : ""}
+          ${winners.length ? `<span style="color:#f87171">▲ ${escapeHtml(winners.join(", "))}</span>` : ""}
+          ${pressured.length ? `<span style="color:#60a5fa">▼ ${escapeHtml(pressured.join(", "))}</span>` : ""}
         </div>` : ""}`
         : "";
       overview.innerHTML = `

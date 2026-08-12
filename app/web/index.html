@@ -15,6 +15,16 @@
       --primary: #38bdf8;
       --primary-soft: rgba(56, 189, 248, .12);
       --danger: #f87171;
+      /* Market direction follows Korean convention: 상승 = red, 하락 = blue. */
+      --up: #f87171;
+      --up-strong: #ff4d6d;
+      --down: #60a5fa;
+      --down-strong: #3b82f6;
+      /* Type scale: hero conclusion > section > body > meta. */
+      --fs-hero: 26px;
+      --fs-title: 15px;
+      --fs-body: 13.5px;
+      --fs-meta: 11px;
       --mono: Consolas, "SFMono-Regular", Menlo, monospace;
     }
     * { box-sizing: border-box; }
@@ -178,7 +188,20 @@
       padding: 12px 16px;
       margin: 0 0 12px;
     }
-    .progress-phase { font-size: 15px; font-weight: 700; color: #7dd3fc; }
+    /* Perplexity-style plan display: seeing the steps makes the wait legible. */
+    .progress-steps {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px 6px;
+      align-items: center;
+      font-size: 11.5px;
+      margin-bottom: 8px;
+    }
+    .pstep { color: #64748b; white-space: nowrap; }
+    .pstep.done { color: #4ade80; }
+    .pstep.now { color: #7dd3fc; font-weight: 700; }
+    .pstep-arrow { color: #334155; }
+    .progress-phase { font-size: var(--fs-title); font-weight: 700; color: #7dd3fc; }
     .progress-stats { font: 12.5px var(--mono); color: var(--muted); margin-top: 4px; }
     .summary-strip {
       border: 1px solid var(--line);
@@ -410,8 +433,34 @@
     }
     .ov-empty { color: #93a4b8; text-align: center; padding: 120px 20px; }
     .ov-head { margin-bottom: 18px; }
-    .ov-headline { font-size: 19px; font-weight: 800; line-height: 1.4; letter-spacing: -0.01em; }
-    .ov-answer { margin-top: 8px; font-size: 13.5px; line-height: 1.6; color: #b9c8da; max-width: 900px; }
+    .ov-headline { font-size: var(--fs-hero); font-weight: 800; line-height: 1.35; letter-spacing: -0.02em; max-width: 880px; }
+    .ov-verdict-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px 20px;
+      margin-top: 12px;
+      font-size: var(--fs-body);
+      font-weight: 700;
+    }
+    .ov-verdict-row .vr-up { color: var(--up); }
+    .ov-verdict-row .vr-down { color: var(--down); }
+    .ov-timeline-toggle {
+      margin-top: 8px;
+      padding: 5px 10px;
+      font-size: 11.5px;
+      background: rgba(15, 23, 42, .62);
+      border: 1px solid var(--line);
+      color: #94a3b8;
+      border-radius: 7px;
+    }
+    .ov-timeline-toggle:hover { color: #cbd5e1; }
+    .ov-cta-row { margin-top: 26px; text-align: center; }
+    .ov-cta {
+      padding: 12px 26px;
+      font-size: 14.5px;
+      border-radius: 10px;
+    }
+    .ov-answer { margin-top: 12px; font-size: 14.5px; line-height: 1.65; color: #c9d6e6; max-width: 860px; }
     .ov-signals { margin-top: 8px; font-size: 12px; color: #7dd3fc; }
     .ov-section-title {
       font: 700 11px var(--mono);
@@ -431,8 +480,8 @@
     .ov-card-name { font-weight: 700; font-size: 14.5px; }
     .ov-card-name .ov-kind { font-size: 11px; color: #94a3b8; font-weight: 500; margin-left: 4px; }
     .ov-outlook { font: 700 12.5px var(--mono); white-space: nowrap; }
-    .ov-outlook.up { color: #4ade80; }
-    .ov-outlook.down { color: #f87171; }
+    .ov-outlook.up { color: var(--up); }
+    .ov-outlook.down { color: var(--down); }
     .ov-outlook.neutral { color: #94a3b8; }
     .ov-position { margin-top: 6px; font-size: 12.5px; color: #b9c8da; line-height: 1.5; }
     .ov-conf { margin-top: 4px; font-size: 11px; color: #64748b; }
@@ -1028,6 +1077,7 @@
 
   <main class="content">
       <div id="progressBanner" class="progress-banner" style="display:none">
+        <div id="progressSteps" class="progress-steps"></div>
         <div id="progressPhase" class="progress-phase">준비 중...</div>
         <div id="progressStats" class="progress-stats"></div>
       </div>
@@ -1237,6 +1287,8 @@
         $("summaryStrip").style.display = "none";
         $("progressBanner").style.display = "";
         $("progressPhase").textContent = "준비 중...";
+        currentRunStep = 0;
+        renderProgressSteps();
         updateProgressStats();
         elapsedTimer = setInterval(() => {
           // Wall-clock based: even if ticks get starved, the next tick is accurate.
@@ -1777,6 +1829,12 @@
       if (eventName === "status") {
         setStatus(data);
         $("progressPhase").textContent = humanizeStatus(String(data));
+        const step = classifyRunStep(String(data));
+        // Monotonic: cache-hit messages must not walk the plan backwards.
+        if (step !== null && step > currentRunStep) {
+          currentRunStep = step;
+          renderProgressSteps();
+        }
         return;
       }
 
@@ -1877,10 +1935,10 @@
         headline = firstSentence(rounds.final_market_state) || firstSentence((data.comparison || {}).event_summary);
         answer = (data.comparison || {}).executive_answer || "";
         if (rounds.winners && rounds.winners.length) {
-          metaParts.push(`<span>유리: <b>${rounds.winners.slice(0, 3).join(", ")}</b></span>`);
+          metaParts.push(`<span style="color:var(--up)">▲ <b>${rounds.winners.slice(0, 3).join(", ")}</b></span>`);
         }
         if (rounds.losers_or_pressured_parties && rounds.losers_or_pressured_parties.length) {
-          metaParts.push(`<span>압박: <b>${rounds.losers_or_pressured_parties.slice(0, 3).join(", ")}</b></span>`);
+          metaParts.push(`<span style="color:var(--down)">▼ <b>${rounds.losers_or_pressured_parties.slice(0, 3).join(", ")}</b></span>`);
         }
         const signposts = ((data.scenario_branches || {}).key_signposts || []).slice(0, 2);
         if (signposts.length) {
@@ -1891,18 +1949,39 @@
         headline = firstSentence(sim.event_summary);
         answer = sim.executive_answer || "";
       }
-      $("summaryHeadline").textContent = headline;
-      $("summaryHeadline").style.display = headline ? "" : "none";
-      $("summaryAnswer").textContent = answer;
-      $("summaryAnswer").style.display = answer ? "" : "none";
+      // The strip is the trust layer only; the big conclusion lives in 종합,
+      // so headline/answer are not repeated here.
+      $("summaryHeadline").style.display = "none";
+      $("summaryAnswer").style.display = "none";
       $("summaryMeta").innerHTML = metaParts.join("");
       $("summaryMeta").style.display = metaParts.length ? "" : "none";
-      strip.style.display = badges.length || headline || answer ? "" : "none";
+      strip.style.display = badges.length || metaParts.length ? "" : "none";
     }
 
     // ── Progress storytelling: humanized phase + call counter ──
     let apiCallCount = 0;
     let lastLiveEstimate = null;
+    let currentRunStep = -1;
+    const RUN_STEPS = ["기업·이벤트 조사", "기업별 첫 수", "가치사슬 구성", "라운드 전개", "판정·시나리오"];
+
+    function classifyRunStep(text) {
+      if (/scenario|branch|formatting|verdict/i.test(text)) return 4;
+      if (/round|market simulation/i.test(text)) return 3;
+      if (/interaction graph|comparison/i.test(text)) return 2;
+      if (/simulating|consensus|structured corporate response/i.test(text)) return 1;
+      if (/select|cluster|competitor|macro|profile|event context|cache/i.test(text)) return 0;
+      return null;
+    }
+
+    function renderProgressSteps() {
+      const root = $("progressSteps");
+      if (!root) return;
+      root.innerHTML = RUN_STEPS.map((label, index) => {
+        const state = index < currentRunStep ? "done" : index === currentRunStep ? "now" : "todo";
+        const mark = state === "done" ? "✓" : state === "now" ? "●" : "○";
+        return `<span class="pstep ${state}">${mark} ${label}</span>`;
+      }).join('<span class="pstep-arrow">→</span>');
+    }
     const STATUS_TRANSLATIONS = [
       [/Auto-selecting/i, "이벤트에 중요한 기업들을 자동 선정하는 중..."],
       [/Auto-selected companies: (.+)/i, "기업 캐스팅 완료: $1"],
@@ -2025,6 +2104,14 @@
       const signals = (scenarios.key_signposts || []).slice(0, 3);
 
       let html = `<div class="ov-head"><div class="ov-headline">${escapeHtml(headline)}</div>`;
+      const winners = (rounds.winners || []).slice(0, 4);
+      const pressured = (rounds.losers_or_pressured_parties || []).slice(0, 4);
+      if (winners.length || pressured.length) {
+        html += `<div class="ov-verdict-row">`
+          + (winners.length ? `<span class="vr-up">▲ ${escapeHtml(winners.join(", "))}</span>` : "")
+          + (pressured.length ? `<span class="vr-down">▼ ${escapeHtml(pressured.join(", "))}</span>` : "")
+          + `</div>`;
+      }
       if (answer) html += `<div class="ov-answer">${escapeHtml(answer)}</div>`;
       if (signals.length) html += `<div class="ov-signals">관찰 신호: ${signals.map(escapeHtml).join(" · ")}</div>`;
       html += `</div>`;
@@ -2052,7 +2139,10 @@
         if (confidenceBits.length) html += `<div class="ov-conf">${confidenceBits.join(" · ")}</div>`;
         const timeline = roundsByActor[actor] || [];
         if (timeline.length) {
-          html += `<div class="ov-timeline">`;
+          // Collapsed by default: the card answers "how does this company end up",
+          // and the move-by-move record opens only when asked.
+          html += `<button class="ov-timeline-toggle" type="button">라운드 전개 ${timeline.length}수 보기 ▾</button>`;
+          html += `<div class="ov-timeline" hidden>`;
           for (const step of timeline) {
             const message = step.messages.length
               ? ` <span class="ov-msg">✉ ${escapeHtml(step.messages[0].to)}</span>` : "";
@@ -2087,7 +2177,19 @@
         }
         html += `</div>`;
       }
+      html += `<div class="ov-cta-row"><button class="ov-cta" type="button" id="ovOpenCanvas">▶ 가치사슬에서 전개 보기</button></div>`;
       root.innerHTML = html;
+      const canvasCta = root.querySelector("#ovOpenCanvas");
+      if (canvasCta) canvasCta.onclick = () => selectTab("interactions");
+      root.querySelectorAll(".ov-timeline-toggle").forEach((btn) => btn.onclick = () => {
+        const timeline = btn.nextElementSibling;
+        if (!timeline) return;
+        timeline.hidden = !timeline.hidden;
+        btn.textContent = btn.textContent.replace(
+          timeline.hidden ? "접기 ▴" : "보기 ▾",
+          timeline.hidden ? "보기 ▾" : "접기 ▴"
+        );
+      });
       root.querySelectorAll(".ov-more").forEach((btn) => btn.onclick = () => {
         const wrap = btn.parentElement;
         const shortEl = wrap.querySelector(".ov-t-short");

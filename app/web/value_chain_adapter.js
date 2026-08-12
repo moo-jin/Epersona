@@ -48,11 +48,12 @@
   };
 
   const OUTLOOK_META = {
-    strong_up: {color: "#22ff88", arrow: "▲▲", label: "Strong Up"},
-    up: {color: "#4ade80", arrow: "▲", label: "Up"},
+    // Korean market convention: 상승 = red, 하락 = blue.
+    strong_up: {color: "#ff4d6d", arrow: "▲▲", label: "Strong Up"},
+    up: {color: "#f87171", arrow: "▲", label: "Up"},
     neutral: {color: "#94a3b8", arrow: "→", label: "Neutral"},
-    down: {color: "#f87171", arrow: "▼", label: "Down"},
-    strong_down: {color: "#ff3355", arrow: "▼▼", label: "Strong Down"},
+    down: {color: "#60a5fa", arrow: "▼", label: "Down"},
+    strong_down: {color: "#3b82f6", arrow: "▼▼", label: "Strong Down"},
   };
 
   const BUCKETS = {
