@@ -510,6 +510,13 @@
 
     function addFlow(fromId, toId, beatIndex, isMessage) {
       if (!nodeById(fromId) || !nodeById(toId)) return;
+      // One flow per directed lane: stacking a new dash on an old trail (or an
+      // action and a message in the same beat) just smears into noise.
+      const existing = flows.find((flow) => flow.fromId === fromId && flow.toId === toId);
+      if (existing) {
+        if (existing.beatIndex === beatIndex) return; // action wins over message
+        flows = flows.filter((flow) => flow !== existing);
+      }
       const edge = data.edges.find((item) =>
         (item.from === fromId && item.to === toId) || (item.from === toId && item.to === fromId));
       const color = isMessage ? "#7dd3fc" : (edge && FLOW_COLORS[edge.relationship]) || "#60a5fa";
@@ -736,8 +743,9 @@
         drawStageLanes();
       }
       drawEdges();
-      drawFlows();
+      drawFlows("trail");
       drawNodes();
+      drawFlows("live");
       drawFlashes();
       drawBubbles();
       ctx.restore();
@@ -1176,29 +1184,37 @@
     // so causality reads on the edge itself. The current beat's flows are bright
     // and moving; past beats settle into a faint persistent tint so the round's
     // "who hit whom" stays reconstructable until the next round plays.
-    function drawFlows() {
+    // layer "trail": past beats, painted under the nodes as a faint record.
+    // layer "live": the current beat, painted OVER the nodes — at whole-board
+    // zoom the big circles would otherwise swallow most of the curve.
+    function drawFlows(layer) {
       const beatNow = currentBeatIndex();
       // While beats play, flows follow the beat; selection muting comes after.
       const selecting = !beatsPlaying() && Boolean(selectedNodeId && nodeById(selectedNodeId));
+      // Width and dash rhythm are screen-space: zooming out must not thin the
+      // flow into invisibility.
+      const zoomComp = Math.max(0.4, camera.zoom);
       flows.forEach((flow) => {
+        const live = flow.beatIndex === beatNow;
+        if (layer === "live" ? !live : live) return;
         const from = nodeById(flow.fromId);
         const to = nodeById(flow.toId);
         if (!from || !to) return;
         if (!isNodeVisible(from) || !isNodeVisible(to)) return;
         if (viewMode === "globe" && ((from.depth ?? 1) <= 0 || (to.depth ?? 1) <= 0)) return;
-        const live = flow.beatIndex === beatNow;
         const involvesSelection = flow.fromId === selectedNodeId || flow.toId === selectedNodeId;
         ctx.save();
         // Flows unrelated to the selected node go near-black with the edges.
         ctx.globalAlpha = selecting && !involvesSelection
           ? (live ? 0.08 : 0.04)
-          : live ? 0.95 : 0.32;
+          : live ? 0.95 : 0.35;
         ctx.strokeStyle = flow.color;
-        ctx.lineWidth = live ? (flow.isMessage ? 2 : 3.2) : 1.6;
-        ctx.setLineDash(live ? (flow.isMessage ? [4, 10] : [13, 9]) : [3, 7]);
-        ctx.lineDashOffset = flow.dashOffset;
+        ctx.lineWidth = (live ? (flow.isMessage ? 2.4 : 3.6) : 1.6) / zoomComp;
+        const dash = live ? (flow.isMessage ? [5, 9] : [14, 10]) : [3, 7];
+        ctx.setLineDash(dash.map((v) => v / zoomComp));
+        ctx.lineDashOffset = flow.dashOffset / zoomComp;
         ctx.shadowColor = flow.color;
-        ctx.shadowBlur = live ? 10 : 0;
+        ctx.shadowBlur = live ? 12 : 0;
         const dx = to.x - from.x;
         ctx.beginPath();
         ctx.moveTo(from.x, from.y);
