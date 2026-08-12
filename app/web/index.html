@@ -655,9 +655,51 @@
     #valueChainSummary {
       padding: 16px 16px 8px;
     }
-    /* ---- Q&A panel ---- */
-    #valueChainAskPanel { display: none; }
-    #valueChainAskPanel.active { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+    /* ---- Q&A drawer: floating, reachable from every tab ---- */
+    #askFab {
+      position: fixed;
+      right: 22px;
+      bottom: 22px;
+      z-index: 940;
+      display: none;
+      padding: 12px 18px;
+      border-radius: 999px;
+      font-size: 13.5px;
+      box-shadow: 0 6px 24px rgba(0, 0, 0, .45);
+    }
+    body.has-result #askFab { display: block; }
+    body.ask-open #askFab { display: none; }
+    #askDrawer {
+      position: fixed;
+      right: 22px;
+      bottom: 22px;
+      z-index: 945;
+      width: min(400px, calc(100vw - 44px));
+      height: min(560px, calc(100vh - 90px));
+      display: none;
+      flex-direction: column;
+      background: var(--raised);
+      border-radius: 16px;
+      padding: 14px 16px 16px;
+      box-shadow: 0 12px 40px rgba(0, 0, 0, .55);
+    }
+    body.ask-open #askDrawer { display: flex; }
+    .ask-drawer-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-weight: 700;
+      font-size: var(--fs-title);
+      color: #e5edf7;
+      margin-bottom: 8px;
+    }
+    .ask-drawer-head button {
+      background: transparent;
+      color: #64748b;
+      padding: 4px 8px;
+      font-size: 13px;
+    }
+    .ask-drawer-head button:hover { color: #cbd5e1; filter: none; }
     .ask-log {
       flex: 1;
       min-height: 120px;
@@ -721,7 +763,7 @@
     .ask-inputrow button { padding: 9px 14px; font-size: 12.5px; }
     .value-chain-panel-tabs {
       display: grid;
-      grid-template-columns: repeat(5, minmax(0, 1fr));
+      grid-template-columns: repeat(4, minmax(0, 1fr));
       gap: 6px;
       padding: 0 16px 10px;
       border-bottom: 1px solid rgba(148, 163, 184, .18);
@@ -1042,6 +1084,22 @@
       </div>
     </div>
   </div>
+  <!-- Q&A drawer: available from every tab once a result exists. -->
+  <button id="askFab" type="button" title="이 시뮬레이션에 질문하기">💬 질문</button>
+  <div id="askDrawer">
+    <div class="ask-drawer-head">
+      <span>이 시뮬레이션에 질문하기</span>
+      <button id="askCloseBtn" type="button">✕</button>
+    </div>
+    <div id="askLog" class="ask-log">
+      <div class="ask-empty">결과에 대해 물어보세요. 이 대화는 이번 실행에서 실제로 일어난 일만 근거로 답합니다.</div>
+    </div>
+    <div id="askSuggest" class="ask-suggest"></div>
+    <div class="ask-inputrow">
+      <input id="askInput" placeholder="예: SK hynix는 왜 강한 상승인가요?" autocomplete="off">
+      <button id="askSendBtn" type="button">질문</button>
+    </div>
+  </div>
   <div class="app">
   <aside class="side">
     <h1 id="brandHome" title="처음 화면으로 돌아가기">Epersona<span class="h1-sub">Corporate Persona Simulator</span></h1>
@@ -1206,7 +1264,6 @@
               <button class="value-chain-panel-tab" type="button" data-panel="scenario">시나리오</button>
               <button class="value-chain-panel-tab" type="button" data-panel="round">라운드</button>
               <button class="value-chain-panel-tab" type="button" data-panel="node">노드</button>
-              <button class="value-chain-panel-tab" type="button" data-panel="ask">질문</button>
             </div>
             <div class="value-chain-panel-body">
               <section id="valueChainOverviewPanel" class="value-chain-panel-section active" data-panel-section="overview">
@@ -1223,17 +1280,6 @@
               </section>
               <section id="valueChainNodePanel" class="value-chain-panel-section" data-panel-section="node">
                 <div id="valueChainDetail"></div>
-              </section>
-              <section id="valueChainAskPanel" class="value-chain-panel-section" data-panel-section="ask">
-                <div class="value-chain-panel-title">이 시뮬레이션에 질문하기</div>
-                <div id="askLog" class="ask-log">
-                  <div class="ask-empty">결과에 대해 물어보세요. 이 대화는 이번 실행에서 실제로 일어난 일만 근거로 답합니다.</div>
-                </div>
-                <div id="askSuggest" class="ask-suggest"></div>
-                <div class="ask-inputrow">
-                  <input id="askInput" placeholder="예: SK hynix는 왜 강한 상승인가요?" autocomplete="off">
-                  <button id="askSendBtn" type="button">질문</button>
-                </div>
               </section>
             </div>
           </aside>
@@ -1699,10 +1745,6 @@
       $("valueChainResetBtn").onclick = () => valueChainView.resetPlayback();
       $("valueChainTheaterBtn").onclick = () => enterTheater();
       $("theaterExitBtn").onclick = () => exitTheater();
-      $("askSendBtn").onclick = () => sendAsk();
-      $("askInput").addEventListener("keydown", (event) => {
-        if (event.key === "Enter") sendAsk();
-      });
     }
 
     // ---- Q&A panel: questions about the run currently on screen ----
@@ -2330,6 +2372,7 @@
     }
 
     function renderResult(data) {
+        document.body.classList.add("has-result");
         lastRunCompanies = selectedCompaniesFromResult(data);
         renderSummary(data);
         renderOverview(data);
@@ -2784,7 +2827,24 @@
     updateDepthHint();
     document.querySelectorAll(".tab[data-tab]").forEach((tab) => tab.onclick = () => selectTab(tab.dataset.tab));
     document.addEventListener("keydown", (event) => {
-      if (event.key === "Escape") exitTheater();
+      if (event.key === "Escape") {
+        if (document.body.classList.contains("ask-open")) {
+          document.body.classList.remove("ask-open");
+        } else {
+          exitTheater();
+        }
+      }
+    });
+
+    // Q&A drawer: one floating conversation, reachable from every tab.
+    $("askFab").onclick = () => {
+      document.body.classList.add("ask-open");
+      window.setTimeout(() => $("askInput").focus(), 60);
+    };
+    $("askCloseBtn").onclick = () => document.body.classList.remove("ask-open");
+    $("askSendBtn").onclick = () => sendAsk();
+    $("askInput").addEventListener("keydown", (event) => {
+      if (event.key === "Enter") sendAsk();
     });
 
     // ---- Sidebar width: drag the edge, double-click to reset ----
