@@ -3,7 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Corporate Persona Simulator</title>
+  <title>Epersona — 기업 페르소나 시뮬레이터</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌐</text></svg>">
   <style>
     :root {
       color-scheme: dark;
@@ -30,6 +31,18 @@
       --mono: Consolas, "SFMono-Regular", Menlo, monospace;
     }
     * { box-sizing: border-box; }
+    /* Slim, quiet scrollbars everywhere. */
+    * { scrollbar-width: thin; scrollbar-color: #263650 transparent; }
+    ::-webkit-scrollbar { width: 9px; height: 9px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb {
+      background: #263650;
+      border-radius: 999px;
+      border: 2px solid transparent;
+      background-clip: padding-box;
+    }
+    ::-webkit-scrollbar-thumb:hover { background: #35496b; background-clip: padding-box; border: 2px solid transparent; }
+    ::-webkit-scrollbar-corner { background: transparent; }
     body {
       margin: 0;
       background:
@@ -806,11 +819,25 @@
     .value-chain-muted {
       color: #94a3b8;
     }
+    /* Raw graph dump folds away — the canvas and side panel carry the story. */
+    .data-fold { margin-top: 10px; }
+    .data-fold summary {
+      cursor: pointer;
+      list-style: none;
+      font-size: 12px;
+      color: #64748b;
+      padding: 4px 2px;
+      user-select: none;
+    }
+    .data-fold summary::-webkit-details-marker { display: none; }
+    .data-fold summary::after { content: " ▾"; }
+    .data-fold[open] summary::after { content: " ▴"; }
+    .data-fold summary:hover { color: #94a3b8; }
     .interaction-text {
-      height: 180px;
-      border: 1px solid var(--line);
-      border-top: 0;
-      border-radius: 0 0 10px 10px;
+      height: 220px;
+      border: 0;
+      border-radius: 10px;
+      margin-top: 6px;
     }
     .value-chain-output .value-chain-shell {
       border: 1px solid var(--line);
@@ -1187,7 +1214,10 @@
             </div>
           </aside>
         </div>
-        <pre id="interactionText" class="interaction-text">The interaction graph will appear here.</pre>
+        <details class="data-fold">
+          <summary>그래프 원본 데이터 보기</summary>
+          <pre id="interactionText" class="interaction-text">실행하면 그래프 원본 데이터가 여기에 표시됩니다.</pre>
+        </details>
       </div>
       <pre id="rounds" class="output">라운드 시뮬레이션 기록이 여기에 표시됩니다.</pre>
       <pre id="scenarios" class="output">시나리오 분기가 여기에 표시됩니다.</pre>

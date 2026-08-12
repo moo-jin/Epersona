@@ -847,10 +847,10 @@
         roundedRect(ctx, x, y, width, height, 18);
         ctx.fill();
         ctx.stroke();
-        ctx.fillStyle = "rgba(229,237,247,0.5)";
+        ctx.fillStyle = "rgba(229,237,247,0.6)";
         ctx.font = "bold 12px Consolas, monospace";
         ctx.textAlign = "left";
-        ctx.fillText(STAGE_LANE_LABELS[stage] || stage.toUpperCase(), x + 14, y + 20);
+        haloText(STAGE_LANE_LABELS[stage] || stage.toUpperCase(), x + 14, y + 20);
         ctx.restore();
       });
       // Flow arrow along the top: upstream -> market reading direction.
@@ -1073,7 +1073,7 @@
           ctx.fillStyle = active ? edge.color : "rgba(255,255,255,0.42)";
           ctx.font = "9px Consolas, monospace";
           ctx.textAlign = "center";
-          ctx.fillText(edge.label, (from.x + to.x) / 2, (from.y + to.y) / 2 - 8);
+          haloText(edge.label, (from.x + to.x) / 2, (from.y + to.y) / 2 - 8, 3);
         }
         ctx.restore();
       });
@@ -1208,7 +1208,7 @@
           ctx.textAlign = "center";
           ctx.fillStyle = outlook.color;
           ctx.font = "bold 13px Segoe UI, Arial";
-          ctx.fillText(outlook.arrow, 0, node.isBottleneck ? node.radius + 22 : -node.radius - 12);
+          haloText(outlook.arrow, 0, node.isBottleneck ? node.radius + 22 : -node.radius - 12);
         }
         ctx.restore();
         if (!backSide) labelJobs.push({node, scale, active, selected, dimmed});
@@ -1249,21 +1249,21 @@
         ctx.textAlign = "center";
         ctx.fillStyle = "#ffffff";
         ctx.font = "bold 13px Segoe UI, Arial";
-        ctx.fillText(node.name, 0, -2);
+        haloText(node.name, 0, -2);
         if (screenRadius >= 32 || mustShow) {
           ctx.fillStyle = node.color;
           ctx.font = "bold 8px Consolas, monospace";
-          ctx.fillText(node.role.toUpperCase(), 0, 16);
+          haloText(node.role.toUpperCase(), 0, 16, 3);
           if (viewMode !== "chain" && node.hqCountry && (node.depth === undefined || node.depth > 0)) {
             ctx.fillStyle = "rgba(229,237,247,0.55)";
             ctx.font = "9px Consolas, monospace";
-            ctx.fillText(node.hqCountry.toUpperCase(), 0, node.radius + 14);
+            haloText(node.hqCountry.toUpperCase(), 0, node.radius + 14, 3);
           }
         }
         if (node.isBottleneck) {
           ctx.fillStyle = "#fca5a5";
           ctx.font = "bold 9px Consolas, monospace";
-          ctx.fillText("병목", 0, -node.radius - 12);
+          haloText("병목", 0, -node.radius - 12, 3);
         }
         ctx.restore();
       });
@@ -1317,6 +1317,17 @@
       });
       if (line) lines.push(line);
       return lines.slice(0, 5);
+    }
+
+    // Text on a busy canvas: a dark halo keeps labels readable over edges.
+    function haloText(text, x, y, haloWidth) {
+      ctx.save();
+      ctx.lineJoin = "round";
+      ctx.lineWidth = haloWidth || 4;
+      ctx.strokeStyle = "rgba(5, 8, 13, 0.88)";
+      ctx.strokeText(text, x, y);
+      ctx.restore();
+      ctx.fillText(text, x, y);
     }
 
     function roundedRect(context, x, y, width, height, radius) {
