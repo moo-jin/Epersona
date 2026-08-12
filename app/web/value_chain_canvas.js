@@ -55,6 +55,7 @@
     let companiesOnly = false;
     let viewMode = "chain"; // chain | map | globe
     let globeTheta = 0;
+    let globeThetaTarget = null; // playback: rotate the acting company to face front
     let globeSpinPauseUntil = 0;
     const GLOBE_RADIUS = 400;
     const GLOBE_TILT = 0.42;
@@ -83,6 +84,7 @@
 
     function applyViewMode(mode) {
       viewMode = mode === "map" || mode === "globe" ? mode : "chain";
+      globeThetaTarget = null;
       if (data) {
         data.nodes.forEach((node) => {
           node.depth = undefined;
@@ -529,12 +531,29 @@
         addFlow(beat.actorId, message.targetId, index, true);
         flashes.push({nodeId: message.targetId, t: 0});
       });
-      // The camera follows the story: each beat frames its actor and targets.
-      focusOnNodes(
-        [beat.actorId, ...beat.targets, ...beat.messages.map((message) => message.targetId)],
-        0.8,
-        1.35
-      );
+      // The camera follows the story. On the globe, participants sit on a
+      // sphere — no bounding box can frame them — so instead the globe itself
+      // rotates the acting company to face the viewer.
+      const actorNode = nodeById(beat.actorId);
+      if (viewMode === "globe" && actorNode && actorNode.geoLat !== null && actorNode.geoLat !== undefined) {
+        globeThetaTarget = -actorNode.geoLon * Math.PI / 180;
+        // Where the actor will sit once the rotation lands (front: lo = 0).
+        const la = (actorNode.geoLat * Math.PI) / 180;
+        const finalY = -GLOBE_RADIUS * (Math.sin(la) * Math.cos(GLOBE_TILT) - Math.cos(la) * Math.sin(GLOBE_TILT));
+        const rect = canvas.getBoundingClientRect();
+        if (rect.width >= 2) {
+          const zoom = Math.max(0.75, Math.min(1.0, camera.targetZoom));
+          camera.targetZoom = zoom;
+          camera.targetX = rect.width / 2;
+          camera.targetY = rect.height / 2 - finalY * zoom * 0.6;
+        }
+      } else {
+        focusOnNodes(
+          [beat.actorId, ...beat.targets, ...beat.messages.map((message) => message.targetId)],
+          0.8,
+          1.35
+        );
+      }
     }
 
     function currentBeatIndex() {
@@ -658,9 +677,16 @@
       camera.zoom += (camera.targetZoom - camera.zoom) * 0.12;
       if (viewMode === "globe") {
         // Auto-spin resumes a moment after the user stops dragging.
-        // The globe holds still while a round plays — the camera is telling a
-        // story and the stage must not rotate out from under it.
-        if (!dragging && !beatsPlaying() && performance.now() > globeSpinPauseUntil) {
+        // The globe holds still while a round plays — except to swing the
+        // acting company around to face the viewer.
+        if (globeThetaTarget !== null && !dragging) {
+          const diff = Math.atan2(
+            Math.sin(globeThetaTarget - globeTheta),
+            Math.cos(globeThetaTarget - globeTheta)
+          );
+          globeTheta += diff * Math.min(1, dt * 5);
+          if (Math.abs(diff) < 0.01) globeTheta = globeThetaTarget;
+        } else if (!dragging && !beatsPlaying() && performance.now() > globeSpinPauseUntil) {
           globeTheta += dt * 0.1;
         }
         updateGlobePositions();
@@ -677,6 +703,7 @@
         if (!beatsPlaying() && beatsActivated >= beats.length && activeNodeIds.length) {
           activeNodeIds = [];
           activeEdgeKeys = [];
+          globeThetaTarget = null;
           fitView();
         }
       }
@@ -1590,6 +1617,7 @@
         stopAutoPlay();
         activeNodeIds = [];
         activeEdgeKeys = [];
+        globeThetaTarget = null;
         bubbles = [];
         flows = [];
         flashes = [];
