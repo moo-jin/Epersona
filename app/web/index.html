@@ -601,8 +601,8 @@
     .ov-round-num {
       flex: 0 0 auto;
       font: 700 10.5px var(--mono);
-      color: #38bdf8;
-      border: 1px solid rgba(56,189,248,.35);
+      color: #9aa3ad;
+      border: 1px solid rgba(255, 255, 255, .22);
       border-radius: 5px;
       padding: 1px 5px;
       height: fit-content;
@@ -623,10 +623,9 @@
     .ov-more:hover { text-decoration: underline; }
     .ov-scenarios { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
     .ov-scenario {
-      border: 1px solid rgba(148, 163, 184, .22);
-      background: rgba(11, 17, 28, .92);
-      border-radius: 10px;
-      padding: 12px 14px;
+      background: var(--raised);
+      border-radius: 14px;
+      padding: 14px 16px;
       font-size: 12.5px;
     }
     .ov-scenario-kind { font: 700 10.5px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: #94a3b8; }
@@ -1239,11 +1238,16 @@
     body.light .ov-conf-cap { color: #9aa3ad; }
     body.light .ov-position, body.light .ov-conf { color: #4a5560; }
     body.light .ov-round-text { color: #3b4552; }
-    body.light .ov-round-num { color: #5f6b7a; }
+    body.light .ov-round-num { color: #5f6b7a; border-color: rgba(15, 23, 42, .2); }
     body.light .ov-empty { color: #7c8794; }
     body.light .ov-timeline-toggle { background: #f0f2f5; color: #5f6b7a; }
     body.light .ov-scenario-head, body.light .ov-headline { color: #1a202c; }
-    body.light .ov-scenario, body.light .ov-scenario-trigger { color: #4a5560; }
+    body.light .ov-scenario { background: #ffffff; box-shadow: 0 1px 10px rgba(15, 23, 42, .08); color: #4a5560; }
+    body.light .ov-scenario-kind { color: #7c8794; }
+    body.light .ov-scenario-trigger { color: #4a5560; }
+    body.light .ov-prob.high { color: #15803d; }
+    body.light .ov-prob.medium { color: #b45309; }
+    body.light .ov-prob.low { color: #7c8794; }
     body.light .ov-more { color: #0f766e; }
     body.light .skel { background: linear-gradient(100deg, #e9ebee 35%, #f4f5f7 48%, #e9ebee 61%); background-size: 300% 100%; }
     body.light .skel-card { box-shadow: 0 1px 8px rgba(15, 23, 42, .06); }
