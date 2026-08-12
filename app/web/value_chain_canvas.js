@@ -809,15 +809,19 @@
       const round = data.rounds[currentRoundIndex];
       const title = String(round.title || "").slice(0, 60);
       ctx.save();
-      ctx.fillStyle = "rgba(5,8,13,0.78)";
-      ctx.fillRect(0, 0, rect.width, 34);
-      ctx.fillStyle = "#e5edf7";
-      ctx.font = "bold 14px Segoe UI, Arial";
+      ctx.fillStyle = "rgba(5,8,13,0.85)";
+      ctx.fillRect(0, 0, rect.width, 44);
+      // The round number is the anchor: a bright pill no one can miss.
+      ctx.fillStyle = "rgba(56,189,248,0.16)";
+      roundedRect(ctx, 12, 9, 116, 26, 13);
+      ctx.fill();
+      ctx.fillStyle = "#7dd3fc";
+      ctx.font = "bold 15px 'Pretendard Variable', 'Segoe UI', Arial";
       ctx.textAlign = "left";
-      ctx.fillText(`라운드 ${round.number}/${data.rounds.length}`, 14, 22);
-      ctx.fillStyle = "rgba(229,237,247,0.72)";
-      ctx.font = "12.5px Segoe UI, Arial";
-      ctx.fillText(title, 118, 22);
+      ctx.fillText(`라운드 ${round.number} / ${data.rounds.length}`, 22, 28);
+      ctx.fillStyle = "rgba(229,237,247,0.85)";
+      ctx.font = "13px 'Pretendard Variable', 'Segoe UI', Arial";
+      ctx.fillText(title, 142, 28);
       // Beat progress dots along the banner's right edge.
       const beatNow = currentBeatIndex();
       beats.forEach((beat, index) => {
@@ -825,7 +829,7 @@
           ? (index === beatNow ? "#67e8f9" : "rgba(229,237,247,0.55)")
           : "rgba(229,237,247,0.18)";
         ctx.beginPath();
-        ctx.arc(rect.width - 16 - (beats.length - 1 - index) * 14, 17, 3.4, 0, Math.PI * 2);
+        ctx.arc(rect.width - 16 - (beats.length - 1 - index) * 14, 22, 3.4, 0, Math.PI * 2);
         ctx.fill();
       });
       ctx.restore();
@@ -1396,7 +1400,7 @@
           // The outlook arrow is a key signal and tiny, so it always draws.
           ctx.textAlign = "center";
           ctx.fillStyle = outlook.color;
-          ctx.font = "bold 13px Segoe UI, Arial";
+          ctx.font = "bold 13px 'Pretendard Variable', 'Segoe UI', Arial";
           haloText(outlook.arrow, 0, node.isBottleneck ? node.radius + 22 : -node.radius - 12);
         }
         ctx.restore();
@@ -1422,7 +1426,7 @@
         const mustShow = active || selected;
         const screenRadius = node.radius * scale * camera.zoom;
         if (!mustShow && screenRadius < 24 && labelPriority(job) < 3) return;
-        ctx.font = "bold 13px Segoe UI, Arial";
+        ctx.font = "bold 13px 'Pretendard Variable', 'Segoe UI', Arial";
         const width = Math.max(ctx.measureText(node.name).width + 18, 64) * scale;
         const height = 46 * scale;
         const rect = {x: node.x - width / 2, y: node.y - height / 2, w: width, h: height};
@@ -1439,7 +1443,7 @@
         ctx.scale(scale, scale);
         ctx.textAlign = "center";
         ctx.fillStyle = "#ffffff";
-        ctx.font = "bold 13px Segoe UI, Arial";
+        ctx.font = "bold 13px 'Pretendard Variable', 'Segoe UI', Arial";
         haloText(node.name, 0, -2);
         if (!job.dimmed && (screenRadius >= 32 || mustShow)) {
           ctx.fillStyle = node.color;
@@ -1485,7 +1489,7 @@
         ctx.stroke();
         ctx.shadowBlur = 0;
         ctx.fillStyle = "#e5edf7";
-        ctx.font = "11.5px Segoe UI, Arial";
+        ctx.font = "11.5px 'Pretendard Variable', 'Segoe UI', Arial";
         ctx.textAlign = "left";
         lines.forEach((line, index) => ctx.fillText(line, x + 12, y + 20 + index * 17));
         ctx.restore();
@@ -1496,7 +1500,7 @@
       const words = String(text || "").split(/\s+/);
       const lines = [];
       let line = "";
-      ctx.font = "11.5px Segoe UI, Arial";
+      ctx.font = "11.5px 'Pretendard Variable', 'Segoe UI', Arial";
       words.forEach((word) => {
         const test = `${line} ${word}`.trim();
         if (ctx.measureText(test).width > maxWidth && line) {

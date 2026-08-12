@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Epersona — 기업 페르소나 시뮬레이터</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌐</text></svg>">
   <style>
     :root {
@@ -18,8 +19,8 @@
       --line: rgba(255, 255, 255, .09);
       --text: #e8eaed;
       --muted: #9aa3ad;
-      --primary: #38bdf8;
-      --primary-soft: rgba(56, 189, 248, .12);
+      --primary: #8b5cf6;
+      --primary-soft: rgba(139, 92, 246, .14);
       --danger: #f87171;
       /* Market direction follows Korean convention: 상승 = red, 하락 = blue. */
       --up: #f87171;
@@ -32,6 +33,7 @@
       --fs-body: 13.5px;
       --fs-meta: 11px;
       --mono: Consolas, "SFMono-Regular", Menlo, monospace;
+      --font: "Pretendard Variable", Pretendard, "Noto Sans KR", "Malgun Gothic", "Segoe UI", sans-serif;
     }
     * { box-sizing: border-box; }
     /* Slim, quiet scrollbars everywhere. */
@@ -53,7 +55,7 @@
         radial-gradient(circle at 90% 85%, rgba(168, 85, 247, .03), transparent 32%),
         var(--bg);
       color: var(--text);
-      font-family: "Segoe UI", Arial, sans-serif;
+      font-family: var(--font);
     }
     /* Value chain center stage; settings live in a left sidebar (drag-resizable). */
     .app {
@@ -72,7 +74,7 @@
     }
     #sideResizer:hover,
     #sideResizer.dragging {
-      background: rgba(56, 189, 248, .35);
+      background: rgba(139, 92, 246, .4);
     }
     .side {
       position: sticky;
@@ -91,7 +93,7 @@
     h1 {
       font-size: 19px;
       margin: 0 0 14px;
-      color: #67e8f9;
+      color: #a78bfa;
       letter-spacing: .02em;
       cursor: pointer;
       user-select: none;
@@ -136,6 +138,7 @@
       border-radius: 9px;
     }
     body.side-collapsed .app { grid-template-columns: 0 minmax(0, 1fr); }
+    body.side-collapsed .content { padding-top: 60px; }
     body.side-collapsed .side, body.side-collapsed #sideResizer { display: none; }
     body.side-collapsed #sideExpandBtn { display: block; }
     h1 .h1-sub {
@@ -153,7 +156,7 @@
     }
     label {
       display: block;
-      font: 700 12px "Segoe UI", Arial, sans-serif;
+      font: 700 12px var(--font);
       color: #93a8bf;
       margin: 20px 0 7px;
     }
@@ -167,14 +170,14 @@
       font: 13.5px var(--mono);
     }
     input:focus, textarea:focus, select:focus {
-      outline: 1px solid rgba(56, 189, 248, .55);
-      border-color: rgba(56, 189, 248, .55);
+      outline: 1px solid rgba(139, 92, 246, .6);
+      border-color: rgba(139, 92, 246, .6);
     }
     input[readonly] { color: #9fb2c8; }
     textarea {
       min-height: 96px;
       resize: vertical;
-      font-family: "Segoe UI", Arial, sans-serif;
+      font-family: var(--font);
       font-size: 13.5px;
       line-height: 1.5;
     }
@@ -233,18 +236,18 @@
       flex-wrap: wrap;
       gap: 8px;
       align-items: center;
-      background: rgba(56, 189, 248, .07);
+      background: rgba(139, 92, 246, .08);
       border: 0;
       border-radius: 10px;
       padding: 10px 12px;
       margin: 0 0 16px;
       font-size: 12.5px;
     }
-    .demo-strip .demo-label { color: #7dd3fc; font-weight: 600; }
+    .demo-strip .demo-label { color: #c9b8fd; font-weight: 600; }
     .demo-strip button { padding: 6px 12px; font-size: 12.5px; }
     .progress-banner {
       border: 0;
-      background: rgba(56, 189, 248, .07);
+      background: rgba(139, 92, 246, .08);
       border-radius: 12px;
       padding: 14px 18px;
       margin: 0 0 16px;
@@ -260,9 +263,9 @@
     }
     .pstep { color: #64748b; white-space: nowrap; }
     .pstep.done { color: #4ade80; }
-    .pstep.now { color: #7dd3fc; font-weight: 700; }
+    .pstep.now { color: #c9b8fd; font-weight: 700; }
     .pstep-arrow { color: #334155; }
-    .progress-phase { font-size: var(--fs-title); font-weight: 700; color: #7dd3fc; }
+    .progress-phase { font-size: var(--fs-title); font-weight: 700; color: #c9b8fd; }
     .progress-stats { font: 12.5px var(--mono); color: var(--muted); margin-top: 4px; }
     .summary-strip {
       border: 0;
@@ -282,7 +285,7 @@
     }
     .summary-badge.ok { background: rgba(74, 222, 128, .14); color: #4ade80; }
     .summary-badge.warn { background: rgba(250, 204, 21, .13); color: #facc15; }
-    .summary-badge.info { background: var(--primary-soft); color: #7dd3fc; }
+    .summary-badge.info { background: var(--primary-soft); color: #c9b8fd; }
     .summary-headline { font-size: 16px; font-weight: 700; margin-bottom: 6px; }
     .summary-answer { font-size: 14px; line-height: 1.55; }
     .summary-meta { margin-top: 10px; font-size: 12.5px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 14px; }
@@ -290,8 +293,8 @@
     button {
       border: 0;
       border-radius: 9px;
-      background: rgba(14, 116, 144, .32);
-      color: #7ddcf9;
+      background: rgba(109, 40, 217, .3);
+      color: #c9b8fd;
       padding: 9px 15px;
       font-weight: 700;
       font-size: 13px;
@@ -311,9 +314,9 @@
       color: #cbd5e1;
     }
     button.secondary.active {
-      background: rgba(14, 116, 144, .32);
-      color: #7ddcf9;
-      box-shadow: inset 0 0 0 1px rgba(56, 189, 248, .5);
+      background: rgba(109, 40, 217, .3);
+      color: #c9b8fd;
+      box-shadow: inset 0 0 0 1px rgba(139, 92, 246, .55);
     }
     button.danger {
       background: rgba(159, 47, 47, .28);
@@ -322,7 +325,7 @@
     #runBtn {
       padding: 11px 22px;
       font-size: 14.5px;
-      box-shadow: 0 0 18px rgba(56, 189, 248, .22);
+      box-shadow: 0 0 18px rgba(139, 92, 246, .3);
     }
     .checks label {
       display: inline-flex;
@@ -330,7 +333,7 @@
       margin: 0 10px 6px 0;
       align-items: center;
       white-space: nowrap;
-      font: 400 12.5px "Segoe UI", Arial, sans-serif;
+      font: 400 12.5px var(--font);
       letter-spacing: 0;
       text-transform: none;
       color: #cbd5e1;
@@ -391,7 +394,7 @@
     .tab:hover { background: rgba(255, 255, 255, .05); filter: none; }
     .tab.active {
       background: var(--raised);
-      color: #67e8f9;
+      color: #c9b8fd;
       font-weight: 700;
     }
     .tab.more-toggle { color: #64748b; }
@@ -535,9 +538,9 @@
       border-radius: 10px;
     }
     .ov-answer { margin-top: 12px; font-size: 14.5px; line-height: 1.65; color: #c9d6e6; max-width: 860px; }
-    .ov-signals { margin-top: 8px; font-size: 12px; color: #7dd3fc; }
+    .ov-signals { margin-top: 8px; font-size: 12px; color: #c9b8fd; }
     .ov-section-title {
-      font: 700 12px "Segoe UI", Arial, sans-serif;
+      font: 700 12px var(--font);
       letter-spacing: .06em;
       color: #64748b;
       margin: 32px 0 12px;
@@ -790,9 +793,9 @@
     .ask-empty { color: #94a3b8; font-size: 12.5px; line-height: 1.6; }
     .ask-turn { margin-bottom: 12px; font-size: 12.5px; line-height: 1.6; }
     .ask-q {
-      color: #67e8f9;
+      color: #c9b8fd;
       font-weight: 700;
-      background: rgba(14, 116, 144, .18);
+      background: rgba(109, 40, 217, .2);
       border-radius: 8px;
       padding: 7px 10px;
       margin-bottom: 6px;
@@ -839,7 +842,7 @@
     }
     .ask-suggest button:hover { border-color: var(--primary); color: #7dd3fc; }
     .ask-inputrow { display: flex; gap: 6px; }
-    .ask-inputrow input { flex: 1; font: 12.5px "Segoe UI", Arial, sans-serif; padding: 9px 11px; }
+    .ask-inputrow input { flex: 1; font: 12.5px var(--font); padding: 9px 11px; }
     .ask-inputrow button { padding: 9px 14px; font-size: 12.5px; }
     .value-chain-panel-tabs {
       display: grid;
@@ -1090,7 +1093,7 @@
       color: #e5edf7;
       border-radius: 12px;
       padding: 15px 18px;
-      font: 15px "Segoe UI", Arial, sans-serif;
+      font: 15px var(--font);
       box-shadow: 0 0 30px rgba(56, 189, 248, .12);
     }
     .intro-inputrow input:focus { outline: none; border-color: #38bdf8; }
@@ -1168,13 +1171,13 @@
       --line: rgba(15, 23, 42, .12);
       --text: #1a202c;
       --muted: #5f6b7a;
-      --primary: #0284c7;
-      --primary-soft: rgba(2, 132, 199, .1);
+      --primary: #7c3aed;
+      --primary-soft: rgba(124, 58, 237, .1);
       background: var(--bg);
       color: var(--text);
     }
     body.light .side { background: #ffffff; }
-    body.light h1 { color: #0284c7; }
+    body.light h1 { color: #6d28d9; }
     body.light label { color: #5f6b7a; }
     body.light .checks label { color: #333e4c; }
     body.light input, body.light textarea, body.light select {
@@ -1183,34 +1186,34 @@
     }
     body.light input[readonly] { color: #5f6b7a; }
     body.light button {
-      background: rgba(2, 132, 199, .1);
-      color: #0369a1;
+      background: rgba(124, 58, 237, .1);
+      color: #6d28d9;
     }
     body.light button.secondary { background: #eef0f3; color: #333e4c; }
     body.light button.secondary.active {
-      background: rgba(2, 132, 199, .12);
-      color: #0369a1;
-      box-shadow: inset 0 0 0 1px rgba(2, 132, 199, .45);
+      background: rgba(124, 58, 237, .12);
+      color: #6d28d9;
+      box-shadow: inset 0 0 0 1px rgba(124, 58, 237, .45);
     }
     body.light button.danger { background: rgba(220, 38, 38, .1); color: #b91c1c; }
     body.light button:disabled { background: #e5e7eb; color: #9aa3ad; }
-    body.light #runBtn { box-shadow: 0 2px 10px rgba(2, 132, 199, .25); }
+    body.light #runBtn { box-shadow: 0 2px 10px rgba(124, 58, 237, .25); }
     body.light .tab { color: #5f6b7a; }
     body.light .tab:hover { background: rgba(15, 23, 42, .05); }
-    body.light .tab.active { background: #ffffff; color: #0369a1; box-shadow: 0 1px 6px rgba(15, 23, 42, .1); }
+    body.light .tab.active { background: #ffffff; color: #6d28d9; box-shadow: 0 1px 6px rgba(15, 23, 42, .1); }
     body.light .side-block, body.light details.advanced { background: #f6f7f9; }
     body.light details.advanced summary { color: #5f6b7a; }
-    body.light .demo-strip { background: rgba(2, 132, 199, .07); }
-    body.light .demo-strip .demo-label { color: #0369a1; }
-    body.light .progress-banner { background: rgba(2, 132, 199, .07); }
-    body.light .progress-phase { color: #0369a1; }
+    body.light .demo-strip { background: rgba(124, 58, 237, .07); }
+    body.light .demo-strip .demo-label { color: #6d28d9; }
+    body.light .progress-banner { background: rgba(124, 58, 237, .07); }
+    body.light .progress-phase { color: #6d28d9; }
     body.light .pstep { color: #9aa3ad; }
     body.light .pstep.done { color: #15803d; }
-    body.light .pstep.now { color: #0369a1; }
+    body.light .pstep.now { color: #6d28d9; }
     body.light .summary-strip { box-shadow: 0 1px 8px rgba(15, 23, 42, .08); }
     body.light .summary-badge.ok { background: rgba(21, 128, 61, .1); color: #15803d; }
     body.light .summary-badge.warn { background: rgba(180, 83, 9, .1); color: #b45309; }
-    body.light .summary-badge.info { background: rgba(2, 132, 199, .1); color: #0369a1; }
+    body.light .summary-badge.info { background: rgba(124, 58, 237, .1); color: #6d28d9; }
     body.light .status { color: #333e4c; }
     body.light pre { color: #2a323c; box-shadow: inset 0 0 0 1px rgba(15, 23, 42, .08); }
     body.light .cache-table th { background: #f0f2f5; }
@@ -1220,7 +1223,7 @@
     /* Briefing (종합) in document colors */
     body.light .ov-root { color: #1a202c; }
     body.light .ov-answer { color: #3b4552; }
-    body.light .ov-signals { color: #0369a1; }
+    body.light .ov-signals { color: #6d28d9; }
     body.light .ov-card { box-shadow: 0 1px 10px rgba(15, 23, 42, .08); }
     body.light .ov-card-name .ov-kind { color: #7c8794; }
     body.light .ov-conf-big { color: #1a202c; }
@@ -1238,11 +1241,11 @@
     /* Q&A drawer */
     body.light #askDrawer { box-shadow: 0 12px 40px rgba(15, 23, 42, .25); }
     body.light .ask-drawer-head { color: #1a202c; }
-    body.light .ask-q { background: rgba(2, 132, 199, .1); color: #0369a1; }
+    body.light .ask-q { background: rgba(124, 58, 237, .1); color: #6d28d9; }
     body.light .ask-a { color: #2a323c; }
     body.light .ask-empty { color: #7c8794; }
     body.light .ask-suggest button { background: #f0f2f5; color: #4a5560; border-color: rgba(15,23,42,.12); }
-    body.light .ask-pending { color: #0369a1; }
+    body.light .ask-pending { color: #6d28d9; }
     /* World bar keeps its inline tint but text follows the document */
     body.light #worldBar { color: #333e4c; }
 
