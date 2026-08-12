@@ -489,7 +489,8 @@
           delay: beatIndex * BEAT_SECONDS,
         });
       }
-      focusActiveNodes(beats.map((beat) => beat.actorId));
+      // Whole-board zoom for the entire round; beats pan the actor to center.
+      fitView();
       renderRoundLog();
       if (selectedNodeId) renderNodeDetail();
       else setPanel("round");
@@ -533,9 +534,9 @@
         flashes.push({nodeId: message.targetId, t: 0});
       });
       scrollRoundLogTo(beat.actorName);
-      // The camera follows the story. On the globe, participants sit on a
-      // sphere — no bounding box can frame them — so instead the globe itself
-      // rotates the acting company to face the viewer.
+      // Camera rule for every mode: zoom stays at the whole-board scale and
+      // the acting node moves to dead center. On the globe the sphere itself
+      // rotates the actor to face front; elsewhere the camera pans.
       const actorNode = nodeById(beat.actorId);
       if (viewMode === "globe" && actorNode && actorNode.geoLat !== null && actorNode.geoLat !== undefined) {
         globeThetaTarget = -actorNode.geoLon * Math.PI / 180;
@@ -544,20 +545,11 @@
         const finalY = -GLOBE_RADIUS * (Math.sin(la) * Math.cos(GLOBE_TILT) - Math.cos(la) * Math.sin(GLOBE_TILT));
         const rect = canvas.getBoundingClientRect();
         if (rect.width >= 2) {
-          const zoom = Math.max(0.6, Math.min(0.8, camera.targetZoom));
-          camera.targetZoom = zoom;
           camera.targetX = rect.width / 2;
-          camera.targetY = rect.height / 2 - finalY * zoom * 0.6;
+          camera.targetY = rect.height / 2 - finalY * camera.targetZoom;
         }
-      } else if (viewMode === "map") {
-        // The world map reads as a whole; playback pans but never zooms.
-        panToNodes([beat.actorId, ...beat.targets, ...beat.messages.map((message) => message.targetId)]);
       } else {
-        focusOnNodes(
-          [beat.actorId, ...beat.targets, ...beat.messages.map((message) => message.targetId)],
-          0.6,
-          0.85
-        );
+        panToNodes([beat.actorId]);
       }
     }
 
@@ -670,38 +662,7 @@
       camera.targetY = rect.height / 2 - cy * camera.targetZoom;
     }
 
-    // Frame a set of nodes: fit their bounding box, clamped so the camera
-    // neither crawls inside one node nor zooms out past readability.
-    function focusOnNodes(ids, minZoom, maxZoom) {
-      const nodes = ids.map(nodeById).filter(Boolean);
-      if (!nodes.length) return;
-      const rect = canvas.getBoundingClientRect();
-      if (rect.width < 2) return;
-      const xs = nodes.map((node) => node.x);
-      const ys = nodes.map((node) => node.y);
-      const minX = Math.min(...xs) - 170;
-      const maxX = Math.max(...xs) + 170;
-      const minY = Math.min(...ys) - 150;
-      const maxY = Math.max(...ys) + 150;
-      const fit = Math.min(rect.width / Math.max(1, maxX - minX), rect.height / Math.max(1, maxY - minY));
-      const zoom = Math.max(minZoom, Math.min(maxZoom, fit));
-      camera.targetZoom = zoom;
-      camera.targetX = rect.width / 2 - ((minX + maxX) / 2) * zoom;
-      camera.targetY = rect.height / 2 - ((minY + maxY) / 2) * zoom;
-    }
 
-    function focusActiveNodes(ids) {
-      const focusIds = ids && ids.length ? ids : activeNodeIds;
-      if (!focusIds.length) return;
-      const rect = canvas.getBoundingClientRect();
-      const activeNodes = focusIds.map(nodeById).filter(Boolean);
-      if (!activeNodes.length) return;
-      const avgX = activeNodes.reduce((sum, node) => sum + node.x, 0) / activeNodes.length;
-      const avgY = activeNodes.reduce((sum, node) => sum + node.y, 0) / activeNodes.length;
-      camera.targetZoom = Math.max(camera.targetZoom, 0.9);
-      camera.targetX = rect.width / 2 - avgX * camera.targetZoom;
-      camera.targetY = rect.height / 2 - avgY * camera.targetZoom;
-    }
 
     function update(dt) {
       camera.x += (camera.targetX - camera.x) * 0.12;
