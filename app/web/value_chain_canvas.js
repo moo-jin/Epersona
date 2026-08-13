@@ -714,11 +714,13 @@
       return `${a}→${b}`;
     }
 
+    // Only the beat's actual lanes (actor↔target pairs) light up. "Touches an
+    // active node" is NOT enough: hub participants (NVIDIA, SK hynix…) carry
+    // 5-8 permanent edges each, and colouring them all turns the stage into
+    // spaghetti with bright lines running into non-participant (dark) nodes.
     function isActiveEdge(edge) {
       return activeEdgeKeys.includes(edgeKey(edge.from, edge.to))
-        || activeEdgeKeys.includes(edgeKey(edge.to, edge.from))
-        || activeNodeIds.includes(edge.from)
-        || activeNodeIds.includes(edge.to);
+        || activeEdgeKeys.includes(edgeKey(edge.to, edge.from));
     }
 
     // Center a set of nodes without touching the zoom level.
