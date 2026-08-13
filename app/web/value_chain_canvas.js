@@ -704,6 +704,34 @@
       }
     }
 
+    // "전개 건너뛰기": land the current round on its finished state — every
+    // lane recorded as a trail, the round log fully written, stage dark,
+    // camera back on the whole board — without sitting through the
+    // remaining beats and bubbles.
+    function skipBeats() {
+      if (!beats.length || !beatsPlaying()) return;
+      while (beatsActivated < beats.length) {
+        activateBeat(beatsActivated);
+        beatsActivated += 1;
+      }
+      roundClock = beats.length * BEAT_SECONDS + 0.01;
+      bubbles = [];
+      flashes = [];
+      activeNodeIds = [];
+      activeEdgeKeys = [];
+      globeThetaTarget = null;
+      fitView();
+      // Under autoplay, don't sit out the skipped round's original timer —
+      // give a short reading pause, then move on.
+      if (autoPlaying && autoPlayTimer) {
+        window.clearTimeout(autoPlayTimer);
+        autoPlayTimer = window.setTimeout(() => {
+          playRound();
+          scheduleNextRound();
+        }, 1800);
+      }
+    }
+
     function connectedTargets(nodeId) {
       return data.edges
         .filter((edge) => edge.from === nodeId || edge.to === nodeId)
@@ -1739,6 +1767,7 @@
         return round ? round.number : null;
       },
       nextRound: () => playRound(),
+      skipBeats,
       toggleAutoPlay,
       resetPlayback: () => {
         stopAutoPlay();

@@ -1511,6 +1511,7 @@
               <button id="valueChainWorldBtn" type="button">세계 지도</button>
               <button id="valueChainPlayBtn" type="button">라운드 재생</button>
               <button id="valueChainAutoBtn" type="button">자동 재생</button>
+              <button id="valueChainSkipBtn" type="button" title="말풍선 전개를 건너뛰고 라운드 결과로 이동">⏭ 전개 건너뛰기</button>
               <button id="valueChainResetBtn" type="button">처음으로</button>
               <button id="valueChainTheaterBtn" type="button">전체화면 재생</button>
             </div>
@@ -2005,6 +2006,7 @@
       };
       $("valueChainPlayBtn").onclick = () => valueChainView.nextRound();
       $("valueChainAutoBtn").onclick = () => valueChainView.toggleAutoPlay();
+      $("valueChainSkipBtn").onclick = () => valueChainView.skipBeats();
       $("valueChainResetBtn").onclick = () => valueChainView.resetPlayback();
       $("valueChainTheaterBtn").onclick = () => enterTheater();
       $("theaterExitBtn").onclick = () => exitTheater();
