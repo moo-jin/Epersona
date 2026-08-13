@@ -240,7 +240,7 @@
     function renderSummary() {
       if (!data) return;
       const headline = data.verdict && data.verdict.headline
-        ? `<p style="color:#facc15;font-weight:700;margin-top:6px">${escapeHtml(data.verdict.headline)}</p>`
+        ? `<p style="color:#f2f4f7;font-weight:700;margin-top:6px">${escapeHtml(data.verdict.headline)}</p>`
         : "";
       summary.innerHTML = `
         <div class="value-chain-panel-title">AI 가치사슬</div>
@@ -499,9 +499,9 @@
           <strong>${escapeHtml(action.actor)}</strong>
           <span>${escapeHtml(clampText(action.text, 220))}</span>
           ${(action.publicMessages || []).map((message) => `
-            <span style="display:block;color:#7dd3fc;font-size:11.5px;margin-top:4px;padding-left:8px;border-left:2px solid rgba(125,211,252,0.5)">✉ <strong>→ ${escapeHtml(message.to)}</strong> “${escapeHtml(clampText(message.message, 160))}”</span>`).join("")}
+            <span style="display:block;color:#c6ccd4;font-size:11.5px;margin-top:4px;padding-left:8px;border-left:2px solid rgba(125,211,252,0.5)">✉ <strong>→ ${escapeHtml(message.to)}</strong> “${escapeHtml(clampText(message.message, 160))}”</span>`).join("")}
           ${(action.internalMoves || []).slice(0, 2).map((move) => `
-            <span style="display:block;color:#facc15;font-size:11px;margin-top:2px;opacity:0.9">⚙ ${escapeHtml(clampText(move, 120))}</span>`).join("")}
+            <span style="display:block;color:#9aa3ad;font-size:11px;margin-top:2px;opacity:0.9">⚙ ${escapeHtml(clampText(move, 120))}</span>`).join("")}
           <em title="${escapeHtml(action.rationale)}">${escapeHtml(clampText(action.rationale, 170))}</em>
         </div>
       `).join("");

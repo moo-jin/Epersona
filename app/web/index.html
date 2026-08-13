@@ -642,11 +642,21 @@
       padding: 14px 16px;
       font-size: 12.5px;
     }
-    .ov-scenario-kind { font: 700 10.5px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: #94a3b8; }
-    .ov-scenario-kind .ov-prob { float: right; }
+    .ov-scenario-kind { font: 700 12px var(--font); color: #aab3bd; }
+    .ov-scenario-kind .ov-prob { float: right; font-size: 11.5px; }
     .ov-prob.high { color: #4ade80; } .ov-prob.medium { color: #fbbf24; } .ov-prob.low { color: #94a3b8; }
     .ov-scenario-head { margin: 6px 0; font-weight: 700; line-height: 1.45; color: #e5edf7; }
     .ov-scenario-trigger { color: #94a3b8; line-height: 1.5; }
+    /* Branch cards unfold their full description on click. */
+    .ov-scenario.has-detail { cursor: pointer; }
+    .ov-scenario-more { margin-top: 8px; font-size: 11.5px; color: #8b939d; }
+    .ov-scenario-more::after { content: "자세히 ▾"; }
+    .ov-scenario.open .ov-scenario-more::after { content: "접기 ▴"; }
+    .ov-scenario-detail { display: none; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); line-height: 1.55; }
+    .ov-scenario.open .ov-scenario-detail { display: block; }
+    .ovsd-title { font-weight: 700; color: #cbd2da; margin: 8px 0 3px; font-size: 11.5px; }
+    .ov-scenario-detail ul { margin: 0 0 4px; padding-left: 16px; }
+    .ov-scenario-detail li { margin: 2px 0; }
 
     .value-chain-output {
       height: auto;
@@ -932,7 +942,7 @@
       margin: 5px 0;
     }
     .value-chain-panel-title {
-      color: #67e8f9;
+      color: #f2f4f7;
       font-weight: 800;
       font-size: 15px;
       margin-bottom: 8px;
@@ -1022,7 +1032,7 @@
       display: block;
     }
     .value-chain-log-item strong {
-      color: #67e8f9;
+      color: #e8eaed;
     }
     .value-chain-log-item em {
       color: #94a3b8;
@@ -1281,6 +1291,9 @@
     body.light .ov-scenario { background: #ffffff; box-shadow: 0 1px 10px rgba(15, 23, 42, .08); color: #4a5560; }
     body.light .ov-scenario-kind { color: #7c8794; }
     body.light .ov-scenario-trigger { color: #4a5560; }
+    body.light .ov-scenario-detail { border-top-color: #e5e8eb; }
+    body.light .ovsd-title { color: #333e4c; }
+    body.light .ov-scenario-more { color: #7c8794; }
     body.light .ov-prob.high { color: #15803d; }
     body.light .ov-prob.medium { color: #b45309; }
     body.light .ov-prob.low { color: #7c8794; }
@@ -2713,10 +2726,26 @@
           const branch = scenarios[key];
           const head = branch.headline || branch.name || branch.core_assumption || "";
           const trigger = (branch.trigger_conditions || [])[0] || "";
-          html += `<div class="ov-scenario"><div class="ov-scenario-kind">${label}`
+          // Full branch description folds open on click.
+          const sections = [];
+          if (branch.core_assumption) {
+            sections.push(`<div class="ovsd-title">핵심 가정</div><div>${escapeHtml(branch.core_assumption)}</div>`);
+          }
+          const addList = (title, items) => {
+            const rows = (items || []).filter(Boolean);
+            if (!rows.length) return;
+            sections.push(`<div class="ovsd-title">${title}</div><ul>${rows.map((row) => `<li>${escapeHtml(row)}</li>`).join("")}</ul>`);
+          };
+          addList("발동 조건", branch.trigger_conditions);
+          addList("기업별 영향", branch.company_impacts);
+          addList("시장 함의", branch.market_implications);
+          addList("조기 신호", branch.early_indicators);
+          const hasDetail = sections.length > 0;
+          html += `<div class="ov-scenario${hasDetail ? " has-detail" : ""}"><div class="ov-scenario-kind">${label}`
             + `<span class="ov-prob ${escapeHtml(branch.probability || "")}">${probLabels[branch.probability] || ""}</span></div>`
             + `<div class="ov-scenario-head">${expandableText(head, 110)}</div>`
             + (trigger ? `<div class="ov-scenario-trigger">발동: ${escapeHtml(clipSentence(trigger, 90))}</div>` : "")
+            + (hasDetail ? `<div class="ov-scenario-more"></div><div class="ov-scenario-detail">${sections.join("")}</div>` : "")
             + `</div>`;
         }
         html += `</div>`;
@@ -2753,6 +2782,12 @@
         fullEl.hidden = !expand;
         shortEl.hidden = expand;
         btn.textContent = expand ? "접기" : "더보기";
+      });
+      root.querySelectorAll(".ov-scenario.has-detail").forEach((card) => {
+        card.onclick = (event) => {
+          if (event.target.closest(".ov-more")) return; // 더보기 keeps its own toggle
+          card.classList.toggle("open");
+        };
       });
     }
 
