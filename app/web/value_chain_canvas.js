@@ -973,6 +973,18 @@
       other: "기타",
     };
     const STAGE_LANE_ORDER = ["upstream", "core", "downstream", "market", "external", "resource", "other"];
+    // Muted identity hue per lane — enough to tell the zones apart at a
+    // glance without competing with the data colors (outlook red/blue and
+    // flow lanes stay the loudest things on stage).
+    const STAGE_LANE_COLORS = {
+      upstream: "#f59e0b",
+      core: "#22d3ee",
+      downstream: "#a78bfa",
+      market: "#34d399",
+      external: "#94a3b8",
+      resource: "#fb7185",
+      other: "#94a3b8",
+    };
 
     function drawStageLanes() {
       if (!data) return;
@@ -992,17 +1004,28 @@
         const width = Math.max(...xs) - Math.min(...xs) + pad * 2;
         const y = Math.min(...ys) - pad - 24;
         const height = Math.max(...ys) - Math.min(...ys) + pad * 2 + 24;
+        const laneColor = STAGE_LANE_COLORS[stage] || STAGE_LANE_COLORS.other;
         ctx.save();
-        ctx.fillStyle = "rgba(255,255,255,0.028)";
-        ctx.strokeStyle = "rgba(255,255,255,0.07)";
-        ctx.lineWidth = 1;
         roundedRect(ctx, x, y, width, height, 18);
+        ctx.globalAlpha = 0.05;
+        ctx.fillStyle = laneColor;
         ctx.fill();
+        ctx.globalAlpha = 0.26;
+        ctx.strokeStyle = laneColor;
+        ctx.lineWidth = 1.4;
         ctx.stroke();
-        ctx.fillStyle = "rgba(229,237,247,0.6)";
-        ctx.font = "bold 12px Consolas, monospace";
+        ctx.globalAlpha = 1;
+        // Screen-constant label: at whole-board zoom a world-space 12px label
+        // shrinks below legibility, which is why the zones "disappeared".
+        const labelScale = 1 / Math.max(0.45, Math.min(1, camera.zoom));
+        const size = 12.5 * labelScale;
+        const baseline = y + 10 + size;
+        ctx.fillStyle = laneColor;
+        roundedRect(ctx, x + 14, baseline - size * 0.78, 4 * labelScale, size * 0.95, 2 * labelScale);
+        ctx.fill();
+        ctx.font = `bold ${size}px Pretendard, 'Malgun Gothic', sans-serif`;
         ctx.textAlign = "left";
-        haloText(STAGE_LANE_LABELS[stage] || stage.toUpperCase(), x + 14, y + 20);
+        haloText(STAGE_LANE_LABELS[stage] || stage.toUpperCase(), x + 14 + 9 * labelScale, baseline);
         ctx.restore();
       });
       // Flow arrow along the top: upstream -> market reading direction.
@@ -1029,9 +1052,9 @@
         ctx.lineTo(x2 - 2, y + 7);
         ctx.closePath();
         ctx.fill();
-        ctx.font = "bold 11px Consolas, monospace";
+        ctx.font = "bold 11px Pretendard, 'Malgun Gothic', sans-serif";
         ctx.textAlign = "center";
-        ctx.fillText("VALUE CHAIN FLOW", (x1 + x2) / 2, y - 10);
+        ctx.fillText("가치사슬 흐름", (x1 + x2) / 2, y - 10);
         ctx.restore();
       }
     }
