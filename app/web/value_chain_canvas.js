@@ -81,6 +81,10 @@
     let dragging = false;
     let dragMoved = false;
     let hoveredNodeId = "";
+    // Gray-lane gist labels get world-space hitboxes (rebuilt every frame);
+    // hovering one opens the full sentence as a tooltip.
+    let hoveredFlowKey = "";
+    let flowLabelBoxes = [];
     let dragStart = {x: 0, y: 0, cameraX: 0, cameraY: 0};
 
     function applyViewMode(mode) {
@@ -539,6 +543,7 @@
           // Carried by no-edge (gray) lanes as their mid-lane label: those
           // lanes have no relationship name underneath to explain them.
           gist: oneLineSummary(action.text, 46),
+          gistFull: oneLineSummary(action.text, 240),
         });
         // Headline per beat (full first sentence); click the node for details.
         // Anchored by node id so it follows the node in map/globe modes.
@@ -570,7 +575,7 @@
 
     // Influence flows are colored by the relationship they travel on, so the
     // animation itself says whether a move is pressure, supply, or regulation.
-    function addFlow(fromId, toId, beatIndex, isMessage, gist) {
+    function addFlow(fromId, toId, beatIndex, isMessage, gist, gistFull) {
       if (fromId === toId) return;
       if (!nodeById(fromId) || !nodeById(toId)) return;
       // One flow per directed lane: stacking a new dash on an old trail (or an
@@ -589,7 +594,8 @@
       // Gray lanes (no permanent edge) carry the action gist as their label —
       // there is no relationship name underneath to say what happened.
       const label = !isMessage && !edge ? (gist || "") : "";
-      flows.push({fromId, toId, color, beatIndex, isMessage, dashOffset: 0, label});
+      const full = label ? (gistFull || "") : "";
+      flows.push({fromId, toId, color, beatIndex, isMessage, dashOffset: 0, label, full});
     }
 
     function activateBeat(index) {
@@ -606,7 +612,7 @@
       activeEdgeKeys = [];
       beat.targets.forEach((targetId) => {
         activeEdgeKeys.push(edgeKey(beat.actorId, targetId));
-        addFlow(beat.actorId, targetId, index, false, beat.gist);
+        addFlow(beat.actorId, targetId, index, false, beat.gist, beat.gistFull);
         flashes.push({nodeId: targetId, t: 0});
       });
       beat.messages.forEach((message) => {
@@ -854,8 +860,33 @@
       drawNodes();
       drawFlashes();
       drawBubbles();
+      drawFlowTooltip();
       ctx.restore();
       drawRoundBanner(rect);
+    }
+
+    // Hovering a gray lane's clipped gist opens the full sentence.
+    function drawFlowTooltip() {
+      if (!hoveredFlowKey) return;
+      const box = flowLabelBoxes.find((item) => item.key === hoveredFlowKey);
+      if (!box || !box.full) return;
+      const width = 300;
+      const lines = wrapText(box.full, width - 24);
+      const height = lines.length * 17 + 22;
+      const x = box.x + box.width / 2 - width / 2;
+      const y = box.y - height - 8;
+      ctx.save();
+      ctx.fillStyle = "rgba(5,8,13,0.97)";
+      ctx.strokeStyle = "rgba(148,163,184,0.8)";
+      ctx.lineWidth = 1.2;
+      roundedRect(ctx, x, y, width, height, 10);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "#e5edf7";
+      ctx.font = "11.5px 'Pretendard Variable', 'Segoe UI', Arial";
+      ctx.textAlign = "left";
+      lines.forEach((line, index) => ctx.fillText(line, x + 12, y + 18 + index * 17));
+      ctx.restore();
     }
 
     function drawRoundBanner(rect) {
@@ -1361,6 +1392,7 @@
     // layer "live": the current beat, painted OVER the nodes — at whole-board
     // zoom the big circles would otherwise swallow most of the curve.
     function drawFlows(layer) {
+      if (layer === "trail") flowLabelBoxes = []; // trail draws first each frame
       const beatNow = currentBeatIndex();
       // While beats play, flows follow the beat; selection muting comes after.
       const selecting = !beatsPlaying() && Boolean(selectedNodeId && nodeById(selectedNodeId));
@@ -1410,6 +1442,15 @@
           ctx.font = "10px Pretendard, 'Malgun Gothic', sans-serif";
           ctx.textAlign = "center";
           haloText(flow.label, geom.midX, geom.midY - 8, 3);
+          const labelWidth = ctx.measureText(flow.label).width;
+          flowLabelBoxes.push({
+            key: `${flow.fromId}→${flow.toId}`,
+            x: geom.midX - labelWidth / 2 - 8,
+            y: geom.midY - 22,
+            width: labelWidth + 16,
+            height: 22,
+            full: flow.full,
+          });
         }
         ctx.restore();
       });
@@ -1749,11 +1790,21 @@
       if (dragging) return;
       const hit = nodeAtPoint(event.clientX, event.clientY);
       hoveredNodeId = hit ? hit.id : "";
-      canvas.style.cursor = hit ? "pointer" : "grab";
+      // Node hover wins; otherwise check the gray-lane gist labels.
+      let flowHit = null;
+      if (!hit && flowLabelBoxes.length) {
+        const point = worldPoint(event.clientX, event.clientY);
+        flowHit = flowLabelBoxes.find((box) =>
+          point.x >= box.x && point.x <= box.x + box.width
+          && point.y >= box.y && point.y <= box.y + box.height) || null;
+      }
+      hoveredFlowKey = flowHit ? flowHit.key : "";
+      canvas.style.cursor = hit || flowHit ? "pointer" : "grab";
     });
 
     canvas.addEventListener("mouseleave", () => {
       hoveredNodeId = "";
+      hoveredFlowKey = "";
       canvas.style.cursor = "grab";
     });
 
