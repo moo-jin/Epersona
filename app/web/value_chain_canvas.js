@@ -526,11 +526,19 @@
         const node = nodeById(action.actorId);
         if (!node) continue;
         const beatIndex = beats.length;
+        // Self-targets are internal moves (already listed as ⚙ in the log);
+        // an arrow from a node to itself is meaningless on stage.
         beats.push({
           actorId: node.id,
           actorName: action.actor,
-          targets: (action.targets.length ? action.targets : connectedTargets(node.id)).slice(0, 3),
-          messages: (action.publicMessages || []).filter((message) => message.targetId),
+          targets: (action.targets.length ? action.targets : connectedTargets(node.id))
+            .filter((targetId) => targetId !== node.id)
+            .slice(0, 3),
+          messages: (action.publicMessages || [])
+            .filter((message) => message.targetId && message.targetId !== node.id),
+          // Carried by no-edge (gray) lanes as their mid-lane label: those
+          // lanes have no relationship name underneath to explain them.
+          gist: oneLineSummary(action.text, 46),
         });
         // Headline per beat (full first sentence); click the node for details.
         // Anchored by node id so it follows the node in map/globe modes.
@@ -562,7 +570,8 @@
 
     // Influence flows are colored by the relationship they travel on, so the
     // animation itself says whether a move is pressure, supply, or regulation.
-    function addFlow(fromId, toId, beatIndex, isMessage) {
+    function addFlow(fromId, toId, beatIndex, isMessage, gist) {
+      if (fromId === toId) return;
       if (!nodeById(fromId) || !nodeById(toId)) return;
       // One flow per directed lane: stacking a new dash on an old trail (or an
       // action and a message in the same beat) just smears into noise.
@@ -577,7 +586,10 @@
       // the edges); a lane with no permanent edge falls back to neutral gray,
       // never to a colour that already means something.
       const color = isMessage ? "#7dd3fc" : (edge && edge.color) || "#94a3b8";
-      flows.push({fromId, toId, color, beatIndex, isMessage, dashOffset: 0});
+      // Gray lanes (no permanent edge) carry the action gist as their label —
+      // there is no relationship name underneath to say what happened.
+      const label = !isMessage && !edge ? (gist || "") : "";
+      flows.push({fromId, toId, color, beatIndex, isMessage, dashOffset: 0, label});
     }
 
     function activateBeat(index) {
@@ -594,7 +606,7 @@
       activeEdgeKeys = [];
       beat.targets.forEach((targetId) => {
         activeEdgeKeys.push(edgeKey(beat.actorId, targetId));
-        addFlow(beat.actorId, targetId, index, false);
+        addFlow(beat.actorId, targetId, index, false, beat.gist);
         flashes.push({nodeId: targetId, t: 0});
       });
       beat.messages.forEach((message) => {
@@ -1389,6 +1401,16 @@
         ctx.moveTo(from.x, from.y);
         ctx.bezierCurveTo(geom.c1x, geom.c1y, geom.c2x, geom.c2y, to.x, to.y);
         ctx.stroke();
+        // No-edge (gray) lanes explain themselves: the action gist rides the
+        // lane where a relationship label would otherwise sit.
+        if (flow.label && (emphasized || camera.zoom > 0.8)) {
+          ctx.shadowBlur = 0;
+          ctx.setLineDash([]);
+          ctx.fillStyle = "#cbd5e1";
+          ctx.font = "10px Pretendard, 'Malgun Gothic', sans-serif";
+          ctx.textAlign = "center";
+          haloText(flow.label, geom.midX, geom.midY - 8, 3);
+        }
         ctx.restore();
       });
       ctx.setLineDash([]);
