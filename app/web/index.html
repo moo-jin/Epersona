@@ -496,6 +496,20 @@
       padding: 28px 8px 40px;
     }
     .ov-empty { color: #93a4b8; text-align: center; padding: 120px 20px; }
+    /* Result entrance: blocks surface one after another instead of popping
+       in as a single frame. */
+    @keyframes reveal-up {
+      from { opacity: 0; transform: translateY(14px); }
+      to { opacity: 1; transform: none; }
+    }
+    .ov-root.animate .reveal {
+      opacity: 0;
+      animation: reveal-up .5s cubic-bezier(.2, .7, .3, 1) forwards;
+      animation-delay: calc(var(--i, 0) * 80ms);
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .ov-root.animate .reveal { animation: none; opacity: 1; }
+    }
     /* Loading skeleton: the result's shape arrives before the result does. */
     .skel {
       background: linear-gradient(100deg, #17191e 35%, #22252c 48%, #17191e 61%);
@@ -2572,6 +2586,17 @@
       }
       html += `<div class="ov-cta-row"><button class="ov-cta primary" type="button" id="ovOpenCanvas">▶ 가치사슬에서 전개 보기</button></div>`;
       root.innerHTML = html;
+      // Staggered entrance: each block rises in sequence (delay capped so a
+      // long card list doesn't stretch the intro past ~1.2s).
+      root.querySelectorAll(
+        ".ov-headline, .ov-verdict-row, .ov-answer, .ov-signals, .ov-section-title, .ov-card, .ov-scenario, .ov-cta-row"
+      ).forEach((block, index) => {
+        block.classList.add("reveal");
+        block.style.setProperty("--i", Math.min(index, 14));
+      });
+      root.classList.remove("animate");
+      void root.offsetWidth; // restart the animation on re-render
+      root.classList.add("animate");
       const canvasCta = root.querySelector("#ovOpenCanvas");
       if (canvasCta) canvasCta.onclick = () => selectTab("interactions");
       root.querySelectorAll(".ov-timeline-toggle").forEach((btn) => btn.onclick = () => {
