@@ -56,27 +56,8 @@
     strong_down: {color: "#3b82f6", arrow: "▼▼", label: "Strong Down"},
   };
 
-  const BUCKETS = {
-    supplier: {x: -430, y: 40},
-    resource: {x: -230, y: 230},
-    company: {x: 20, y: 0},
-    customer: {x: 420, y: -80},
-    market_segment: {x: 430, y: 170},
-    regulator: {x: -60, y: -250},
-    other: {x: 40, y: 280},
-  };
-
-  // Columns follow the value chain left-to-right: upstream -> core -> downstream -> market.
-  // Resources sit below the flow they constrain; regulators/external actors sit above it.
-  const STAGE_BUCKETS = {
-    upstream: {x: -680, y: 0},
-    resource: {x: -280, y: 300},
-    core: {x: 0, y: 0},
-    downstream: {x: 360, y: 20},
-    market: {x: 700, y: 0},
-    external: {x: 20, y: -320},
-    other: {x: 120, y: 360},
-  };
+  // Stage zones are packed from their measured extents (packStages) instead of
+  // fixed anchors — fixed anchors let a crowded stage spill into its neighbours.
 
   // Rough HQ coordinates for the world-map mode.
   const COUNTRY_COORDS = {
@@ -306,11 +287,12 @@
     return 54;
   }
 
-  function arrangeBucket(items, bucketName, stageName) {
-    const bucket = STAGE_BUCKETS[stageName] || BUCKETS[bucketName] || BUCKETS.other;
+  // Lay one stage out around its own origin; packStages then places the
+  // measured zones so they can never overlap.
+  function arrangeStage(items, stageName) {
     if (items.length === 1) {
-      items[0].x = bucket.x;
-      items[0].y = bucket.y;
+      items[0].x = 0;
+      items[0].y = 0;
       return;
     }
 
@@ -329,13 +311,76 @@
     orderedKeys.forEach((key, colIndex) => {
       const members = groups.get(key);
       members.sort((a, b) => (b.degree || 0) - (a.degree || 0) || a.name.localeCompare(b.name));
-      const x = bucket.x + (startCol + colIndex) * columnSpread;
-      const vertical = bucketName === "company" ? 96 : 104;
+      const x = (startCol + colIndex) * columnSpread;
+      const vertical = stageName === "core" ? 96 : 104;
       const startRow = -(members.length - 1) / 2;
       members.forEach((item, rowIndex) => {
         item.x = x;
-        item.y = bucket.y + (startRow + rowIndex) * vertical;
+        item.y = (startRow + rowIndex) * vertical;
       });
+    });
+  }
+
+  // Band packing: the value chain reads left→right in the middle row
+  // (upstream → core → downstream → market), external actors sit above it,
+  // resources below, anything else further down. Every zone is separated by
+  // STAGE_GAP, which exceeds the lane box padding + label, so the drawn
+  // category boxes never intersect no matter how crowded a stage gets.
+  const MIDDLE_STAGES = ["upstream", "core", "downstream", "market"];
+  const STAGE_GAP = 260;
+
+  function packStages(byStage) {
+    const boxes = new Map();
+    byStage.forEach((items, stage) => {
+      arrangeStage(items, stage);
+      let minX = Infinity;
+      let maxX = -Infinity;
+      let minY = Infinity;
+      let maxY = -Infinity;
+      items.forEach((item) => {
+        minX = Math.min(minX, item.x - 110);
+        maxX = Math.max(maxX, item.x + 110);
+        minY = Math.min(minY, item.y - 100);
+        maxY = Math.max(maxY, item.y + 100);
+      });
+      boxes.set(stage, {items, minX, maxX, minY, maxY, width: maxX - minX, height: maxY - minY});
+    });
+    const shift = (box, dx, dy) => box.items.forEach((item) => {
+      item.x += dx;
+      item.y += dy;
+    });
+
+    // Middle band, centered on the origin.
+    const middle = MIDDLE_STAGES.filter((stage) => boxes.has(stage));
+    let cursor = 0;
+    middle.forEach((stage) => {
+      const box = boxes.get(stage);
+      shift(box, cursor - box.minX, -(box.minY + box.maxY) / 2);
+      cursor += box.width + STAGE_GAP;
+    });
+    const bandWidth = Math.max(0, cursor - STAGE_GAP);
+    middle.forEach((stage) => shift(boxes.get(stage), -bandWidth / 2, 0));
+    let bandTop = 0;
+    let bandBottom = 0;
+    middle.forEach((stage) => {
+      const box = boxes.get(stage);
+      bandTop = Math.min(bandTop, -box.height / 2);
+      bandBottom = Math.max(bandBottom, box.height / 2);
+    });
+
+    // Stack a stage's zone above (dir -1) or below (dir +1) an edge, centered on x=0.
+    const stack = (stage, edge, dir) => {
+      const box = boxes.get(stage);
+      if (!box) return edge;
+      const centerY = edge + dir * (STAGE_GAP + box.height / 2);
+      shift(box, -(box.minX + box.maxX) / 2, centerY - (box.minY + box.maxY) / 2);
+      return centerY + dir * (box.height / 2);
+    };
+    stack("external", bandTop, -1);
+    let lowEdge = stack("resource", bandBottom, +1);
+    boxes.forEach((box, stage) => {
+      if (MIDDLE_STAGES.includes(stage) || stage === "external" || stage === "resource") return;
+      lowEdge = stack(stage, lowEdge, +1);
     });
   }
 
@@ -363,7 +408,7 @@
   }
 
   function refineLayout(nodes, edges) {
-    // Positions are assigned by value-chain stage in arrangeBucket; keep that
+    // Positions are assigned by value-chain stage in packStages; keep that
     // structure intact (no circular re-layout) and only resolve overlaps.
 
     // Small deterministic separation pass to reduce overlapping labels without
@@ -438,16 +483,13 @@
       };
     });
 
-    const byType = {};
+    const byStage = new Map();
     for (const node of nodes) {
-      const key = `${node.stage || "other"}:${node.type || "other"}`;
-      byType[key] = byType[key] || [];
-      byType[key].push(node);
+      const stage = node.stage || "other";
+      if (!byStage.has(stage)) byStage.set(stage, []);
+      byStage.get(stage).push(node);
     }
-    Object.keys(byType).forEach((key) => {
-      const [stage, type] = key.split(":");
-      arrangeBucket(byType[key], type, stage);
-    });
+    packStages(byStage);
     return nodes;
   }
 
