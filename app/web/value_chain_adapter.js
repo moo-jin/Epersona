@@ -587,12 +587,20 @@
     });
     // Attach each company's profile/positioning to its node so the detail
     // panel can say what the company actually is, not just its graph role.
+    // Cached profiles sometimes carry inline citations; strip markdown links
+    // and bare URLs — sources belong to the evidence tab, not the summary.
+    const cleanProse = (text) => String(text || "")
+      .replace(/\(\[[^\]]*\]\([^)]*\)\)/g, "")
+      .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+      .replace(/\(?https?:\/\/\S+\)?/g, "")
+      .replace(/\s{2,}/g, " ")
+      .trim();
     const profileByName = {};
     for (const entry of result.company_results || []) {
       const simCompany = ((entry.simulation || {}).company || "").trim();
       if (!simCompany) continue;
       const profile = ((entry.context_bundle || {}).company_profile) || {};
-      profileByName[simCompany] = {business: profile.business_model || ""};
+      profileByName[simCompany] = {business: cleanProse(profile.business_model)};
     }
     for (const comp of ((result.comparison || {}).companies) || []) {
       const slot = profileByName[comp.company] = profileByName[comp.company] || {};

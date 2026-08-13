@@ -76,6 +76,9 @@ Also assess the company's market position from searched evidence:
 - pricing_power: low, medium, or high.
 - supply_chain_leverage: bottleneck assets or capabilities the company controls
   (e.g. monopoly equipment, sold-out capacity, must-have IP), or empty if none.
+- business_model and every descriptive field are user-facing: write them in the
+  requested output language even when your sources are English, and never paste
+  citation URLs or markdown links into the text (sources go in evidence_summary).
 
 Also capture the company's behavioral persona from its public track record:
 - management_stance: ONE line on temperament — investment style (counter-cyclical vs cautious),

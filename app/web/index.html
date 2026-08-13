@@ -689,6 +689,28 @@
       text-align: center;
       pointer-events: none;
     }
+    /* Jump straight to a round: chips under the canvas banner. */
+    .round-jumper {
+      position: absolute;
+      top: 52px;
+      left: 12px;
+      z-index: 6;
+      display: flex;
+      gap: 6px;
+    }
+    .round-jumper button {
+      padding: 4px 10px;
+      font-size: 11.5px;
+      border-radius: 999px;
+      background: rgba(5, 8, 13, .7);
+      color: #9aa3ad;
+    }
+    .round-jumper button:hover { background: rgba(255, 255, 255, .14); color: #e8eaed; }
+    .round-jumper button.active {
+      background: rgba(56, 189, 248, .18);
+      color: #7dd3fc;
+      font-weight: 700;
+    }
     /* On-canvas key: what each line means, readable at a glance. */
     .stage-legend {
       position: absolute;
@@ -1353,7 +1375,7 @@
 
         <div><label for="event">시장 이벤트 · 시나리오</label></div>
         <div>
-          <textarea id="event">HBM supply shortage worsens while AI GPU demand from cloud providers remains strong.</textarea>
+          <textarea id="event">HBM 공급 부족이 심화되는 가운데, 클라우드 업체들의 AI GPU 수요는 여전히 강하다.</textarea>
           <div class="hint">시장 사건, 리스크, 규제, 공급 이슈, 경영 변화를 자유롭게 서술하세요.</div>
         </div>
 
@@ -1469,6 +1491,7 @@
         <div class="value-chain-shell">
           <div class="value-chain-stage">
             <canvas id="valueChainCanvas"></canvas>
+            <div id="roundJumper" class="round-jumper"></div>
             <div id="stageLegend" class="stage-legend">
               <button id="stageLegendToggle" type="button">선 읽는 법 ▾</button>
               <div class="sl-body">
@@ -1964,6 +1987,11 @@
         roundLog: $("valueChainRoundLog"),
         autoButton: $("valueChainAutoBtn"),
         panelTabs: $("valueChainPanelTabs"),
+        onRoundChange: (index) => {
+          $("roundJumper").querySelectorAll("button").forEach((chip) => {
+            chip.classList.toggle("active", Number(chip.dataset.round) === index);
+          });
+        },
       });
       $("valueChainFitBtn").onclick = () => valueChainView.fitView();
       $("valueChainFilterBtn").onclick = () => {
@@ -2142,6 +2170,17 @@
         : null;
       if (visualization && valueChainView) {
         valueChainView.load(visualization);
+        // Round jump chips: straight to any round, including the shock (0).
+        const jumper = $("roundJumper");
+        jumper.innerHTML = "";
+        (visualization.rounds || []).forEach((round, index) => {
+          const chip = document.createElement("button");
+          chip.type = "button";
+          chip.dataset.round = index;
+          chip.textContent = round.number === 0 ? "충격" : `R${round.number}`;
+          chip.onclick = () => valueChainView.playRound(index);
+          jumper.appendChild(chip);
+        });
         if (window.__cinematic) {
           window.__cinematic = false;
           selectTab("interactions");
@@ -2176,7 +2215,7 @@
       }
 
       if (eventName === "status") {
-        setStatus(data);
+        setStatus(humanizeStatus(String(data)));
         $("progressPhase").textContent = humanizeStatus(String(data));
         const step = classifyRunStep(String(data));
         // Monotonic: cache-hit messages must not walk the plan backwards.
@@ -2654,10 +2693,10 @@
         }
 
         setText("report", data.markdown_report || "");
-        setText("comparison", "Select two or more companies to generate a multi-company comparison.");
+        setText("comparison", "두 개 이상의 기업을 선택하면 비교 결과가 생성됩니다.");
         resetValueChain("두 개 이상의 기업을 선택하면 상호작용 그래프가 생성됩니다.");
-        setText("rounds", "Select two or more companies to generate a round-based market simulation.");
-        setText("scenarios", "Select two or more companies to generate scenario branches.");
+        setText("rounds", "두 개 이상의 기업을 선택하면 라운드 시뮬레이션이 생성됩니다.");
+        setText("scenarios", "두 개 이상의 기업을 선택하면 시나리오 분기가 생성됩니다.");
         setText("quality", renderQuality(data.evidence_quality, []));
         setText("prompt", JSON.stringify(data.context_bundle || data.prompt_bundle, null, 2));
         setText("json", JSON.stringify(data, null, 2));
@@ -2715,16 +2754,16 @@
     }
 
     async function run() {
-      setText("monitor", "[monitor] Run started.\n");
-      setText("report", "The Markdown report will appear here.");
-      setText("comparison", "The multi-company comparison will appear here.");
+      setText("monitor", "[모니터] 실행 시작.\n");
+      setText("report", "실행이 끝나면 리포트가 여기에 표시됩니다.");
+      setText("comparison", "여러 기업 비교 결과가 여기에 표시됩니다.");
       resetValueChain("실행이 끝나면 상호작용 가치사슬이 여기에 그려집니다.");
-      setText("rounds", "The round-based market simulation will appear here.");
-      setText("scenarios", "Scenario branches will appear here.");
-      setText("quality", "Data quality diagnostics will appear here.");
-      setText("prompt", "The context bundle will appear here.");
-      setText("json", "The full JSON result will appear here.");
-      setText("evidence", "Evidence summary will appear here.");
+      setText("rounds", "라운드 시뮬레이션 기록이 여기에 표시됩니다.");
+      setText("scenarios", "시나리오 분기가 여기에 표시됩니다.");
+      setText("quality", "근거 품질 진단이 여기에 표시됩니다.");
+      setText("prompt", "AI에 전달된 컨텍스트가 여기에 표시됩니다.");
+      setText("json", "전체 JSON 결과가 여기에 표시됩니다.");
+      setText("evidence", "웹서치 근거와 출처가 여기에 표시됩니다.");
       renderOverviewSkeleton();
       selectTab("overview");
       setRunning(true);

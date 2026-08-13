@@ -49,6 +49,7 @@
     const roundTitle = options.roundTitle;
     const roundLog = options.roundLog;
     const autoButton = options.autoButton;
+    const onRoundChange = options.onRoundChange || null;
     const panelTabs = options.panelTabs;
     const ctx = canvas.getContext("2d");
     let data = null;
@@ -541,6 +542,7 @@
       // Whole-board zoom for the entire round; beats pan the actor to center.
       fitView();
       renderRoundLog();
+      if (onRoundChange) onRoundChange(currentRoundIndex, data.rounds.length);
       if (selectedNodeId) renderNodeDetail();
       else setPanel("round");
     }
@@ -576,8 +578,13 @@
       const beat = beats[index];
       if (!beat) return;
       // Beat-scoped, not accumulated: the previous beat's rings and bright
-      // edges hand the stage over. Its flows stay as faint trails.
-      activeNodeIds = [beat.actorId];
+      // edges hand the stage over. Its flows stay as faint trails. The actor
+      // AND its targets light up — a hit both sends and lands.
+      activeNodeIds = [
+        beat.actorId,
+        ...beat.targets,
+        ...beat.messages.map((message) => message.targetId),
+      ];
       activeEdgeKeys = [];
       beat.targets.forEach((targetId) => {
         activeEdgeKeys.push(edgeKey(beat.actorId, targetId));
