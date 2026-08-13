@@ -1236,6 +1236,27 @@
       ctx.restore();
     }
 
+    // Shared lane geometry. A perpendicular bow separates what would other-
+    // wise be identical curves: opposite directions bow to opposite sides,
+    // and extra parallel edges between the same pair bow further out — so
+    // dashes and their labels can never stack on one path.
+    function laneGeometry(from, to, extraLane) {
+      const dx = to.x - from.x;
+      const dy = to.y - from.y;
+      const dist = Math.max(1, Math.hypot(dx, dy));
+      // Bow to the LEFT of the travel direction: opposite directions then
+      // land on opposite world sides with no extra bookkeeping.
+      const bow = Math.min(22, dist * 0.05) + (extraLane || 0) * 26;
+      const nx = (-dy / dist) * bow;
+      const ny = (dx / dist) * bow;
+      return {
+        c1x: from.x + dx * 0.5 + nx, c1y: from.y + ny,
+        c2x: from.x + dx * 0.5 + nx, c2y: to.y + ny,
+        midX: (from.x + to.x) / 2 + nx * 0.75,
+        midY: (from.y + to.y) / 2 + ny * 0.75,
+      };
+    }
+
     function drawEdges() {
       // While a flow animates over an edge, the base line steps back to a
       // faint ghost so the moving dash owns the color.
@@ -1254,6 +1275,9 @@
       });
       // Selection-based muting waits until the round has finished playing.
       const selecting = !beatsPlaying() && Boolean(selectedNodeId && nodeById(selectedNodeId));
+      // Stable per-pair lane index: the k-th edge between the same two nodes
+      // bows further out than the first (data.edges order is stable).
+      const pairSeen = new Map();
       data.edges.forEach((edge) => {
         const from = edgeEndpoint(edge, "from");
         const to = edgeEndpoint(edge, "to");
@@ -1277,10 +1301,13 @@
           ? "rgba(255,255,255,0.06)"
           : active ? edge.color : "rgba(255,255,255,0.13)";
         ctx.lineWidth = active ? edge.width + 1.3 : hasFlow ? Math.max(1, edge.width * 0.7) : edge.width;
+        const pairKey = edge.from < edge.to ? `${edge.from}|${edge.to}` : `${edge.to}|${edge.from}`;
+        const laneIndex = pairSeen.get(pairKey) || 0;
+        pairSeen.set(pairKey, laneIndex + 1);
+        const geom = laneGeometry(from, to, laneIndex);
         ctx.beginPath();
-        const dx = to.x - from.x;
         ctx.moveTo(from.x, from.y);
-        ctx.bezierCurveTo(from.x + dx * 0.5, from.y, from.x + dx * 0.5, to.y, to.x, to.y);
+        ctx.bezierCurveTo(geom.c1x, geom.c1y, geom.c2x, geom.c2y, to.x, to.y);
         ctx.stroke();
         if (!minorAtDistance) drawArrowHead(from, to, edge, active);
         if (!mutedBySelection && !minorAtDistance && (active || camera.zoom > 0.8)) {
@@ -1288,7 +1315,7 @@
           ctx.fillStyle = active || laneAction ? edge.color : "rgba(255,255,255,0.42)";
           ctx.font = "9px Consolas, monospace";
           ctx.textAlign = "center";
-          haloText(edge.label, (from.x + to.x) / 2, (from.y + to.y) / 2 - 8, 3);
+          haloText(edge.label, geom.midX, geom.midY - 8, 3);
         }
         ctx.restore();
       });
@@ -1354,10 +1381,12 @@
         ctx.lineDashOffset = flow.dashOffset / zoomComp;
         ctx.shadowColor = flow.color;
         ctx.shadowBlur = emphasized ? 12 : 0;
-        const dx = to.x - from.x;
+        // Same bowed path as the lane's first edge in this direction, so the
+        // dash rides its own lane and opposite directions stay apart.
+        const geom = laneGeometry(from, to, 0);
         ctx.beginPath();
         ctx.moveTo(from.x, from.y);
-        ctx.bezierCurveTo(from.x + dx * 0.5, from.y, from.x + dx * 0.5, to.y, to.x, to.y);
+        ctx.bezierCurveTo(geom.c1x, geom.c1y, geom.c2x, geom.c2y, to.x, to.y);
         ctx.stroke();
         ctx.restore();
       });
