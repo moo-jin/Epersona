@@ -281,6 +281,7 @@
           ${legendItem({color: "#facc15", label: "규제"})}
           ${legendItem({color: "#60a5fa", label: "의존"})}
           ${legendItem({color: "#7dd3fc", label: "공개 메시지"})}
+          ${legendItem({color: "#94a3b8", label: "기타 (상시 관계 없는 수)"})}
         </div>
       `;
     }
