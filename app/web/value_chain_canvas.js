@@ -1283,9 +1283,12 @@
         if (viewMode === "globe" && ((from.depth ?? 1) <= 0 || (to.depth ?? 1) <= 0)) return;
         ctx.save();
         // Flows unrelated to the selected node go near-black with the edges.
+        // While beats play, trails recede hard — at whole-board zoom the
+        // screen-space width compensation makes a 0.35-alpha trail look as
+        // "on" as the live lane, which reads as a stuck highlight.
         ctx.globalAlpha = selecting && !involvesSelection
           ? 0.04
-          : emphasized ? 0.95 : 0.35;
+          : emphasized ? 0.95 : beatsPlaying() ? 0.14 : 0.35;
         ctx.strokeStyle = flow.color;
         ctx.lineWidth = (emphasized ? (flow.isMessage ? 2.4 : 3.6) : 1.6) / zoomComp;
         const dash = emphasized ? (flow.isMessage ? [5, 9] : [14, 10]) : [3, 7];
@@ -1381,14 +1384,21 @@
         ctx.translate(node.x, node.y);
         ctx.scale(scale, scale);
         if (backSide) ctx.globalAlpha = 0.16;
-        else if (dimmed) ctx.globalAlpha = 0.4;
-        ctx.shadowColor = outlook ? outlook.color : node.color;
-        ctx.shadowBlur = outlook ? 26 : node.isBottleneck || active || selected ? 24 : 0;
-        ctx.fillStyle = "rgba(12,17,27,0.96)";
-        ctx.strokeStyle = outlook
+        else if (dimmed) ctx.globalAlpha = 0.3;
+        // Stage hierarchy: the beat's participants must outshine everything,
+        // idle outlook rings sit a tier below, and dimmed nodes lose their
+        // glow entirely — otherwise company rings blaze through every beat
+        // while non-company targets (clusters, markets) never read as lit.
+        const ringColor = outlook
           ? outlook.color
           : node.isBottleneck || active || selected ? node.color : "rgba(255,255,255,0.22)";
-        ctx.lineWidth = outlook ? 4.5 : node.isBottleneck || selected ? 4 : active ? 3 : 1.4;
+        ctx.shadowColor = ringColor;
+        ctx.shadowBlur = dimmed
+          ? 0
+          : active ? 34 : outlook ? 18 : node.isBottleneck || selected ? 22 : 0;
+        ctx.fillStyle = "rgba(12,17,27,0.96)";
+        ctx.strokeStyle = ringColor;
+        ctx.lineWidth = active ? 5.2 : outlook ? 4.5 : node.isBottleneck || selected ? 4 : 1.4;
         ctx.beginPath();
         ctx.arc(0, 0, node.radius, 0, Math.PI * 2);
         ctx.fill();
