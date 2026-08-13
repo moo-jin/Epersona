@@ -23,6 +23,10 @@ outputs/*
 !cache/round_simulations/.gitkeep
 !cache/scenario_branches/.gitkeep
 
+# Scratch work and generated exports
+tmp/
+output/pdf/
+
 # Build artifacts
 build/
 dist/

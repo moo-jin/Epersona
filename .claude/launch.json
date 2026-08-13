@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "epersona-web",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["-m", "app.web_server"],
+      "port": 8765
+    }
+  ]
+}
