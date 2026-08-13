@@ -276,9 +276,10 @@
         <div class="value-chain-list-title" style="margin-top:8px">라운드 영향 흐름</div>
         <div class="value-chain-legend-row">
           ${legendItem({color: "#f87171", label: "압박·제약"})}
+          ${legendItem({color: "#fb923c", label: "경쟁"})}
           ${legendItem({color: "#4ade80", label: "공급·협력"})}
           ${legendItem({color: "#facc15", label: "규제"})}
-          ${legendItem({color: "#60a5fa", label: "의존·기타"})}
+          ${legendItem({color: "#60a5fa", label: "의존"})}
           ${legendItem({color: "#7dd3fc", label: "공개 메시지"})}
         </div>
       `;
@@ -560,16 +561,6 @@
 
     // Influence flows are colored by the relationship they travel on, so the
     // animation itself says whether a move is pressure, supply, or regulation.
-    const FLOW_COLORS = {
-      pressures: "#f87171",
-      constrains: "#f87171",
-      competes_with: "#fb923c",
-      supplies_to: "#4ade80",
-      enables: "#4ade80",
-      partners_with: "#4ade80",
-      regulates: "#facc15",
-    };
-
     function addFlow(fromId, toId, beatIndex, isMessage) {
       if (!nodeById(fromId) || !nodeById(toId)) return;
       // One flow per directed lane: stacking a new dash on an old trail (or an
@@ -581,7 +572,10 @@
       }
       const edge = data.edges.find((item) =>
         (item.from === fromId && item.to === toId) || (item.from === toId && item.to === fromId));
-      const color = isMessage ? "#7dd3fc" : (edge && FLOW_COLORS[edge.relationship]) || "#60a5fa";
+      // Action flows inherit the lane's relationship colour (one palette with
+      // the edges); a lane with no permanent edge falls back to neutral gray,
+      // never to a colour that already means something.
+      const color = isMessage ? "#7dd3fc" : (edge && edge.color) || "#94a3b8";
       flows.push({fromId, toId, color, beatIndex, isMessage, dashOffset: 0});
     }
 
@@ -1246,9 +1240,17 @@
       // While a flow animates over an edge, the base line steps back to a
       // faint ghost so the moving dash owns the color.
       const flowPairs = new Set();
+      // Lanes carrying an ACTION flow tint their relationship label with the
+      // lane colour, so the visible dash and its name agree. Message-only
+      // lanes keep the neutral label — the cyan dots are not the lane's name.
+      const actionLanes = new Set();
       flows.forEach((flow) => {
         flowPairs.add(`${flow.fromId}→${flow.toId}`);
         flowPairs.add(`${flow.toId}→${flow.fromId}`);
+        if (!flow.isMessage) {
+          actionLanes.add(`${flow.fromId}→${flow.toId}`);
+          actionLanes.add(`${flow.toId}→${flow.fromId}`);
+        }
       });
       // Selection-based muting waits until the round has finished playing.
       const selecting = !beatsPlaying() && Boolean(selectedNodeId && nodeById(selectedNodeId));
@@ -1282,7 +1284,8 @@
         ctx.stroke();
         if (!minorAtDistance) drawArrowHead(from, to, edge, active);
         if (!mutedBySelection && !minorAtDistance && (active || camera.zoom > 0.8)) {
-          ctx.fillStyle = active ? edge.color : "rgba(255,255,255,0.42)";
+          const laneAction = actionLanes.has(`${edge.from}→${edge.to}`);
+          ctx.fillStyle = active || laneAction ? edge.color : "rgba(255,255,255,0.42)";
           ctx.font = "9px Consolas, monospace";
           ctx.textAlign = "center";
           haloText(edge.label, (from.x + to.x) / 2, (from.y + to.y) / 2 - 8, 3);

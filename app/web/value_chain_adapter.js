@@ -21,16 +21,20 @@
     other: "기타",
   };
 
+  // ONE palette for permanent edges AND the round flows riding them — a
+  // colour must mean the same thing wherever it appears on the stage.
+  // 빨강 압박·제약 / 주황 경쟁 / 초록 공급·협력·조력 / 노랑 규제 /
+  // 파랑 의존 / 보라 대체 / 회색 기타. (공개 메시지 잔점은 #7dd3fc.)
   const EDGE_COLORS = {
-    depends_on: "#facc15",
-    supplies_to: "#22c55e",
-    competes_with: "#ef4444",
-    pressures: "#fb7185",
-    partners_with: "#38bdf8",
+    pressures: "#f87171",
+    constrains: "#f87171",
+    competes_with: "#fb923c",
+    supplies_to: "#4ade80",
+    enables: "#4ade80",
+    partners_with: "#4ade80",
+    regulates: "#facc15",
+    depends_on: "#60a5fa",
     substitutes_for: "#a78bfa",
-    regulates: "#c084fc",
-    constrains: "#f97316",
-    enables: "#2dd4bf",
     other: "#64748b",
   };
 
