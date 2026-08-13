@@ -487,7 +487,9 @@
         return;
       }
       const round = data.rounds[currentRoundIndex];
-      roundTitle.textContent = `라운드 ${round.number}: ${round.title}`;
+      roundTitle.textContent = round.number === 0
+        ? `초기 충격: ${round.title}`
+        : `라운드 ${round.number}: ${round.title}`;
       const clampText = (text, limit) => {
         const value = String(text || "");
         return value.length > limit ? `${value.slice(0, limit - 1)}…` : value;
@@ -545,6 +547,12 @@
       if (onRoundChange) onRoundChange(currentRoundIndex, data.rounds.length);
       if (selectedNodeId) renderNodeDetail();
       else setPanel("round");
+      // Jumping mid-autoplay: the pending timer was sized for the old round,
+      // so re-schedule against this one.
+      if (autoPlaying && autoPlayTimer) {
+        window.clearTimeout(autoPlayTimer);
+        scheduleNextRound();
+      }
     }
 
     // Influence flows are colored by the relationship they travel on, so the
@@ -825,7 +833,11 @@
       ctx.fillStyle = "#7dd3fc";
       ctx.font = "bold 15px 'Pretendard Variable', 'Segoe UI', Arial";
       ctx.textAlign = "left";
-      ctx.fillText(`라운드 ${round.number} / ${data.rounds.length}`, 22, 28);
+      const interactive = data.rounds.length && data.rounds[0].number === 0
+        ? data.rounds.length - 1
+        : data.rounds.length;
+      const pillLabel = round.number === 0 ? "초기 충격" : `라운드 ${round.number} / ${interactive}`;
+      ctx.fillText(pillLabel, 22, 28);
       ctx.fillStyle = "rgba(229,237,247,0.85)";
       ctx.font = "13px 'Pretendard Variable', 'Segoe UI', Arial";
       ctx.fillText(title, 142, 28);
@@ -1706,6 +1718,7 @@
         beatsActivated = 0;
         currentRoundIndex = -1;
         renderRoundLog();
+        if (onRoundChange) onRoundChange(-1, data ? data.rounds.length : 0);
         fitView();
       },
     };

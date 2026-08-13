@@ -502,7 +502,9 @@
         };
       });
       return {
-        number: round.round_number || roundIndex + 1,
+        // round 0 is the initial shock — `|| idx+1` was eating the zero and
+        // minting a second "round 1".
+        number: typeof round.round_number === "number" ? round.round_number : roundIndex,
         title: round.title || `Round ${roundIndex + 1}`,
         actions,
         marketEffects: round.market_effects || [],

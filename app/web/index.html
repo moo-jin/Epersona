@@ -2468,6 +2468,16 @@
         <div class="ov-cards">${card.repeat(6)}</div>`;
     }
 
+    // Restart the briefing's staggered entrance (used when the intro closes:
+    // the animation already played hidden behind the overlay).
+    function replayOverviewEntrance() {
+      const root = $("overview");
+      if (!root || !root.querySelector(".reveal")) return;
+      root.classList.remove("animate");
+      void root.offsetWidth;
+      root.classList.add("animate");
+    }
+
     // Visual anchors: a real logo when we know the domain, else a colored
     // initial. The favicon fetch degrades silently offline — the initial is
     // always rendered underneath. The map itself lives in the adapter so the
@@ -3349,6 +3359,8 @@
         }
         // Hidden, not removed: the Epersona logo brings this screen back.
         overlay.classList.add("intro-hide");
+        // The restored result animated while covered — play its entrance now.
+        replayOverviewEntrance();
       }
 
       function showIntro() {
