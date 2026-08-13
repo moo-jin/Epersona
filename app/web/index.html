@@ -2358,7 +2358,7 @@
       if (/scenario|branch|formatting|verdict/i.test(text)) return 4;
       if (/round|market simulation/i.test(text)) return 3;
       if (/interaction graph|comparison/i.test(text)) return 2;
-      if (/simulating|consensus|structured corporate response/i.test(text)) return 1;
+      if (/simulating|actor simulations|consensus|structured corporate response/i.test(text)) return 1;
       if (/select|cluster|competitor|macro|profile|event context|cache/i.test(text)) return 0;
       return null;
     }
@@ -2381,6 +2381,8 @@
       [/Simulating selected company: (.+)/i, "$1의 대응 전략을 시뮬레이션하는 중..."],
       [/Simulating adjacent-sector cluster: (.+)/i, "인접 섹터($1)의 공동 대응을 계산하는 중..."],
       [/Simulating linked competitor: (.+)/i, "경쟁사 $1의 대응을 계산하는 중..."],
+      [/Simulating (\d+) actors in parallel \(up to (\d+)/i, "액터 $1곳을 병렬 시뮬레이션하는 중 (동시 $2곳)..."],
+      [/Actor simulations: (\d+)\/(\d+) done \(latest: (.+)\)/i, "기업별 시뮬레이션 $1/$2 완료 — 방금 끝난 곳: $3"],
       [/refreshing macro context/i, "거시 시장 상황을 조사하는 중 (웹서치)..."],
       [/refreshing company profile/i, "기업 프로필을 조사하는 중 (웹서치)..."],
       [/refreshing event context/i, "이벤트 근거를 웹에서 수집하는 중..."],

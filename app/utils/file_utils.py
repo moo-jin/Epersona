@@ -4,9 +4,11 @@ import hashlib
 import json
 import os
 import sys
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, TypeVar
+from uuid import uuid4
 
 from pydantic import BaseModel
 
@@ -96,8 +98,25 @@ def utc_now_iso() -> str:
 
 def write_json(path: Path, data: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8") as file:
+    # Atomic replace: parallel actor pipelines write caches concurrently, and
+    # a half-written JSON must never be observable at the final path.
+    tmp = path.with_name(f"{path.name}.{uuid4().hex}.tmp")
+    with tmp.open("w", encoding="utf-8") as file:
         json.dump(data, file, ensure_ascii=False, indent=2)
+    for attempt in range(6):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            # Windows: the destination is briefly locked while another thread
+            # reads it or lands its own replace. Readers close within ms.
+            time.sleep(0.02 * (attempt + 1))
+    # Still locked: a concurrent writer for the same key has landed an
+    # equivalent fresh payload — yield to it rather than corrupt anything.
+    try:
+        tmp.unlink()
+    except OSError:
+        pass
 
 
 def read_json(path: Path) -> Any:

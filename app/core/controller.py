@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import os
 import threading
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from functools import partial
 from pathlib import Path
 from typing import Any, Callable
 
@@ -251,6 +253,84 @@ class AppController:
         )
         write_cache(path, built)
         return built
+
+    def _run_actor_jobs(
+        self,
+        jobs: list[tuple[str, Callable[..., SimulationRunResult]]],
+        status: Callable[[str], None],
+        check_cancel: Callable[[str], None],
+        status_callback: Callable[[str], None] | None,
+        monitor_callback: Callable[[str], None] | None,
+        stream_api_output: bool,
+    ) -> list[SimulationRunResult]:
+        """Run independent actor pipelines, in parallel when allowed.
+
+        Each job is (status label, callable accepting status_callback/
+        monitor_callback/stream_api_output kwargs). Results return in
+        submission order. Parallelism is bounded by
+        EPERSONA_COMPANY_PARALLELISM (default 4); 1 restores the sequential
+        path with the full per-step status/monitor streams.
+        """
+        try:
+            max_workers = int(os.getenv("EPERSONA_COMPANY_PARALLELISM", "4"))
+        except ValueError:
+            max_workers = 4
+        max_workers = max(1, min(max_workers, len(jobs) or 1))
+
+        if max_workers == 1 or len(jobs) <= 1:
+            results: list[SimulationRunResult] = []
+            for label, job in jobs:
+                check_cancel(f"before {label}")
+                status(label)
+                results.append(
+                    job(
+                        status_callback=status_callback,
+                        monitor_callback=monitor_callback,
+                        stream_api_output=stream_api_output,
+                    )
+                )
+            return results
+
+        status(f"Simulating {len(jobs)} actors in parallel (up to {max_workers} at a time)...")
+        slots: list[SimulationRunResult | None] = [None] * len(jobs)
+        progress_lock = threading.Lock()
+        done_count = 0
+
+        def run_job(index: int) -> SimulationRunResult:
+            label, job = jobs[index]
+            # status() also checks for cancellation, so queued jobs abort fast.
+            status(label)
+            # Per-step status/monitor streams stay off in parallel mode: many
+            # interleaved step logs are noise. The aggregate counter below is
+            # the user-facing progress signal.
+            return job(status_callback=None, monitor_callback=None, stream_api_output=False)
+
+        with ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="actor-sim") as pool:
+            futures = {pool.submit(run_job, index): index for index in range(len(jobs))}
+            for future in as_completed(futures):
+                index = futures[future]
+                if future.exception() is None:
+                    slots[index] = future.result()
+                    with progress_lock:
+                        done_count += 1
+                        finished = done_count
+                    actor = jobs[index][0].split(": ", 1)[-1]
+                    try:
+                        status(f"Actor simulations: {finished}/{len(jobs)} done (latest: {actor})")
+                    except SimulationCancelledError:
+                        pass  # cancellation surfaces via the failed futures below
+
+        errors = sorted(
+            ((index, future.exception()) for future, index in futures.items() if future.exception() is not None),
+            key=lambda pair: pair[0],
+        )
+        if errors:
+            # Prefer a real failure over the cancellations it may have caused.
+            for _, error in errors:
+                if not isinstance(error, SimulationCancelledError):
+                    raise error
+            raise errors[0][1]
+        return [result for result in slots if result is not None]
 
     def run_simulation(
         self,
@@ -853,76 +933,86 @@ class AppController:
             cancel_event=cancel_event,
         )
 
-        company_results: list[SimulationRunResult] = []
+        # Every actor — selected company (1), ecosystem cluster (2), linked
+        # competitor (3) — is an independent research+simulation pipeline, so
+        # they all go through one bounded pool (_run_actor_jobs). Result order
+        # stays: companies first, then clusters, then competitors.
+        actor_jobs: list[tuple[str, Callable[..., SimulationRunResult]]] = []
 
         # 1. Every selected company is an individual agent with its own research and voice.
         for company_name in companies:
-            check_cancel(f"before simulating {company_name}")
-            status(f"Simulating selected company: {company_name}")
-            company_results.append(
-                self.run_simulation(
-                    company_name=company_name,
-                    event=event,
-                    mode=mode,
-                    language=language,
-                    bypass_cache=bypass_cache,
-                    competitive_landscape=landscape_for(company_name),
-                    status_callback=status_callback,
-                    monitor_callback=monitor_callback,
-                    stream_api_output=stream_api_output,
-                    cancel_event=cancel_event,
+            actor_jobs.append(
+                (
+                    f"Simulating selected company: {company_name}",
+                    partial(
+                        self.run_simulation,
+                        company_name=company_name,
+                        event=event,
+                        mode=mode,
+                        language=language,
+                        bypass_cache=bypass_cache,
+                        competitive_landscape=landscape_for(company_name),
+                        cancel_event=cancel_event,
+                    ),
                 )
             )
 
         # 2. Each ecosystem cluster joins as a sector-level consensus actor so
         #    cross-sector messages (power, construction, cloud, ...) reach the rounds.
         for cluster, members in ecosystem_clusters:
-            check_cancel(f"before simulating ecosystem cluster {cluster.sector}/{cluster.stage}")
-            status(f"Simulating adjacent-sector cluster: {cluster.sector} ({cluster.stage})")
-            company_results.append(
-                self.run_consensus_simulation(
-                    sector=cluster.sector,
-                    stage=cluster.stage,
-                    companies=members,
-                    event=event,
-                    macro_context=macro_context,
-                    behavior_framework=behavior_framework,
-                    member_roles={member: cluster.reason for member in members} if cluster.reason else None,
-                    bypass_cache=bypass_cache,
-                    mode=mode,
-                    language=language,
-                    status_callback=status_callback,
-                    monitor_callback=monitor_callback,
-                    stream_api_output=stream_api_output,
-                    cancel_event=cancel_event,
+            actor_jobs.append(
+                (
+                    f"Simulating adjacent-sector cluster: {cluster.sector} ({cluster.stage})",
+                    partial(
+                        self.run_consensus_simulation,
+                        sector=cluster.sector,
+                        stage=cluster.stage,
+                        companies=members,
+                        event=event,
+                        macro_context=macro_context,
+                        behavior_framework=behavior_framework,
+                        member_roles={member: cluster.reason for member in members} if cluster.reason else None,
+                        bypass_cache=bypass_cache,
+                        mode=mode,
+                        language=language,
+                        cancel_event=cancel_event,
+                    ),
                 )
             )
 
         # 3. Each auto-linked competitor joins as a single-company consensus actor:
         #    an individual voice derived from its (cached) profile — no web research.
         for item in competitors:
-            check_cancel(f"before simulating competitor {item.name}")
-            status(f"Simulating linked competitor: {item.name}")
-            company_results.append(
-                self.run_consensus_simulation(
-                    sector=item.sector,
-                    stage=item.stage,
-                    companies=[item.name],
-                    event=event,
-                    macro_context=macro_context,
-                    behavior_framework=behavior_framework,
-                    member_roles={
-                        item.name: f"Key competitor of {item.competes_with}. {item.reason}".strip()
-                    },
-                    bypass_cache=bypass_cache,
-                    mode=mode,
-                    language=language,
-                    status_callback=status_callback,
-                    monitor_callback=monitor_callback,
-                    stream_api_output=stream_api_output,
-                    cancel_event=cancel_event,
+            actor_jobs.append(
+                (
+                    f"Simulating linked competitor: {item.name}",
+                    partial(
+                        self.run_consensus_simulation,
+                        sector=item.sector,
+                        stage=item.stage,
+                        companies=[item.name],
+                        event=event,
+                        macro_context=macro_context,
+                        behavior_framework=behavior_framework,
+                        member_roles={
+                            item.name: f"Key competitor of {item.competes_with}. {item.reason}".strip()
+                        },
+                        bypass_cache=bypass_cache,
+                        mode=mode,
+                        language=language,
+                        cancel_event=cancel_event,
+                    ),
                 )
             )
+
+        company_results: list[SimulationRunResult] = self._run_actor_jobs(
+            actor_jobs,
+            status=status,
+            check_cancel=check_cancel,
+            status_callback=status_callback,
+            monitor_callback=monitor_callback,
+            stream_api_output=stream_api_output,
+        )
 
         check_cancel("before comparison cache")
         combined_payload = [
