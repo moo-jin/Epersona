@@ -548,9 +548,12 @@
       if (selectedNodeId) renderNodeDetail();
       else setPanel("round");
       // Jumping mid-autoplay: the pending timer was sized for the old round,
-      // so re-schedule against this one.
-      if (autoPlaying && autoPlayTimer) {
-        window.clearTimeout(autoPlayTimer);
+      // so re-schedule against this one. playRound is the ONLY rescheduler:
+      // timer callbacks just call playRound, otherwise a fired (stale) timer
+      // id makes this guard AND the callback both schedule — the orphaned
+      // timer can never be cleared and rounds start advancing on their own.
+      if (autoPlaying) {
+        if (autoPlayTimer) window.clearTimeout(autoPlayTimer);
         scheduleNextRound();
       }
     }
@@ -675,8 +678,8 @@
       // Wait for every beat of the current round plus a reading pause.
       const duration = Math.max(7.6, beats.length * BEAT_SECONDS + 3) * 1000;
       autoPlayTimer = window.setTimeout(() => {
-        playRound();
-        scheduleNextRound();
+        autoPlayTimer = null;
+        playRound(); // reschedules itself while autoPlaying
       }, duration);
     }
 
@@ -685,8 +688,7 @@
       stopAutoPlay();
       autoPlaying = true;
       if (autoButton) autoButton.textContent = "일시정지";
-      playRound(currentRoundIndex < 0 ? 0 : currentRoundIndex);
-      scheduleNextRound();
+      playRound(currentRoundIndex < 0 ? 0 : currentRoundIndex); // schedules the next round
     }
 
     function stopAutoPlay() {
@@ -726,8 +728,8 @@
       if (autoPlaying && autoPlayTimer) {
         window.clearTimeout(autoPlayTimer);
         autoPlayTimer = window.setTimeout(() => {
-          playRound();
-          scheduleNextRound();
+          autoPlayTimer = null;
+          playRound(); // reschedules itself while autoPlaying
         }, 1800);
       }
     }
