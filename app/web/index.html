@@ -1467,11 +1467,12 @@
   </aside>
   <div id="worldAskOverlay" hidden>
     <div class="wa-card">
-      <div class="wa-title">이 실행을 세계에 저장할까요?</div>
+      <div class="wa-title" id="worldAskTitle">이 실행을 세계에 저장할까요?</div>
       <p class="wa-desc">세계(세션)에 담으면 결과가 타임라인으로 남아, 나중에 그 시점에서 이어가거나 분기할 수 있습니다. 저장 없이 실행하면 이번 결과는 세계 밖에 남습니다.</p>
       <input id="worldAskName" placeholder="새 세계 이름 (예: HBM 전쟁 세계)">
       <div class="wa-actions">
-        <button id="worldAskCreate" class="primary" type="button">새 세계 만들어 저장</button>
+        <button id="worldAskContinue" class="primary" type="button" hidden>이 세계에 이어서 저장</button>
+        <button id="worldAskCreate" type="button">새 세계 만들어 저장</button>
         <button id="worldAskStandalone" type="button">저장 없이 실행</button>
         <button id="worldAskCancel" type="button">취소</button>
       </div>
@@ -1807,6 +1808,9 @@
 
     let activeWorld = null;
     try { activeWorld = JSON.parse(localStorage.getItem("epersonaWorld") || "null"); } catch (e) { activeWorld = null; }
+    // Per-run world override: null = follow activeWorld, "" = this one run
+    // stays standalone while the world selection is kept for later runs.
+    let runSessionOverride = null;
 
     function saveWorld() {
       localStorage.setItem("epersonaWorld", JSON.stringify(activeWorld));
@@ -1824,16 +1828,30 @@
       }
     }
 
-    // No world selected → ask before running instead of silently dropping the
-    // result outside every world.
+    // Every run starts with the world question: continue the active world,
+    // open a new one, or run standalone (this run only).
     function openWorldAsk() {
+      runSessionOverride = null;
+      const hasWorld = Boolean(activeWorld && activeWorld.id);
+      $("worldAskTitle").textContent = hasWorld ? "이 실행을 어디에 저장할까요?" : "이 실행을 세계에 저장할까요?";
+      const cont = $("worldAskContinue");
+      cont.hidden = !hasWorld;
+      if (hasWorld) {
+        const at = activeWorld.parent === null || activeWorld.parent === undefined
+          ? "새 타임스텝" : `t${activeWorld.parent} 이후`;
+        cont.textContent = `${activeWorld.name || "현재 세계"}에 이어서 저장 (${at})`;
+      }
+      cont.classList.toggle("primary", hasWorld);
+      $("worldAskCreate").classList.toggle("primary", !hasWorld);
       const eventText = ($("event").value || "").trim().replace(/\s+/g, " ");
       $("worldAskName").value = eventText
         ? `${eventText.slice(0, 24)}${eventText.length > 24 ? "…" : ""} 세계`
         : "새 세계";
       $("worldAskOverlay").hidden = false;
-      $("worldAskName").focus();
-      $("worldAskName").select();
+      if (!hasWorld) {
+        $("worldAskName").focus();
+        $("worldAskName").select();
+      }
     }
 
     async function worldAskCreateAndRun() {
@@ -1940,8 +1958,12 @@
         company_name: autoSelect ? "" : selectedCompanies[0],
         company_names: autoSelect ? [] : selectedCompanies,
         auto_select: autoSelect,
-        session_id: activeWorld && activeWorld.id ? activeWorld.id : "",
-        parent_timestep: activeWorld && activeWorld.parent !== null && activeWorld.parent !== undefined ? activeWorld.parent : null,
+        session_id: runSessionOverride !== null
+          ? runSessionOverride
+          : activeWorld && activeWorld.id ? activeWorld.id : "",
+        parent_timestep: runSessionOverride === "" || !activeWorld || activeWorld.parent === null || activeWorld.parent === undefined
+          ? null
+          : activeWorld.parent,
         event: $("event").value,
         mode: document.querySelector("input[name=mode]:checked").value,
         language: $("english").checked ? "english" : "default",
@@ -3283,12 +3305,14 @@
       });
     })();
     $("moreTabsBtn").onclick = () => setExtraTabsOpen(!$("extraTabs").classList.contains("open"));
-    $("runBtn").onclick = () => {
-      if (activeWorld && activeWorld.id) run();
-      else openWorldAsk();
-    };
+    $("runBtn").onclick = openWorldAsk;
+    $("worldAskContinue").onclick = () => { $("worldAskOverlay").hidden = true; run(); };
     $("worldAskCreate").onclick = worldAskCreateAndRun;
-    $("worldAskStandalone").onclick = () => { $("worldAskOverlay").hidden = true; run(); };
+    $("worldAskStandalone").onclick = () => {
+      runSessionOverride = "";
+      $("worldAskOverlay").hidden = true;
+      run();
+    };
     $("worldAskCancel").onclick = () => { $("worldAskOverlay").hidden = true; };
     $("worldAskOverlay").addEventListener("click", (event) => {
       if (event.target === $("worldAskOverlay")) $("worldAskOverlay").hidden = true;
