@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import queue
 import socket
 import threading
@@ -113,6 +114,22 @@ def answer_about_last_result(request: dict[str, Any]) -> dict[str, Any]:
         language=str(request.get("language", "default")),
     )
     return {**model_to_dict(answer), "digest_chars": len(digest)}
+
+
+def run_password_error(payload: dict[str, Any]) -> str | None:
+    """Gate real (billed) simulation runs behind a shared password.
+
+    Demo replays and every read-only endpoint stay open — only the two
+    endpoints that trigger live OpenAI calls check this. Unset/blank
+    EPERSONA_RUN_PASSWORD disables the gate entirely (local dev default).
+    Returns an error message to send as 401, or None if the run may proceed.
+    """
+    required = os.environ.get("EPERSONA_RUN_PASSWORD", "").strip()
+    if not required:
+        return None
+    if str(payload.get("access_password", "")).strip() != required:
+        return "Incorrect access password."
+    return None
 
 
 def payload_company_names(payload: dict[str, Any]) -> list[str]:
@@ -529,6 +546,11 @@ class Handler(BaseHTTPRequestHandler):
         try:
             length = int(self.headers.get("Content-Length", "0"))
             payload = json.loads(self.rfile.read(length).decode("utf-8"))
+            password_error = run_password_error(payload)
+            if password_error:
+                self.send_error(HTTPStatus.UNAUTHORIZED, password_error)
+                return
+
             company_names = payload_company_names(payload)
             auto_select = bool(payload.get("auto_select"))
             if (not any(company_names) and not auto_select) or not payload.get("event"):
@@ -556,6 +578,11 @@ class Handler(BaseHTTPRequestHandler):
         try:
             length = int(self.headers.get("Content-Length", "0"))
             payload = json.loads(self.rfile.read(length).decode("utf-8"))
+            password_error = run_password_error(payload)
+            if password_error:
+                self.send_error(HTTPStatus.UNAUTHORIZED, password_error)
+                return
+
             company_names = payload_company_names(payload)
             auto_select = bool(payload.get("auto_select"))
             if (not any(company_names) and not auto_select) or not payload.get("event"):
@@ -659,6 +686,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def _send_cors_headers(self) -> None:
         self.send_header("Access-Control-Allow-Origin", "*")
+
+    def end_headers(self) -> None:
+        # The exhibition site embeds this app in an iframe from its own
+        # origin — explicit allow, not just the absence of a blocking
+        # header, so a host's default proxy/CDN headers can't override it.
+        self.send_header("Content-Security-Policy", "frame-ancestors *")
+        super().end_headers()
 
 
 class ExclusiveThreadingHTTPServer(ThreadingHTTPServer):

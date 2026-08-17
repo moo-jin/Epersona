@@ -1478,6 +1478,18 @@
     </div>
     <div class="status" id="status" style="margin-top:10px">준비됨</div>
   </aside>
+  <div id="accessAskOverlay" hidden>
+    <div class="wa-card">
+      <div class="wa-title">실제 실행 비밀번호</div>
+      <p class="wa-desc">실제 시뮬레이션 실행(API 호출)은 비밀번호가 필요합니다. 예시 항목(데모)은 비밀번호 없이 누구나 볼 수 있습니다.</p>
+      <p class="wa-desc" id="accessAskError" style="display:none;color:#f08a8a">비밀번호가 올바르지 않습니다. 다시 입력해 주세요.</p>
+      <input id="accessAskPassword" type="password" placeholder="비밀번호">
+      <div class="wa-actions">
+        <button id="accessAskSubmit" class="primary" type="button">확인하고 실행</button>
+        <button id="accessAskCancel" type="button">취소</button>
+      </div>
+    </div>
+  </div>
   <div id="worldAskOverlay" hidden>
     <div class="wa-card">
       <div class="wa-title" id="worldAskTitle">이 실행을 세계에 저장할까요?</div>
@@ -1844,6 +1856,25 @@
       }
     }
 
+    // Real (billed) runs are gated server-side; the server tells us via 401.
+    // Demo replays never hit this — they don't call /api/run-stream at all.
+    function openAccessAsk() {
+      const hadPrior = Boolean(sessionStorage.getItem("epersonaRunPassword"));
+      sessionStorage.removeItem("epersonaRunPassword");
+      $("accessAskError").style.display = hadPrior ? "block" : "none";
+      $("accessAskPassword").value = "";
+      $("accessAskOverlay").hidden = false;
+      $("accessAskPassword").focus();
+    }
+
+    function accessAskSubmit() {
+      const value = $("accessAskPassword").value;
+      if (!value) return;
+      sessionStorage.setItem("epersonaRunPassword", value);
+      $("accessAskOverlay").hidden = true;
+      run();
+    }
+
     // Every run starts with the world question: continue the active world,
     // open a new one, or run standalone (this run only).
     function openWorldAsk() {
@@ -1992,6 +2023,7 @@
         ecosystem_cluster_max: currentDepth().clusters,
         timeout_seconds: Number($("timeout").value),
         stream_api_output: $("stream").checked,
+        access_password: sessionStorage.getItem("epersonaRunPassword") || "",
       };
     }
 
@@ -2942,6 +2974,14 @@
           signal: streamAbortController.signal,
         });
 
+        if (res.status === 401) {
+          setRunning(false);
+          setStatus("준비됨");
+          streamAbortController = null;
+          openAccessAsk();
+          return;
+        }
+
         if (!res.ok) {
           append("monitor", `\n[error] Failed to start run: ${await res.text()}\n`);
           setRunning(false);
@@ -3358,6 +3398,15 @@
     $("worldAskName").addEventListener("keydown", (event) => {
       if (event.key === "Enter") { event.preventDefault(); worldAskCreateAndRun(); }
       if (event.key === "Escape") $("worldAskOverlay").hidden = true;
+    });
+    $("accessAskSubmit").onclick = accessAskSubmit;
+    $("accessAskCancel").onclick = () => { $("accessAskOverlay").hidden = true; };
+    $("accessAskOverlay").addEventListener("click", (event) => {
+      if (event.target === $("accessAskOverlay")) $("accessAskOverlay").hidden = true;
+    });
+    $("accessAskPassword").addEventListener("keydown", (event) => {
+      if (event.key === "Enter") { event.preventDefault(); accessAskSubmit(); }
+      if (event.key === "Escape") $("accessAskOverlay").hidden = true;
     });
     $("stopBtn").onclick = stop;
     $("refreshCacheBtn").onclick = loadCacheEntries;
