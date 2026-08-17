@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from functools import partial
@@ -66,6 +67,17 @@ from app.utils.file_utils import (
 INTERACTION_GRAPH_CONTRACT_VERSION = "value_chain_v5"
 ROUND_SIMULATION_CONTRACT_VERSION = "value_chain_v9"
 SCENARIO_BRANCH_CONTRACT_VERSION = "value_chain_v8"
+
+# Pure legal-entity words: safe to drop from the END of a name when comparing
+# for identity ("SK Hynix Inc." == "SK hynix"). Industry-descriptive words
+# (Electronics, Semiconductor, Technology...) are deliberately excluded —
+# stripping those risks collapsing genuinely distinct sister companies
+# (e.g. "Samsung Electronics" vs "Samsung C&T").
+_COMPANY_LEGAL_SUFFIXES = frozenset({
+    "incorporated", "corporation", "holdings", "holding", "limited",
+    "company", "corp", "inc", "ltd", "plc", "llc", "co",
+})
+_COMPANY_ACRONYM_STOPWORDS = frozenset({"of", "and", "the", "for", "&"})
 
 
 class AppController:
@@ -1261,15 +1273,51 @@ class AppController:
         }
 
     @staticmethod
+    def _company_core_key(name: str) -> str:
+        """Alphanumeric key with trailing legal-entity words stripped, so
+        "SK Hynix Inc." and "SK hynix" collapse to the same key."""
+        words = re.findall(r"[A-Za-z0-9]+", name.casefold())
+        while words and words[-1] in _COMPANY_LEGAL_SUFFIXES:
+            words.pop()
+        return "".join(words)
+
+    @staticmethod
+    def _company_acronym(name: str) -> str:
+        """Initials of a multi-word name's significant words, e.g. "TSMC" for
+        "Taiwan Semiconductor Manufacturing Company"."""
+        words = [
+            word for word in re.findall(r"[A-Za-z]+", name)
+            if word.casefold() not in _COMPANY_ACRONYM_STOPWORDS
+        ]
+        return "".join(word[0] for word in words).upper()
+
+    @staticmethod
+    def _same_company(a: str, b: str) -> bool:
+        if a.casefold() == b.casefold():
+            return True
+        core = AppController._company_core_key(a)
+        if core and core == AppController._company_core_key(b):
+            return True
+        # Acronym vs. its own spelled-out legal name, checked in both
+        # directions — company discovery sometimes returns both forms of the
+        # same real company (e.g. "TSMC" and "Taiwan Semiconductor
+        # Manufacturing Company") as if they were two different actors.
+        for short, long in ((a, b), (b, a)):
+            letters = re.sub(r"[^A-Za-z]", "", short)
+            if 2 <= len(letters) <= 6 and letters.isupper() and AppController._company_acronym(long) == letters:
+                return True
+        return False
+
+    @staticmethod
     def _normalize_company_names(company_names: list[str]) -> list[str]:
         companies: list[str] = []
-        seen: set[str] = set()
         for company in company_names:
             normalized = company.strip()
-            key = normalized.casefold()
-            if normalized and key not in seen:
-                seen.add(key)
-                companies.append(normalized)
+            if not normalized:
+                continue
+            if any(AppController._same_company(normalized, existing) for existing in companies):
+                continue
+            companies.append(normalized)
         return companies
 
     @staticmethod
