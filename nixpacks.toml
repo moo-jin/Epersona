@@ -1,6 +1,0 @@
-# Railway (Nixpacks) build config for the web deployment.
-# Overrides the default install phase, which would otherwise pip-install
-# requirements.txt — that file pulls in PySide6 (desktop GUI), which a
-# headless container doesn't need and may not have the system libs to build.
-[phases.install]
-cmds = ["pip install -r requirements-web.txt"]

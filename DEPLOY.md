@@ -8,7 +8,7 @@
 
 1. [railway.com](https://railway.com) 가입 → New Project → Deploy from GitHub repo
 2. `Epersona` 레포 연결, 배포 브랜치로 `lhs_integration` 선택 (main 머지 여부와 무관하게 배포 가능)
-3. Nixpacks가 자동으로 `nixpacks.toml`(설치: `requirements-web.txt`)과 `Procfile`(실행: `python -m app.web_server`)을 인식한다 — 별도 설정 불필요
+3. Railway의 빌드 시스템은 **Railpack**이다 (예전 Nixpacks 아님). `railway.json`이 시작 명령(`python -m app.web_server`)을 지정하지만, **설치 명령은 파일로 못 넣고 환경변수로만 지정 가능**하므로 2번의 `RAILPACK_INSTALL_CMD`를 반드시 등록해야 한다 — 안 하면 `requirements.txt`(PySide6 포함, 데스크톱 GUI용)를 그대로 설치하려다 빌드가 느려지거나 실패할 수 있다.
 
 ## 2. 환경변수 등록 (Settings → Variables)
 
@@ -17,10 +17,12 @@
 | `OPENAI_API_KEY` | 실제 OpenAI 키 | **필수** — 없으면 모든 실행이 실패 |
 | `EPERSONA_RUN_PASSWORD` | 팀이 정한 비밀번호 | **필수** — 없으면 실제 실행이 아무나 가능해짐 (데모는 이 값과 무관하게 항상 열려있음) |
 | `EPERSONA_DATA_ROOT` | `/data` | **필수** — 3번의 볼륨 마운트 경로와 반드시 일치해야 함 |
+| `RAILPACK_INSTALL_CMD` | `pip install -r requirements-web.txt` | **필수** — 안 넣으면 GUI용 무거운 의존성까지 설치하려다 빌드가 깨질 수 있음 |
 | `EPERSONA_COMPANY_PARALLELISM` | `2` | 권장 — 최소 사양 인스턴스에서 동시 기업 시뮬레이션 부담을 줄임 (기본값 4) |
 | `OPENAI_BASE_URL` 등 나머지 | (로컬 `.env`와 동일하게 필요한 것만) | 선택 |
 
 `.env` 파일 자체는 올리지 않는다 — 값만 Railway 대시보드에 옮겨 적는다.
+변수를 저장하면 Railway가 자동으로 재배포한다.
 
 ## 3. 영구 볼륨 (Settings → Volumes)
 
