@@ -21,8 +21,20 @@ def _project_root() -> Path:
     return Path(__file__).resolve().parents[2]
 
 
+def _data_root() -> Path:
+    """Where cache/ and outputs/ live — separate from PROJECT_ROOT so a
+    deploy can point runtime data at a mounted persistent volume (e.g.
+    Railway) without moving the code checkout itself. Code-relative paths
+    (DEMO_DIR, WEB_ROOT, ...) keep using PROJECT_ROOT and are unaffected.
+    Unset EPERSONA_DATA_ROOT reproduces today's behavior exactly.
+    """
+    override = os.environ.get("EPERSONA_DATA_ROOT", "").strip()
+    return Path(override) if override else PROJECT_ROOT
+
+
 PROJECT_ROOT = _project_root()
-CACHE_ROOT = PROJECT_ROOT / "cache"
+DATA_ROOT = _data_root()
+CACHE_ROOT = DATA_ROOT / "cache"
 PROMPT_CACHE_DIR = CACHE_ROOT / "prompt_bundles"
 MACRO_CONTEXT_CACHE_DIR = CACHE_ROOT / "macro_contexts"
 BEHAVIOR_FRAMEWORK_CACHE_DIR = CACHE_ROOT / "behavior_frameworks"
@@ -36,7 +48,7 @@ SCENARIO_BRANCH_CACHE_DIR = CACHE_ROOT / "scenario_branches"
 CLASSIFICATION_CACHE_DIR = CACHE_ROOT / "classifications"
 CONSENSUS_CACHE_DIR = CACHE_ROOT / "consensus_simulations"
 EVENT_REGISTRY_PATH = CACHE_ROOT / "event_registry.json"
-OUTPUT_DIR = PROJECT_ROOT / "outputs"
+OUTPUT_DIR = DATA_ROOT / "outputs"
 
 T = TypeVar("T", bound=BaseModel)
 

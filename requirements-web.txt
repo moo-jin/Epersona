@@ -1,0 +1,8 @@
+# Lean dependency set for the web server deployment (app/web_server.py).
+# Deliberately excludes PySide6/pyinstaller (desktop GUI only — heavy Qt
+# build deps that a headless container doesn't need and may not even be
+# able to build) and pytest (dev-only). Keep in sync with requirements.txt
+# if a new import is added to the web-server code path.
+openai
+pydantic
+python-dotenv

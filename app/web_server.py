@@ -38,8 +38,18 @@ from app.utils.world_sessions import (
 from app.utils.runtime_diagnostics import collect_runtime_diagnostics
 
 
-HOST = "127.0.0.1"
-PORT = 8765
+def resolve_host_port(env: dict[str, str]) -> tuple[str, int]:
+    """PaaS hosts (Railway, Heroku, ...) inject PORT and require binding
+    0.0.0.0 — a hardcoded 127.0.0.1 would make the deploy "succeed" while
+    the service stays unreachable. PORT's presence is the universal signal
+    we're not on a laptop; local dev (no PORT set) keeps 127.0.0.1:8765.
+    """
+    port = int(env.get("PORT", "8765"))
+    host = env.get("EPERSONA_WEB_HOST") or ("0.0.0.0" if "PORT" in env else "127.0.0.1")
+    return host, port
+
+
+HOST, PORT = resolve_host_port(os.environ)
 WEB_ROOT = Path(__file__).resolve().parent / "web"
 LAST_RESULT_PATH = OUTPUT_DIR / "last_result.json"
 
