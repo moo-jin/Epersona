@@ -70,6 +70,35 @@ def test_run_rejects_missing_password(live_server):
     conn.close()
 
 
+def test_chat_rejects_missing_password(live_server):
+    # Q&A also calls the LLM, so it must be gated exactly like the run
+    # endpoints — a public visitor asking free-form questions is the same
+    # cost risk as a public visitor starting a run.
+    host, port = live_server
+    conn = http.client.HTTPConnection(host, port, timeout=5)
+    body = json.dumps({"question": "why did SK hynix go up?"})
+    conn.request("POST", "/api/chat", body=body, headers={"Content-Type": "application/json"})
+    resp = conn.getresponse()
+    resp.read()
+    assert resp.status == 401
+    conn.close()
+
+
+def test_chat_password_check_runs_before_any_lookup(live_server):
+    # A wrong password on /api/chat must 401 even with no prior result on
+    # disk (no session, no last_result) — proves the gate runs first, not
+    # after a "nothing to answer" failure that would coincidentally also
+    # error out.
+    host, port = live_server
+    conn = http.client.HTTPConnection(host, port, timeout=5)
+    body = json.dumps({"question": "why did SK hynix go up?", "access_password": "wrong"})
+    conn.request("POST", "/api/chat", body=body, headers={"Content-Type": "application/json"})
+    resp = conn.getresponse()
+    resp.read()
+    assert resp.status == 401
+    conn.close()
+
+
 def test_responses_allow_iframe_embedding(live_server):
     host, port = live_server
     conn = http.client.HTTPConnection(host, port, timeout=5)

@@ -462,6 +462,10 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 length = int(self.headers.get("Content-Length", "0"))
                 payload = json.loads(self.rfile.read(length).decode("utf-8")) if length else {}
+                password_error = run_password_error(payload)
+                if password_error:
+                    self.send_error(HTTPStatus.UNAUTHORIZED, password_error)
+                    return
                 self._json(answer_about_last_result(payload))
             except ValueError as exc:
                 self.send_error(HTTPStatus.BAD_REQUEST, str(exc))

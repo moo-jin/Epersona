@@ -1311,12 +1311,17 @@
     /* World bar keeps its inline tint but text follows the document */
     body.light #worldBar { color: #333e4c; }
     /* Pre-run world prompt: shown when no world is selected. */
-    #worldAskOverlay {
+    #worldAskOverlay, #accessAskOverlay {
       position: fixed; inset: 0; z-index: 300;
       background: rgba(4, 6, 10, .6); backdrop-filter: blur(3px);
       display: flex; align-items: center; justify-content: center;
     }
-    #worldAskOverlay[hidden] { display: none; }
+    /* Reachable from the intro screen (z-index 1000) via 시뮬레이션 ▶, so the
+       password prompt must sit above it — otherwise it's rendered but
+       invisible behind the intro overlay, which looks exactly like "no
+       password required." */
+    #accessAskOverlay { z-index: 1100; }
+    #worldAskOverlay[hidden], #accessAskOverlay[hidden] { display: none; }
     .wa-card {
       width: min(440px, 92vw);
       background: var(--raised);
@@ -1856,9 +1861,15 @@
       }
     }
 
-    // Real (billed) runs are gated server-side; the server tells us via 401.
-    // Demo replays never hit this — they don't call /api/run-stream at all.
-    function openAccessAsk() {
+    // Real (billed) work is gated server-side (runs AND Q&A — both call the
+    // LLM); the server tells us via 401. Demo replays never hit this — they
+    // don't call /api/run-stream or /api/chat at all. onSuccess lets any
+    // caller (run(), sendAsk()) resume exactly what it was doing once the
+    // password is accepted, instead of this modal always restarting run().
+    let accessAskOnSuccess = null;
+
+    function openAccessAsk(onSuccess) {
+      accessAskOnSuccess = onSuccess || run;
       const hadPrior = Boolean(sessionStorage.getItem("epersonaRunPassword"));
       sessionStorage.removeItem("epersonaRunPassword");
       $("accessAskError").style.display = hadPrior ? "block" : "none";
@@ -1872,7 +1883,9 @@
       if (!value) return;
       sessionStorage.setItem("epersonaRunPassword", value);
       $("accessAskOverlay").hidden = true;
-      run();
+      const resume = accessAskOnSuccess || run;
+      accessAskOnSuccess = null;
+      resume();
     }
 
     // Every run starts with the world question: continue the active world,
@@ -2242,8 +2255,15 @@
             language: $("english").checked ? "english" : "default",
             session_id: activeWorld ? activeWorld.id : "",
             timestep: activeWorld ? activeWorld.parent : null,
+            access_password: sessionStorage.getItem("epersonaRunPassword") || "",
           }),
         });
+        if (res.status === 401) {
+          turn.remove();
+          askBusy = false;
+          openAccessAsk(() => sendAsk(question));
+          return;
+        }
         if (!res.ok) throw new Error((await res.text()) || `HTTP ${res.status}`);
         const data = await res.json();
         const cites = (data.citations || []).length
