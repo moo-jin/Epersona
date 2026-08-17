@@ -1818,6 +1818,88 @@
       camera.targetY = event.clientY - rect.top - before.y * camera.targetZoom;
     }, {passive: false});
 
+    // ---- Touch: parallel to the mouse handlers above, not a replacement —
+    // desktop drag/wheel is untouched. One finger mirrors mouse drag (pan or
+    // globe-spin); two fingers pinch-zoom and pan by their midpoint. No
+    // preventDefault on touchend, so the browser's synthetic click still
+    // fires for a simple tap and reuses the click-to-select handler below.
+    let pinchStart = null;
+
+    function touchDistance(touches) {
+      return Math.hypot(touches[0].clientX - touches[1].clientX, touches[0].clientY - touches[1].clientY);
+    }
+    function touchMidpoint(touches) {
+      return {x: (touches[0].clientX + touches[1].clientX) / 2, y: (touches[0].clientY + touches[1].clientY) / 2};
+    }
+
+    canvas.addEventListener("touchstart", (event) => {
+      if (event.touches.length >= 2) {
+        dragging = false;
+        pinchStart = {
+          distance: touchDistance(event.touches),
+          zoom: camera.targetZoom,
+          mid: touchMidpoint(event.touches),
+          camX: camera.targetX,
+          camY: camera.targetY,
+        };
+        event.preventDefault();
+        return;
+      }
+      pinchStart = null;
+      const touch = event.touches[0];
+      if (!touch) return;
+      dragging = true;
+      dragMoved = false;
+      let rotating = false;
+      if (viewMode === "globe") {
+        const point = worldPoint(touch.clientX, touch.clientY);
+        rotating = Math.sqrt(point.x * point.x + point.y * point.y) <= GLOBE_RADIUS;
+      }
+      dragStart = {
+        x: touch.clientX, y: touch.clientY,
+        cameraX: camera.targetX, cameraY: camera.targetY,
+        theta: globeTheta, rotating,
+      };
+      event.preventDefault();
+    }, {passive: false});
+
+    canvas.addEventListener("touchmove", (event) => {
+      if (event.touches.length >= 2 && pinchStart) {
+        const distance = touchDistance(event.touches);
+        const mid = touchMidpoint(event.touches);
+        const factor = distance / Math.max(1, pinchStart.distance);
+        camera.targetZoom = Math.max(0.35, Math.min(2.4, pinchStart.zoom * factor));
+        camera.targetX = pinchStart.camX + (mid.x - pinchStart.mid.x);
+        camera.targetY = pinchStart.camY + (mid.y - pinchStart.mid.y);
+        event.preventDefault();
+        return;
+      }
+      if (!dragging || !event.touches.length) return;
+      const touch = event.touches[0];
+      if (Math.abs(touch.clientX - dragStart.x) + Math.abs(touch.clientY - dragStart.y) > 4) {
+        dragMoved = true;
+      }
+      if (dragStart.rotating) {
+        globeTheta = dragStart.theta + (touch.clientX - dragStart.x) * 0.006 / camera.zoom;
+        globeSpinPauseUntil = performance.now() + 2600;
+        camera.targetY = dragStart.cameraY + touch.clientY - dragStart.y;
+        updateGlobePositions();
+        event.preventDefault();
+        return;
+      }
+      camera.targetX = dragStart.cameraX + touch.clientX - dragStart.x;
+      camera.targetY = dragStart.cameraY + touch.clientY - dragStart.y;
+      event.preventDefault();
+    }, {passive: false});
+
+    canvas.addEventListener("touchend", (event) => {
+      if (event.touches.length < 2) pinchStart = null;
+      if (event.touches.length === 0) {
+        dragging = false;
+        window.setTimeout(() => { dragMoved = false; }, 0);
+      }
+    });
+
     canvas.addEventListener("click", (event) => {
       if (!data || dragging || dragMoved) return;
       // Same scaled hit-test as hover, so what highlights is what selects.

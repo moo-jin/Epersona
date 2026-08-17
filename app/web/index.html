@@ -685,6 +685,7 @@
       height: 620px;
       display: block;
       cursor: grab;
+      touch-action: none; /* let our own pan/pinch handlers own touch gestures */
     }
     #valueChainCanvas:active {
       cursor: grabbing;
@@ -1343,6 +1344,24 @@
       .side { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--line); }
       .value-chain-shell { grid-template-columns: 1fr; }
       .value-chain-panel { border-left: 0; border-top: 1px solid rgba(148, 163, 184, .22); min-height: 0; max-height: 480px; }
+    }
+    /* Phone-width canvas: a shorter stage leaves more room for the bottom
+       control cluster and legend, both of which switch from a single fixed
+       row to wrapping so nothing gets clipped at the screen edge. Legend's
+       default-collapsed state on this width is set in JS (stageLegendToggle
+       wiring), reusing the same .min toggle desktop already has. */
+    @media (max-width: 640px) {
+      .value-chain-stage { min-height: 420px; }
+      #valueChainCanvas { height: 420px; }
+      body.theater #valueChainCanvas { height: 100vh; min-height: 100vh; }
+      .value-chain-controls {
+        left: 8px; right: 8px; bottom: 8px;
+        flex-wrap: wrap; gap: 6px;
+      }
+      .value-chain-controls button, .value-chain-chip {
+        padding: 7px 9px; font-size: 11.5px;
+      }
+      .stage-legend { right: 8px; bottom: 8px; max-width: 150px; font-size: 11px; padding: 6px 9px 8px; }
     }
   </style>
 </head>
@@ -3339,12 +3358,18 @@
     $("sideExpandBtn").onclick = () => setSideCollapsed(false);
     if (localStorage.getItem("epersonaSideCollapsed") === "1") setSideCollapsed(true);
 
-    // Canvas line legend: collapsible chip.
+    // Canvas line legend: collapsible chip. Expanded is the desktop default
+    // (deliberate — a quick reference right away); on a phone-width canvas
+    // it would cover most of the stage, so it starts collapsed there.
     $("stageLegendToggle").onclick = () => {
       const box = $("stageLegend");
       box.classList.toggle("min");
       $("stageLegendToggle").textContent = box.classList.contains("min") ? "선 읽는 법 ▸" : "선 읽는 법 ▾";
     };
+    if (window.innerWidth <= 640) {
+      $("stageLegend").classList.add("min");
+      $("stageLegendToggle").textContent = "선 읽는 법 ▸";
+    }
 
     // Q&A drawer: one floating conversation, reachable from every tab.
     $("askFab").onclick = () => {
