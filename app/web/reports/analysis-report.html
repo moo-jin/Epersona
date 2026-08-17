@@ -1,0 +1,586 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Epersona 예측 사례</title>
+<style>
+  :root {
+    --bg: #f5f6f8;
+    --surface: #ffffff;
+    --raised: #eef1f5;
+    --line: #e2e6ec;
+    --ink: #14181f;
+    --ink-2: #4b5568;
+    --ink-3: #8892a0;
+    --accent: #b45309;
+    --accent-soft: rgba(180, 83, 9, 0.10);
+    --accent-soft-2: rgba(180, 83, 9, 0.18);
+    --up2: #e0284f;
+    --up1: #d6534f;
+    --neu: #64748b;
+    --down1: #3f7fd9;
+    --down2: #2f5fd6;
+    --up2-soft: rgba(224, 40, 79, 0.10);
+    --up1-soft: rgba(214, 83, 79, 0.10);
+    --neu-soft: rgba(100, 116, 139, 0.10);
+    --down1-soft: rgba(63, 127, 217, 0.10);
+    --down2-soft: rgba(47, 95, 214, 0.10);
+    --shadow: 0 1px 2px rgba(20, 24, 31, 0.05), 0 10px 28px rgba(20, 24, 31, 0.07);
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0d0f13;
+      --surface: #15181e;
+      --raised: #1c2028;
+      --line: #262b34;
+      --ink: #eef1f5;
+      --ink-2: #b7bfc9;
+      --ink-3: #7c8592;
+      --accent: #c2751f;
+      --accent-soft: rgba(194, 117, 31, 0.14);
+      --accent-soft-2: rgba(194, 117, 31, 0.24);
+      --up2: #ff4d6d;
+      --up1: #f87171;
+      --neu: #94a3b8;
+      --down1: #60a5fa;
+      --down2: #3b82f6;
+      --up2-soft: rgba(255, 77, 109, 0.14);
+      --up1-soft: rgba(248, 113, 113, 0.14);
+      --neu-soft: rgba(148, 163, 184, 0.14);
+      --down1-soft: rgba(96, 165, 250, 0.14);
+      --down2-soft: rgba(59, 130, 246, 0.14);
+      --shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 14px 32px rgba(0, 0, 0, 0.45);
+    }
+  }
+
+  :root[data-theme="dark"] {
+    --bg: #0d0f13;
+    --surface: #15181e;
+    --raised: #1c2028;
+    --line: #262b34;
+    --ink: #eef1f5;
+    --ink-2: #b7bfc9;
+    --ink-3: #7c8592;
+    --accent: #c2751f;
+    --accent-soft: rgba(194, 117, 31, 0.14);
+    --accent-soft-2: rgba(194, 117, 31, 0.24);
+    --up2: #ff4d6d;
+    --up1: #f87171;
+    --neu: #94a3b8;
+    --down1: #60a5fa;
+    --down2: #3b82f6;
+    --up2-soft: rgba(255, 77, 109, 0.14);
+    --up1-soft: rgba(248, 113, 113, 0.14);
+    --neu-soft: rgba(148, 163, 184, 0.14);
+    --down1-soft: rgba(96, 165, 250, 0.14);
+    --down2-soft: rgba(59, 130, 246, 0.14);
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 14px 32px rgba(0, 0, 0, 0.45);
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: 'Pretendard Variable', Pretendard, 'Malgun Gothic', -apple-system,
+      BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .mono {
+    font-family: ui-monospace, 'SFMono-Regular', Consolas, Menlo, monospace;
+  }
+
+  .page {
+    max-width: 760px;
+    margin: 0 auto;
+    padding: 56px 24px 72px;
+    display: flex;
+    flex-direction: column;
+    gap: 32px;
+  }
+
+  /* ---------- header ---------- */
+  .masthead { display: flex; flex-direction: column; gap: 10px; }
+  .eyebrow {
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.09em;
+    color: var(--accent);
+    text-transform: uppercase;
+  }
+  h1 {
+    margin: 0;
+    font-size: 30px;
+    font-weight: 800;
+    letter-spacing: -0.01em;
+    text-wrap: balance;
+  }
+  .masthead .sub {
+    margin: 0;
+    max-width: 62ch;
+    font-size: 14.5px;
+    line-height: 1.65;
+    color: var(--ink-2);
+  }
+  .meta-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12.5px;
+    color: var(--ink-3);
+    font-variant-numeric: tabular-nums;
+  }
+  .meta-row .dot { opacity: 0.6; }
+
+  /* ---------- case card ---------- */
+  .case {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    padding: 26px 26px 24px;
+    box-shadow: var(--shadow);
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+  .case--verified { border-color: var(--accent-soft-2); }
+
+  .case-head { display: flex; flex-direction: column; gap: 8px; }
+  .case-kicker {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .case-date {
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    color: var(--ink-3);
+    text-transform: uppercase;
+  }
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 700;
+  }
+  .badge--hit { background: var(--accent-soft-2); color: var(--accent); }
+
+  .case h2 {
+    margin: 0;
+    font-size: 20px;
+    font-weight: 800;
+    letter-spacing: -0.01em;
+    text-wrap: balance;
+  }
+
+  /* ---------- query block ---------- */
+  .query-block {
+    background: var(--raised);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .query-label {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    color: var(--ink-3);
+    text-transform: uppercase;
+  }
+  .query-text {
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--ink);
+  }
+  .query-gloss {
+    font-size: 12.5px;
+    color: var(--ink-2);
+  }
+
+  /* ---------- company chips ---------- */
+  .chip-row { display: flex; flex-wrap: wrap; gap: 7px; }
+  .company-pill {
+    padding: 5px 11px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    font-size: 12.5px;
+    color: var(--ink-2);
+    white-space: nowrap;
+  }
+
+  /* ---------- confidence meter ---------- */
+  .confidence-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .confidence-label {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--ink-3);
+    white-space: nowrap;
+  }
+  .meter {
+    flex: 1 1 120px;
+    min-width: 100px;
+    height: 8px;
+    border-radius: 999px;
+    background: var(--accent-soft);
+    overflow: hidden;
+  }
+  .meter-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: var(--accent);
+  }
+  .confidence-value {
+    font-size: 14px;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    color: var(--ink);
+    white-space: nowrap;
+  }
+  .prob-tag {
+    font-size: 11.5px;
+    font-weight: 700;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    white-space: nowrap;
+  }
+
+  /* ---------- verdict ---------- */
+  .verdict {
+    margin: 0;
+    font-size: 15px;
+    line-height: 1.65;
+    color: var(--ink);
+  }
+
+  /* ---------- predict quote (case 1) ---------- */
+  .predict-quote {
+    margin: 0;
+    padding: 14px 16px;
+    border-left: 3px solid var(--accent);
+    background: var(--accent-soft);
+    border-radius: 0 10px 10px 0;
+    font-size: 14px;
+    line-height: 1.65;
+    color: var(--ink);
+  }
+  .predict-quote footer {
+    margin-top: 8px;
+    font-size: 12.5px;
+    color: var(--ink-2);
+    font-style: normal;
+  }
+
+  .signal-callout {
+    border: 1px solid var(--accent-soft-2);
+    border-radius: 10px;
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .signal-callout-label {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--accent);
+  }
+  .signal-callout p { margin: 0; font-size: 13.5px; line-height: 1.65; color: var(--ink-2); }
+  .signal-callout .caveat { font-size: 12px; color: var(--ink-3); }
+
+  /* ---------- outlook ladder ---------- */
+  .ladder-wrap { overflow-x: auto; }
+  .ladder {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(108px, 1fr));
+    gap: 10px;
+    min-width: 560px;
+  }
+  .ladder-col { display: flex; flex-direction: column; gap: 8px; }
+  .ladder-head {
+    font-size: 11px;
+    font-weight: 700;
+    text-align: center;
+    padding: 5px 4px;
+    border-radius: 7px;
+  }
+  .ladder-head--up2 { background: var(--up2-soft); color: var(--up2); }
+  .ladder-head--up1 { background: var(--up1-soft); color: var(--up1); }
+  .ladder-head--neu { background: var(--neu-soft); color: var(--neu); }
+  .ladder-head--down1 { background: var(--down1-soft); color: var(--down1); }
+  .ladder-head--down2 { background: var(--down2-soft); color: var(--down2); }
+
+  .ladder-col .company-tag {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 8px;
+    border-radius: 8px;
+    background: var(--raised);
+    border: 1px solid var(--line);
+    font-size: 12px;
+    color: var(--ink);
+    line-height: 1.3;
+  }
+  .company-tag .dot {
+    flex: none;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+  }
+  .dot--up2 { background: var(--up2); }
+  .dot--up1 { background: var(--up1); }
+  .dot--neu { background: var(--neu); }
+  .dot--down1 { background: var(--down1); }
+  .dot--down2 { background: var(--down2); }
+  .company-tag.conv-medium { opacity: 0.82; }
+  .company-tag.conv-low { opacity: 0.62; }
+
+  /* ---------- highlight list ---------- */
+  .highlight-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 10px; }
+  .highlight-list li {
+    font-size: 13px;
+    line-height: 1.65;
+    color: var(--ink-2);
+  }
+  .hl-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-weight: 800;
+    font-size: 12.5px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    margin-right: 6px;
+  }
+  .hl-tag--up2 { background: var(--up2-soft); color: var(--up2); }
+  .hl-tag--neu { background: var(--neu-soft); color: var(--neu); }
+  .hl-tag--down2 { background: var(--down2-soft); color: var(--down2); }
+
+  /* ---------- footer ---------- */
+  .page-footer {
+    border-top: 1px solid var(--line);
+    padding-top: 18px;
+    font-size: 12px;
+    line-height: 1.7;
+    color: var(--ink-3);
+  }
+  .page-footer p { margin: 0 0 4px; }
+
+  @media (max-width: 520px) {
+    .page { padding: 40px 16px 56px; }
+    h1 { font-size: 25px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="page">
+
+  <header class="masthead">
+    <div class="eyebrow">Epersona · 시뮬레이션 리포트</div>
+    <h1>예측 사례 3건</h1>
+    <p class="sub">이벤트 쿼리, 분석 기업, 결과 요약을 정리했습니다. 확신도와 개별 기업 전망은 시뮬레이션 결과이며 실제 시장과 다를 수 있습니다.</p>
+    <div class="meta-row">
+      <span>정리 2026-08-17</span>
+      <span class="dot">·</span>
+      <span>2026-07-08 ~ 2026-08-16 실행분</span>
+    </div>
+  </header>
+
+  <!-- CASE 1 — verified -->
+  <section class="case case--verified">
+    <div class="case-head">
+      <div class="case-kicker">
+        <span class="badge badge--hit">🎯 방향성 적중</span>
+        <span class="case-date">검증된 사례 · 2026-07-08 실행</span>
+      </div>
+      <h2>HBM 공급 부족이 계속되면?</h2>
+    </div>
+
+    <div class="query-block">
+      <div class="query-label">이벤트 쿼리</div>
+      <div class="query-text mono">HBM supply shortage worsens while AI GPU demand from cloud providers remains strong</div>
+      <div class="query-gloss">HBM 공급 부족 심화 + 클라우드 AI GPU 수요는 여전히 견조</div>
+    </div>
+
+    <div class="chip-row">
+      <span class="company-pill">NVIDIA</span>
+      <span class="company-pill">SK hynix</span>
+      <span class="company-pill">Samsung Electronics</span>
+    </div>
+
+    <div class="confidence-row">
+      <div class="confidence-label">확신도</div>
+      <div class="meter"><div class="meter-fill" style="width:84%"></div></div>
+      <div class="confidence-value mono">84%</div>
+      <span class="prob-tag">기준 시나리오 · 확률 높음</span>
+    </div>
+
+    <blockquote class="predict-quote">
+      “SK hynix는 희소한 HBM에 대한 가격 결정력과 협상력이 유지되며, <strong>장기 커밋과 우선 고객 배분</strong>을 통해 수익성을 높일 수 있다.”
+      <footer>조기 신호로 지목: “클라우드 고객이 <strong>장기 공급 계약 또는 선예약 확대</strong>를 발표한다.”</footer>
+    </blockquote>
+
+    <div class="signal-callout">
+      <div class="signal-callout-label">실제로 확인된 신호</div>
+      <p>2026년 7월 24일경 <strong>“尹 한·미 9500억 달러 반도체 협력… 국내 기업·글로벌 빅테크 ‘AI 맞손’”</strong> 보도 — 국내 메모리 기업과 글로벌 빅테크의 장기 협력이 정부 차원에서 공식화됐습니다. 예측이 짚었던 “장기계약·선예약 강화” 방향과 일치합니다.</p>
+      <p class="caveat">※ 특정 기업 간 개별 계약을 콕 집어 맞춘 건 아니고, “공급 부족이 이어지면 장기계약 흐름이 강해진다”는 구조적 방향을 뉴스보다 2주 이상 앞서 짚은 사례입니다.</p>
+    </div>
+  </section>
+
+  <!-- CASE 2 — rate hike -->
+  <section class="case">
+    <div class="case-head">
+      <div class="case-kicker"><span class="case-date">이번 주 실행 · 2026-08-16</span></div>
+      <h2>미국 금리 인상</h2>
+    </div>
+
+    <div class="chip-row">
+      <span class="company-pill">JPMorgan Chase</span>
+      <span class="company-pill">Bank of America</span>
+      <span class="company-pill">Wells Fargo</span>
+      <span class="company-pill">BlackRock</span>
+      <span class="company-pill">Freddie Mac</span>
+      <span class="company-pill">Fannie Mae</span>
+      <span class="company-pill">D.R. Horton</span>
+      <span class="company-pill">Ford Motor Company</span>
+      <span class="company-pill">Prologis</span>
+      <span class="company-pill">Coca-Cola</span>
+    </div>
+
+    <div class="confidence-row">
+      <div class="confidence-label">확신도</div>
+      <div class="meter"><div class="meter-fill" style="width:88%"></div></div>
+      <div class="confidence-value mono">88%</div>
+    </div>
+
+    <p class="verdict">“금리 인상 국면에서 BlackRock과 대형 은행은 돈을 빨아들이며 앞서가고, 주택·오토·개발 노출이 큰 업체들은 수요와 마진이 동시에 눌렸다.”</p>
+
+    <div class="ladder-wrap">
+      <div class="ladder">
+        <div class="ladder-col">
+          <div class="ladder-head ladder-head--down2">강한 하락 ▼▼</div>
+          <span class="company-tag"><span class="dot dot--down2"></span>D.R. Horton</span>
+          <span class="company-tag"><span class="dot dot--down2"></span>Ford Motor</span>
+        </div>
+        <div class="ladder-col">
+          <div class="ladder-head ladder-head--down1">하락 ▼</div>
+          <span class="company-tag"><span class="dot dot--down1"></span>Freddie Mac</span>
+          <span class="company-tag"><span class="dot dot--down1"></span>Fannie Mae</span>
+        </div>
+        <div class="ladder-col">
+          <div class="ladder-head ladder-head--neu">중립 －</div>
+          <span class="company-tag conv-medium"><span class="dot dot--neu"></span>Coca-Cola</span>
+        </div>
+        <div class="ladder-col">
+          <div class="ladder-head ladder-head--up1">상승 ▲</div>
+          <span class="company-tag"><span class="dot dot--up1"></span>JPMorgan Chase</span>
+          <span class="company-tag"><span class="dot dot--up1"></span>Bank of America</span>
+          <span class="company-tag conv-medium"><span class="dot dot--up1"></span>Wells Fargo</span>
+          <span class="company-tag conv-medium"><span class="dot dot--up1"></span>Prologis</span>
+        </div>
+        <div class="ladder-col">
+          <div class="ladder-head ladder-head--up2">강한 상승 ▲▲</div>
+          <span class="company-tag"><span class="dot dot--up2"></span>BlackRock</span>
+        </div>
+      </div>
+    </div>
+
+    <ul class="highlight-list">
+      <li><span class="hl-tag hl-tag--up2">▲▲ BlackRock</span>단기국채·머니마켓 ETF에 보수 인하까지 얹어 현금성 자금 유입을 강하게 흡수했다. 은행 예금과의 경쟁이 커질수록 상품과 Aladdin 패키지가 더 유리해졌다.</li>
+      <li><span class="hl-tag hl-tag--down2">▼▼ D.R. Horton</span>바이다운·클로징 크레딧을 늘렸지만 착공 지연과 재고 소진으로 수요 약세를 직접 맞았다. 월상환 부담이 높아진 환경에서 물량과 가격 둘 다 압박받는다.</li>
+    </ul>
+  </section>
+
+  <!-- CASE 3 — semiconductor -->
+  <section class="case">
+    <div class="case-head">
+      <div class="case-kicker"><span class="case-date">이번 주 실행 · 2026-08-10</span></div>
+      <h2>AI 반도체 인프라 (삼성전자·SK하이닉스 등)</h2>
+    </div>
+
+    <div class="chip-row">
+      <span class="company-pill">Samsung Electronics</span>
+      <span class="company-pill">SK hynix</span>
+      <span class="company-pill">TSMC</span>
+      <span class="company-pill">NVIDIA</span>
+      <span class="company-pill">Micron Technology</span>
+      <span class="company-pill">AMD</span>
+      <span class="company-pill">Broadcom</span>
+      <span class="company-pill">Intel</span>
+      <span class="company-pill">전력·유틸리티 합의</span>
+    </div>
+
+    <div class="confidence-row">
+      <div class="confidence-label">확신도</div>
+      <div class="meter"><div class="meter-fill" style="width:91%"></div></div>
+      <div class="confidence-value mono">91%</div>
+    </div>
+
+    <p class="verdict">“AI 인프라의 승자는 HBM과 패키징을 쥔 Samsung Electronics·SK hynix·TSMC·NVIDIA이고, 범용 메모리와 병목 밖 공급사는 더 세게 눌린다.”</p>
+
+    <div class="ladder-wrap">
+      <div class="ladder">
+        <div class="ladder-col">
+          <div class="ladder-head ladder-head--down2">강한 하락 ▼▼</div>
+        </div>
+        <div class="ladder-col">
+          <div class="ladder-head ladder-head--down1">하락 ▼</div>
+        </div>
+        <div class="ladder-col">
+          <div class="ladder-head ladder-head--neu">중립 －</div>
+          <span class="company-tag conv-low"><span class="dot dot--neu"></span>Intel</span>
+        </div>
+        <div class="ladder-col">
+          <div class="ladder-head ladder-head--up1">상승 ▲</div>
+          <span class="company-tag"><span class="dot dot--up1"></span>Samsung Electronics</span>
+          <span class="company-tag conv-medium"><span class="dot dot--up1"></span>Micron</span>
+          <span class="company-tag conv-medium"><span class="dot dot--up1"></span>AMD</span>
+          <span class="company-tag conv-medium"><span class="dot dot--up1"></span>Broadcom</span>
+          <span class="company-tag conv-medium"><span class="dot dot--up1"></span>전력·유틸리티 합의</span>
+        </div>
+        <div class="ladder-col">
+          <div class="ladder-head ladder-head--up2">강한 상승 ▲▲</div>
+          <span class="company-tag"><span class="dot dot--up2"></span>SK hynix</span>
+          <span class="company-tag"><span class="dot dot--up2"></span>TSMC</span>
+          <span class="company-tag"><span class="dot dot--up2"></span>NVIDIA</span>
+        </div>
+      </div>
+    </div>
+
+    <ul class="highlight-list">
+      <li><span class="hl-tag hl-tag--up2">▲▲ SK hynix</span>NVIDIA의 HBM4 장기계약과 조기 전환을 가장 먼저 잠그는 쪽으로 움직였고, AI 고객 우선 배정이 계속 확인됐다. AI 메모리 대표 수혜주 지위가 더 강해졌다.</li>
+      <li><span class="hl-tag hl-tag--neu">－ Intel</span>공동검증과 파일럿 계약을 늘렸지만, 핵심 고객이 이미 NVIDIA·AMD·TSMC 중심으로 공급을 잠그고 있어 이번 라운드에서는 병목 선점 효과를 가져가지 못했다.</li>
+    </ul>
+  </section>
+
+  <footer class="page-footer">
+    <p>※ 확신도·전망 방향은 이벤트 시점 시뮬레이션 결과이며, 실제 실적·주가와는 다를 수 있습니다.</p>
+    <p>※ 기업명이 중복 집계되던 문제(예: TSMC / Taiwan Semiconductor Manufacturing Company, AMD / Advanced Micro Devices가 별개 기업으로 처리)를 이번 주 수정했습니다. 위 3건 중 중복이 있던 항목은 수기로 병합해 정리했습니다.</p>
+  </footer>
+
+</div>
+</body>
+</html>
