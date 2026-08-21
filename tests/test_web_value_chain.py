@@ -15,7 +15,8 @@ def test_value_chain_tab_exposes_canvas_controls() -> None:
     assert 'data-tab="interactions">가치사슬</button>' in html
     assert 'id="valueChainCanvas"' in html
     assert 'id="valueChainAutoBtn"' in html
-    assert 'id="valueChainResetBtn"' in html
+    assert 'id="valueChainResetBtn"' not in html
+    assert "valueChainView.showRoundComplete(index)" in html
     assert 'id="valueChainLegend"' in html
     assert 'id="valueChainPanelTabs"' in html
     assert 'data-panel="scenario"' in html
@@ -128,5 +129,7 @@ def test_mobile_canvas_focus_zoom_and_skip_behavior() -> None:
 
     assert "ok: mobile safe focus" in completed.stdout
     assert "page stayed put" in completed.stdout
-    assert "mobile pinch zoom reaches 4.00x" in completed.stdout
+    assert "mobile pinch zoom reaches 6.00x" in completed.stdout
+    assert "mobile pinch zoom-out reaches 0.25x" in completed.stdout
     assert "skip pauses autoplay and holds the current round" in completed.stdout
+    assert "round chip opens completed state and holds it" in completed.stdout

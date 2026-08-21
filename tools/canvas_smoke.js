@@ -186,10 +186,24 @@ if (mobileMode) {
   });
   listeners.canvas.touchend({touches: []});
   step(2, "mobile extended pinch zoom");
-  if (!lastCameraScale || lastCameraScale[0] < 3.8) {
+  if (!lastCameraScale || lastCameraScale[0] < 5.8) {
     throw new Error(`mobile pinch zoom stopped at ${lastCameraScale ? lastCameraScale[0] : "unknown"}`);
   }
   console.log(`ok: mobile pinch zoom reaches ${lastCameraScale[0].toFixed(2)}x`);
+  listeners.canvas.touchstart({
+    touches: [{clientX: 10, clientY: 210}, {clientX: 380, clientY: 210}],
+    preventDefault: noDefault,
+  });
+  listeners.canvas.touchmove({
+    touches: [{clientX: 190, clientY: 210}, {clientX: 200, clientY: 210}],
+    preventDefault: noDefault,
+  });
+  listeners.canvas.touchend({touches: []});
+  step(2, "mobile extended pinch zoom out");
+  if (!lastCameraScale || Math.abs(lastCameraScale[0] - 0.25) > 0.02) {
+    throw new Error(`mobile pinch zoom-out stopped at ${lastCameraScale ? lastCameraScale[0] : "unknown"}`);
+  }
+  console.log(`ok: mobile pinch zoom-out reaches ${lastCameraScale[0].toFixed(2)}x`);
   view.fitView();
   step(2, "mobile fit after pinch");
   if (firstPlayableRoundIndex < 0) throw new Error("payload has no playable actor round");
@@ -248,6 +262,15 @@ if (mobileMode) {
     throw new Error("skip advanced to the next round");
   }
   console.log("ok: skip pauses autoplay and holds the current round");
+  if (!view.showRoundComplete(firstPlayableRoundIndex)) {
+    throw new Error("round chip API left the selected round playing");
+  }
+  const completedRound = view.currentRoundNumber();
+  step(3, "mobile round-chip completed state");
+  if (view.currentRoundNumber() !== completedRound || autoButton.textContent !== "자동 재생") {
+    throw new Error("completed round chip state did not remain static");
+  }
+  console.log("ok: round chip opens completed state and holds it");
 }
 view.resetPlayback();
 step(1, "after reset");

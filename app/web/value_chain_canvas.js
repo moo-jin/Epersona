@@ -156,8 +156,12 @@
       };
     }
 
+    function minimumZoom() {
+      return typeof window !== "undefined" && window.innerWidth <= 640 ? 0.25 : 0.35;
+    }
+
     function maximumZoom() {
-      return typeof window !== "undefined" && window.innerWidth <= 640 ? 4 : 2.4;
+      return typeof window !== "undefined" && window.innerWidth <= 640 ? 6 : 2.4;
     }
 
     // Playback should center actors in the part of the canvas the user can
@@ -785,12 +789,7 @@
     // lane recorded as a trail, the round log fully written, stage dark,
     // camera back on the whole board — without sitting through the
     // remaining beats and bubbles.
-    function skipBeats() {
-      // This button means "finish this round now", not "fast-forward the
-      // whole simulation". Theater mode starts in autoplay, so pause it first
-      // and leave the completed current round on screen for the user.
-      if (autoPlaying) stopAutoPlay();
-      if (!beats.length || !beatsPlaying()) return;
+    function finishCurrentRound() {
       while (beatsActivated < beats.length) {
         activateBeat(beatsActivated);
         beatsActivated += 1;
@@ -802,6 +801,24 @@
       activeEdgeKeys = [];
       globeThetaTarget = null;
       fitView();
+      return !beatsPlaying();
+    }
+
+    function skipBeats() {
+      // This button means "finish this round now", not "fast-forward the
+      // whole simulation". Theater mode starts in autoplay, so pause it first
+      // and leave the completed current round on screen for the user.
+      if (autoPlaying) stopAutoPlay();
+      if (!beats.length || !beatsPlaying()) return;
+      finishCurrentRound();
+    }
+
+    // Round chips are navigation controls. Stop any autoplay and materialize
+    // every beat immediately so the selected round opens as a static result.
+    function showRoundComplete(index) {
+      stopAutoPlay();
+      playRound(index);
+      return finishCurrentRound();
     }
 
     function connectedTargets(nodeId) {
@@ -1870,7 +1887,7 @@
       event.preventDefault();
       const before = worldPoint(event.clientX, event.clientY);
       const factor = event.deltaY < 0 ? 1.12 : 0.89;
-      camera.targetZoom = Math.max(0.35, Math.min(maximumZoom(), camera.targetZoom * factor));
+      camera.targetZoom = Math.max(minimumZoom(), Math.min(maximumZoom(), camera.targetZoom * factor));
       const rect = canvas.getBoundingClientRect();
       camera.targetX = event.clientX - rect.left - before.x * camera.targetZoom;
       camera.targetY = event.clientY - rect.top - before.y * camera.targetZoom;
@@ -1926,7 +1943,7 @@
         const distance = touchDistance(event.touches);
         const mid = touchMidpoint(event.touches);
         const factor = distance / Math.max(1, pinchStart.distance);
-        camera.targetZoom = Math.max(0.35, Math.min(maximumZoom(), pinchStart.zoom * factor));
+        camera.targetZoom = Math.max(minimumZoom(), Math.min(maximumZoom(), pinchStart.zoom * factor));
         camera.targetX = pinchStart.camX + (mid.x - pinchStart.mid.x);
         camera.targetY = pinchStart.camY + (mid.y - pinchStart.mid.y);
         event.preventDefault();
@@ -2015,6 +2032,7 @@
         return round ? round.number : null;
       },
       nextRound: () => playRound(),
+      showRoundComplete,
       skipBeats,
       toggleAutoPlay,
       resetPlayback: () => {

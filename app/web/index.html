@@ -1597,7 +1597,6 @@
               <button id="valueChainPlayBtn" type="button">라운드 재생</button>
               <button id="valueChainAutoBtn" type="button">자동 재생</button>
               <button id="valueChainSkipBtn" type="button" title="말풍선 전개를 건너뛰고 라운드 결과로 이동">⏭ 전개 건너뛰기</button>
-              <button id="valueChainResetBtn" type="button">처음으로</button>
               <button id="valueChainTheaterBtn" type="button">전체화면 재생</button>
             </div>
           </div>
@@ -2171,7 +2170,6 @@
       $("valueChainPlayBtn").onclick = () => valueChainView.nextRound();
       $("valueChainAutoBtn").onclick = () => valueChainView.toggleAutoPlay();
       $("valueChainSkipBtn").onclick = () => valueChainView.skipBeats();
-      $("valueChainResetBtn").onclick = () => valueChainView.resetPlayback();
       $("valueChainTheaterBtn").onclick = () => enterTheater();
       $("theaterExitBtn").onclick = () => exitTheater();
     }
@@ -2343,7 +2341,8 @@
         : null;
       if (visualization && valueChainView) {
         valueChainView.load(visualization);
-        // Round jump chips: straight to any round, including the shock (0).
+        // Round jump chips open the finished state directly; they are for
+        // inspecting a round, not replaying its beat-by-beat presentation.
         const jumper = $("roundJumper");
         jumper.innerHTML = "";
         (visualization.rounds || []).forEach((round, index) => {
@@ -2351,7 +2350,7 @@
           chip.type = "button";
           chip.dataset.round = index;
           chip.textContent = round.number === 0 ? "충격" : `R${round.number}`;
-          chip.onclick = () => valueChainView.playRound(index);
+          chip.onclick = () => valueChainView.showRoundComplete(index);
           jumper.appendChild(chip);
         });
         if (window.__cinematic) {
