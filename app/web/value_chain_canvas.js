@@ -156,6 +156,40 @@
       };
     }
 
+    // Playback should center actors in the part of the canvas the user can
+    // actually see. On phones the round chips occupy the top and the wrapped
+    // controls occupy a sizeable strip at the bottom; rect.height / 2 puts an
+    // actor visually too low even when the camera math is otherwise correct.
+    function playbackFocusPoint(rect) {
+      const point = {x: rect.width / 2, y: rect.height / 2};
+      if (typeof window === "undefined" || window.innerWidth > 640 || !canvas.parentElement) {
+        return point;
+      }
+      const stage = canvas.parentElement;
+      const roundJumper = stage.querySelector && stage.querySelector(".round-jumper");
+      const controls = stage.querySelector && stage.querySelector(".value-chain-controls");
+      let usableTop = rect.top;
+      let usableBottom = rect.bottom;
+      if (roundJumper && typeof roundJumper.getBoundingClientRect === "function") {
+        const box = roundJumper.getBoundingClientRect();
+        if (box.height > 0 && box.bottom > rect.top && box.top < rect.bottom) {
+          usableTop = Math.max(usableTop, box.bottom + 12);
+        }
+      }
+      if (controls && typeof controls.getBoundingClientRect === "function") {
+        const box = controls.getBoundingClientRect();
+        if (box.height > 0 && box.bottom > rect.top && box.top < rect.bottom) {
+          usableBottom = Math.min(usableBottom, box.top - 12);
+        }
+      }
+      // Keep the mathematical center when overlays leave too little room or
+      // a browser reports a transient zero/invalid layout during rotation.
+      if (usableBottom - usableTop >= 80) {
+        point.y = (usableTop + usableBottom) / 2 - rect.top;
+      }
+      return point;
+    }
+
     function nodeById(id) {
       return data && data.nodes.find((node) => node.id === id);
     }
@@ -632,8 +666,9 @@
         const finalY = -GLOBE_RADIUS * (Math.sin(la) * Math.cos(GLOBE_TILT) - Math.cos(la) * Math.sin(GLOBE_TILT));
         const rect = canvas.getBoundingClientRect();
         if (rect.width >= 2) {
-          camera.targetX = rect.width / 2;
-          camera.targetY = rect.height / 2 - finalY * camera.targetZoom;
+          const focus = playbackFocusPoint(rect);
+          camera.targetX = focus.x;
+          camera.targetY = focus.y - finalY * camera.targetZoom;
         }
       } else {
         panToNodes([beat.actorId]);
@@ -647,7 +682,30 @@
       const rows = roundLog.querySelectorAll("[data-actor]");
       for (const row of rows) {
         if (row.dataset.actor === actorName) {
-          row.scrollIntoView({block: "nearest", behavior: "smooth"});
+          // scrollIntoView also scrolls outer ancestors. On the mobile layout
+          // the log panel sits below the canvas, so every beat used to pull the
+          // entire page toward that hidden panel and make the focused actor
+          // appear far below the viewport. Move only the panel's own scroller.
+          const scroller = roundLog.closest && roundLog.closest(".value-chain-panel-body");
+          if (scroller
+            && typeof row.getBoundingClientRect === "function"
+            && typeof scroller.getBoundingClientRect === "function") {
+            const rowRect = row.getBoundingClientRect();
+            const viewportRect = scroller.getBoundingClientRect();
+            let delta = 0;
+            if (rowRect.height > 0 && viewportRect.height > 0) {
+              if (rowRect.top < viewportRect.top) delta = rowRect.top - viewportRect.top;
+              else if (rowRect.bottom > viewportRect.bottom) delta = rowRect.bottom - viewportRect.bottom;
+            }
+            if (delta) {
+              const top = Math.max(0, scroller.scrollTop + delta);
+              if (typeof scroller.scrollTo === "function") {
+                scroller.scrollTo({top, behavior: "smooth"});
+              } else {
+                scroller.scrollTop = top;
+              }
+            }
+          }
           row.classList.add("log-focus");
           window.setTimeout(() => row.classList.remove("log-focus"), 3000);
           return;
@@ -774,8 +832,9 @@
       if (rect.width < 2) return;
       const cx = nodes.reduce((sum, node) => sum + node.x, 0) / nodes.length;
       const cy = nodes.reduce((sum, node) => sum + node.y, 0) / nodes.length;
-      camera.targetX = rect.width / 2 - cx * camera.targetZoom;
-      camera.targetY = rect.height / 2 - cy * camera.targetZoom;
+      const focus = playbackFocusPoint(rect);
+      camera.targetX = focus.x - cx * camera.targetZoom;
+      camera.targetY = focus.y - cy * camera.targetZoom;
     }
 
 

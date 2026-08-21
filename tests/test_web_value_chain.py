@@ -106,3 +106,25 @@ console.log(JSON.stringify({
         "firstStage": "core",
         "firstFlow": "capacity",
     }
+
+
+def test_mobile_round_focus_does_not_scroll_the_page() -> None:
+    if not shutil.which("node"):
+        pytest.skip("Node.js is required for frontend canvas smoke test.")
+
+    completed = subprocess.run(
+        [
+            "node",
+            "tools/canvas_smoke.js",
+            "demo_scenarios/power_crunch.json",
+            "--mobile",
+        ],
+        cwd=PROJECT_ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+
+    assert "ok: mobile safe focus" in completed.stdout
+    assert "page stayed put" in completed.stdout
