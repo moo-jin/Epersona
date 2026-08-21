@@ -156,6 +156,10 @@
       };
     }
 
+    function maximumZoom() {
+      return typeof window !== "undefined" && window.innerWidth <= 640 ? 4 : 2.4;
+    }
+
     // Playback should center actors in the part of the canvas the user can
     // actually see. On phones the round chips occupy the top and the wrapped
     // controls occupy a sizeable strip at the bottom; rect.height / 2 puts an
@@ -782,6 +786,10 @@
     // camera back on the whole board — without sitting through the
     // remaining beats and bubbles.
     function skipBeats() {
+      // This button means "finish this round now", not "fast-forward the
+      // whole simulation". Theater mode starts in autoplay, so pause it first
+      // and leave the completed current round on screen for the user.
+      if (autoPlaying) stopAutoPlay();
       if (!beats.length || !beatsPlaying()) return;
       while (beatsActivated < beats.length) {
         activateBeat(beatsActivated);
@@ -794,15 +802,6 @@
       activeEdgeKeys = [];
       globeThetaTarget = null;
       fitView();
-      // Under autoplay, don't sit out the skipped round's original timer —
-      // give a short reading pause, then move on.
-      if (autoPlaying && autoPlayTimer) {
-        window.clearTimeout(autoPlayTimer);
-        autoPlayTimer = window.setTimeout(() => {
-          autoPlayTimer = null;
-          playRound(); // reschedules itself while autoPlaying
-        }, 1800);
-      }
     }
 
     function connectedTargets(nodeId) {
@@ -1871,7 +1870,7 @@
       event.preventDefault();
       const before = worldPoint(event.clientX, event.clientY);
       const factor = event.deltaY < 0 ? 1.12 : 0.89;
-      camera.targetZoom = Math.max(0.35, Math.min(2.4, camera.targetZoom * factor));
+      camera.targetZoom = Math.max(0.35, Math.min(maximumZoom(), camera.targetZoom * factor));
       const rect = canvas.getBoundingClientRect();
       camera.targetX = event.clientX - rect.left - before.x * camera.targetZoom;
       camera.targetY = event.clientY - rect.top - before.y * camera.targetZoom;
@@ -1927,7 +1926,7 @@
         const distance = touchDistance(event.touches);
         const mid = touchMidpoint(event.touches);
         const factor = distance / Math.max(1, pinchStart.distance);
-        camera.targetZoom = Math.max(0.35, Math.min(2.4, pinchStart.zoom * factor));
+        camera.targetZoom = Math.max(0.35, Math.min(maximumZoom(), pinchStart.zoom * factor));
         camera.targetX = pinchStart.camX + (mid.x - pinchStart.mid.x);
         camera.targetY = pinchStart.camY + (mid.y - pinchStart.mid.y);
         event.preventDefault();

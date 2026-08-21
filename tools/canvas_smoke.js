@@ -141,11 +141,12 @@ const logRow = {
 const roundLog = el();
 roundLog.querySelectorAll = () => firstActorName ? [logRow] : [];
 roundLog.closest = (selector) => selector === ".value-chain-panel-body" ? logScroller : null;
+const autoButton = el();
 
 const view = window.EpersonaValueChainCanvas.create({
   canvas, empty: el(), detail: el(), overview: el(), scenarioDetail: el(),
   summary: el(), scenarioBar: el(), legend: el(),
-  roundTitle: el(), roundLog, autoButton: el(), panelTabs: el(),
+  roundTitle: el(), roundLog, autoButton, panelTabs: el(),
 });
 console.log("api:", Object.keys(view).join(", "));
 
@@ -174,6 +175,23 @@ function step(seconds, label) {
 view.load(data);
 step(1, "chain idle");
 if (mobileMode) {
+  const noDefault = () => {};
+  listeners.canvas.touchstart({
+    touches: [{clientX: 185, clientY: 210}, {clientX: 205, clientY: 210}],
+    preventDefault: noDefault,
+  });
+  listeners.canvas.touchmove({
+    touches: [{clientX: 10, clientY: 210}, {clientX: 380, clientY: 210}],
+    preventDefault: noDefault,
+  });
+  listeners.canvas.touchend({touches: []});
+  step(2, "mobile extended pinch zoom");
+  if (!lastCameraScale || lastCameraScale[0] < 3.8) {
+    throw new Error(`mobile pinch zoom stopped at ${lastCameraScale ? lastCameraScale[0] : "unknown"}`);
+  }
+  console.log(`ok: mobile pinch zoom reaches ${lastCameraScale[0].toFixed(2)}x`);
+  view.fitView();
+  step(2, "mobile fit after pinch");
   if (firstPlayableRoundIndex < 0) throw new Error("payload has no playable actor round");
   view.playRound(firstPlayableRoundIndex);
   step(2, "mobile first-beat focus");
@@ -216,6 +234,21 @@ console.log("mode ->", view.cycleViewMode());
 step(2, "back to chain");
 view.nextRound();
 step(12, "chain second playback");
+if (mobileMode) {
+  view.playRound(firstPlayableRoundIndex);
+  view.toggleAutoPlay();
+  step(1, "mobile theater-style autoplay");
+  const roundBeforeSkip = view.currentRoundNumber();
+  view.skipBeats();
+  if (autoButton.textContent !== "자동 재생") {
+    throw new Error("skip did not pause autoplay");
+  }
+  step(3, "mobile skipped round hold");
+  if (view.currentRoundNumber() !== roundBeforeSkip) {
+    throw new Error("skip advanced to the next round");
+  }
+  console.log("ok: skip pauses autoplay and holds the current round");
+}
 view.resetPlayback();
 step(1, "after reset");
 console.log(`\nALL PASSED — ${ctxCalls.count} ctx calls, no exceptions, no NaN coordinates`);

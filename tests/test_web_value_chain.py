@@ -108,7 +108,7 @@ console.log(JSON.stringify({
     }
 
 
-def test_mobile_round_focus_does_not_scroll_the_page() -> None:
+def test_mobile_canvas_focus_zoom_and_skip_behavior() -> None:
     if not shutil.which("node"):
         pytest.skip("Node.js is required for frontend canvas smoke test.")
 
@@ -128,3 +128,5 @@ def test_mobile_round_focus_does_not_scroll_the_page() -> None:
 
     assert "ok: mobile safe focus" in completed.stdout
     assert "page stayed put" in completed.stdout
+    assert "mobile pinch zoom reaches 4.00x" in completed.stdout
+    assert "skip pauses autoplay and holds the current round" in completed.stdout
