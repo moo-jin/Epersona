@@ -65,16 +65,16 @@ const ctx = new Proxy({}, {
   set() { return true; },
 });
 const canvasWidth = mobileMode ? 390 : 1200;
-const canvasHeight = mobileMode ? 420 : 620;
+const canvasHeight = mobileMode ? 520 : 620;
 const canvasRect = () => ({
   left: 0, top: 0, right: canvasWidth, bottom: canvasHeight,
   width: canvasWidth, height: canvasHeight,
 });
 const roundJumper = {
-  getBoundingClientRect: () => ({left: 12, right: 360, top: 52, bottom: 84, width: 348, height: 32}),
+  getBoundingClientRect: () => ({left: 12, right: 378, top: 52, bottom: 88, width: 366, height: 36}),
 };
 const mobileControls = {
-  getBoundingClientRect: () => ({left: 8, right: 382, top: 292, bottom: 412, width: 374, height: 120}),
+  getBoundingClientRect: () => ({left: 8, right: 382, top: 472, bottom: 512, width: 374, height: 40}),
 };
 const canvas = {
   width: canvasWidth, height: canvasHeight,
@@ -175,13 +175,22 @@ function step(seconds, label) {
 view.load(data);
 step(1, "chain idle");
 if (mobileMode) {
+  if (!lastCameraScale || lastCameraScale[0] < 0.49) {
+    throw new Error(`mobile default fit is too small: ${lastCameraScale ? lastCameraScale[0] : "unknown"}`);
+  }
+  console.log(`ok: mobile default graph opens at ${lastCameraScale[0].toFixed(2)}x`);
   const noDefault = () => {};
+  const pinchMidpoint = {x: 195, y: 260};
+  const anchoredWorld = {
+    x: (pinchMidpoint.x - lastCameraTranslate[0]) / lastCameraScale[0],
+    y: (pinchMidpoint.y - lastCameraTranslate[1]) / lastCameraScale[1],
+  };
   listeners.canvas.touchstart({
-    touches: [{clientX: 185, clientY: 210}, {clientX: 205, clientY: 210}],
+    touches: [{clientX: 185, clientY: 260}, {clientX: 205, clientY: 260}],
     preventDefault: noDefault,
   });
   listeners.canvas.touchmove({
-    touches: [{clientX: 10, clientY: 210}, {clientX: 380, clientY: 210}],
+    touches: [{clientX: 10, clientY: 260}, {clientX: 380, clientY: 260}],
     preventDefault: noDefault,
   });
   listeners.canvas.touchend({touches: []});
@@ -190,12 +199,20 @@ if (mobileMode) {
     throw new Error(`mobile pinch zoom stopped at ${lastCameraScale ? lastCameraScale[0] : "unknown"}`);
   }
   console.log(`ok: mobile pinch zoom reaches ${lastCameraScale[0].toFixed(2)}x`);
+  const anchoredScreen = {
+    x: lastCameraTranslate[0] + anchoredWorld.x * lastCameraScale[0],
+    y: lastCameraTranslate[1] + anchoredWorld.y * lastCameraScale[1],
+  };
+  if (Math.abs(anchoredScreen.x - pinchMidpoint.x) > 2 || Math.abs(anchoredScreen.y - pinchMidpoint.y) > 2) {
+    throw new Error(`pinch anchor drifted to ${anchoredScreen.x.toFixed(1)},${anchoredScreen.y.toFixed(1)}`);
+  }
+  console.log("ok: mobile pinch stays anchored under the fingers");
   listeners.canvas.touchstart({
-    touches: [{clientX: 10, clientY: 210}, {clientX: 380, clientY: 210}],
+    touches: [{clientX: 10, clientY: 260}, {clientX: 380, clientY: 260}],
     preventDefault: noDefault,
   });
   listeners.canvas.touchmove({
-    touches: [{clientX: 190, clientY: 210}, {clientX: 200, clientY: 210}],
+    touches: [{clientX: 190, clientY: 260}, {clientX: 200, clientY: 260}],
     preventDefault: noDefault,
   });
   listeners.canvas.touchend({touches: []});
@@ -206,6 +223,41 @@ if (mobileMode) {
   console.log(`ok: mobile pinch zoom-out reaches ${lastCameraScale[0].toFixed(2)}x`);
   view.fitView();
   step(2, "mobile fit after pinch");
+  const tappableCompany = data.nodes.find((node) => {
+    if (node.type !== "company") return false;
+    const x = lastCameraTranslate[0] + node.x * lastCameraScale[0];
+    const y = lastCameraTranslate[1] + node.y * lastCameraScale[1];
+    return x > 20 && x < canvasWidth - 20 && y > 100 && y < 450;
+  });
+  if (!tappableCompany) throw new Error("mobile fit left no company in the tappable stage area");
+  const tapPoint = {
+    clientX: lastCameraTranslate[0] + tappableCompany.x * lastCameraScale[0],
+    clientY: lastCameraTranslate[1] + tappableCompany.y * lastCameraScale[1],
+  };
+  listeners.canvas.touchstart({touches: [tapPoint], preventDefault: noDefault});
+  listeners.canvas.touchend({touches: [], changedTouches: [tapPoint]});
+  if (view.selectedNodeName() !== tappableCompany.name) {
+    throw new Error(`mobile tap did not select ${tappableCompany.name}`);
+  }
+  console.log(`ok: mobile direct tap selects ${tappableCompany.name}`);
+  listeners.canvas.touchstart({touches: [tapPoint], preventDefault: noDefault});
+  listeners.canvas.touchcancel({});
+  listeners.canvas.click(tapPoint);
+  if (view.selectedNodeName() !== tappableCompany.name) throw new Error("touch cancellation left canvas stuck dragging");
+  console.log("ok: mobile touch cancellation resets gesture state");
+  const panStartTranslate = [...lastCameraTranslate];
+  const panEnd = {clientX: tapPoint.clientX + 36, clientY: tapPoint.clientY + 24};
+  listeners.canvas.touchstart({touches: [tapPoint], preventDefault: noDefault});
+  listeners.canvas.touchmove({touches: [panEnd], preventDefault: noDefault});
+  listeners.canvas.touchend({touches: [], changedTouches: [panEnd]});
+  step(1, "mobile one-finger pan");
+  if (lastCameraTranslate[0] - panStartTranslate[0] < 30 || lastCameraTranslate[1] - panStartTranslate[1] < 18) {
+    throw new Error("mobile one-finger pan did not move the camera");
+  }
+  if (view.selectedNodeName() !== tappableCompany.name) throw new Error("mobile pan was mistaken for a tap");
+  console.log("ok: mobile one-finger pan moves without selecting");
+  view.fitView();
+  step(2, "mobile fit after pan");
   if (firstPlayableRoundIndex < 0) throw new Error("payload has no playable actor round");
   view.playRound(firstPlayableRoundIndex);
   step(2, "mobile first-beat focus");
@@ -214,7 +266,9 @@ if (mobileMode) {
     throw new Error("mobile focus probe could not observe the first actor camera transform");
   }
   const actorScreenY = lastCameraTranslate[1] + actor.y * lastCameraScale[1];
-  const expectedSafeY = ((84 + 12) + (292 - 12)) / 2;
+  const jumperBox = roundJumper.getBoundingClientRect();
+  const controlsBox = mobileControls.getBoundingClientRect();
+  const expectedSafeY = ((jumperBox.bottom + 12) + (controlsBox.top - 12)) / 2;
   if (Math.abs(actorScreenY - expectedSafeY) > 3) {
     throw new Error(`mobile actor focus y=${actorScreenY.toFixed(1)}, expected safe y=${expectedSafeY}`);
   }
@@ -222,6 +276,13 @@ if (mobileMode) {
   console.log(`ok: mobile safe focus y=${actorScreenY.toFixed(1)}; page stayed put`);
   step(10, "chain round playback (all beats)");
 } else {
+  const wheelStartZoom = lastCameraScale[0];
+  listeners.canvas.wheel({clientX: 600, clientY: 310, deltaY: -100, preventDefault: () => {}});
+  step(1, "desktop wheel zoom");
+  if (lastCameraScale[0] <= wheelStartZoom) throw new Error("desktop wheel did not zoom in");
+  console.log("ok: desktop wheel zoom keeps working");
+  view.fitView();
+  step(2, "desktop fit after wheel");
   view.nextRound();
   step(12, "chain round playback (all beats)");
 }

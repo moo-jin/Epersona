@@ -1,8 +1,8 @@
 <!doctype html>
-<html lang="en">
+<html lang="ko">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Epersona — 기업 페르소나 시뮬레이터</title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌐</text></svg>">
@@ -705,11 +705,17 @@
       position: absolute;
       top: 52px;
       left: 12px;
+      right: 12px;
       z-index: 6;
       display: flex;
       gap: 6px;
+      overflow-x: auto;
+      overscroll-behavior-x: contain;
+      scrollbar-width: none;
     }
+    .round-jumper::-webkit-scrollbar { display: none; }
     .round-jumper button {
+      flex: 0 0 auto;
       padding: 4px 10px;
       font-size: 11.5px;
       border-radius: 999px;
@@ -761,6 +767,7 @@
       position: absolute;
       left: 18px;
       bottom: 16px;
+      z-index: 7;
       display: flex;
       gap: 8px;
       align-items: center;
@@ -1074,26 +1081,36 @@
       inset: 0;
       z-index: 900;
       height: 100vh;
+      height: 100dvh;
       margin: 0;
       border: 0;
       border-radius: 0;
     }
     body.theater .value-chain-shell {
       height: 100vh;
+      height: 100dvh;
       min-height: 100vh;
+      min-height: 100dvh;
       border: 0;
       border-radius: 0;
     }
     body.theater .value-chain-stage,
     body.theater #valueChainCanvas {
       height: 100vh;
+      height: 100dvh;
       min-height: 100vh;
+      min-height: 100dvh;
     }
     body.theater .value-chain-panel {
       height: 100vh;
+      height: 100dvh;
       min-height: 100vh;
+      min-height: 100dvh;
       max-height: none;
     }
+    body.theater { overflow: hidden; }
+    body.theater #askFab,
+    body.theater #askDrawer { display: none; }
     body.theater .interaction-text { display: none; }
     #theaterExitBtn {
       display: none;
@@ -1344,24 +1361,38 @@
       .side { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--line); }
       .value-chain-shell { grid-template-columns: 1fr; }
       .value-chain-panel { border-left: 0; border-top: 1px solid rgba(148, 163, 184, .22); min-height: 0; max-height: 480px; }
+      /* Theater is a playback surface on narrow screens. Keeping the detail
+         panel below a 100vh stage created an unreachable second viewport. */
+      body.theater .value-chain-panel { display: none; }
     }
-    /* Phone-width canvas: a shorter stage leaves more room for the bottom
-       control cluster and legend, both of which switch from a single fixed
-       row to wrapping so nothing gets clipped at the screen edge. Legend's
-       default-collapsed state on this width is set in JS (stageLegendToggle
-       wiring), reusing the same .min toggle desktop already has. */
+    /* Phone-width canvas: give the graph a taller default viewport. Controls
+       stay in one swipeable row so they do not cover a third of the stage. */
     @media (max-width: 640px) {
-      .value-chain-stage { min-height: 420px; }
-      #valueChainCanvas { height: 420px; }
-      body.theater #valueChainCanvas { height: 100vh; min-height: 100vh; }
+      .value-chain-stage { min-height: clamp(480px, 68svh, 620px); }
+      #valueChainCanvas { height: clamp(480px, 68svh, 620px); }
+      body.theater #valueChainCanvas { height: 100vh; height: 100dvh; min-height: 100vh; min-height: 100dvh; }
+      .round-jumper { padding-bottom: 4px; }
+      .round-jumper button { min-height: 36px; }
       .value-chain-controls {
-        left: 8px; right: 8px; bottom: 8px;
-        flex-wrap: wrap; gap: 6px;
+        left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom));
+        flex-wrap: nowrap; gap: 6px;
+        overflow-x: auto;
+        overscroll-behavior-x: contain;
+        scrollbar-width: none;
       }
+      .value-chain-controls::-webkit-scrollbar { display: none; }
       .value-chain-controls button, .value-chain-chip {
-        padding: 7px 9px; font-size: 11.5px;
+        flex: 0 0 auto; min-height: 40px; padding: 7px 10px; font-size: 11.5px; white-space: nowrap;
       }
-      .stage-legend { right: 8px; bottom: 8px; max-width: 150px; font-size: 11px; padding: 6px 9px 8px; }
+      #valueChainPlayBtn { order: 1; }
+      #valueChainAutoBtn { order: 2; }
+      #valueChainSkipBtn { order: 3; }
+      #valueChainTheaterBtn { order: 4; }
+      #valueChainFitBtn { order: 5; }
+      #valueChainFilterBtn { order: 6; }
+      #valueChainWorldBtn { order: 7; }
+      .stage-legend { right: 8px; bottom: calc(56px + env(safe-area-inset-bottom)); max-width: 150px; font-size: 11px; padding: 6px 9px 8px; }
+      #theaterExitBtn { top: calc(10px + env(safe-area-inset-top)); right: 10px; }
     }
   </style>
 </head>
@@ -2311,20 +2342,31 @@
       }
     }
 
+    let theaterStartTimer = null;
+
     function enterTheater() {
       if (!valueChainView) return;
       selectTab("interactions");
+      document.body.classList.remove("ask-open");
       document.body.classList.add("theater");
-      setTimeout(() => {
+      if (theaterStartTimer) clearTimeout(theaterStartTimer);
+      theaterStartTimer = setTimeout(() => {
+        theaterStartTimer = null;
+        if (!document.body.classList.contains("theater")) return;
         valueChainView.fitView();
         valueChainView.startCinematic();
       }, 60);
     }
 
     function exitTheater() {
+      if (theaterStartTimer) clearTimeout(theaterStartTimer);
+      theaterStartTimer = null;
       if (!document.body.classList.contains("theater")) return;
       document.body.classList.remove("theater");
-      if (valueChainView) setTimeout(() => valueChainView.fitView(), 60);
+      if (valueChainView) {
+        valueChainView.pauseAutoPlay();
+        setTimeout(() => valueChainView.fitView(), 60);
+      }
     }
 
     function resetValueChain(message) {

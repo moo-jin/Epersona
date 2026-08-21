@@ -136,11 +136,17 @@
       const maxY = Math.max(...ys) + 160;
       const zoomX = rect.width / Math.max(1, maxX - minX);
       const zoomY = rect.height / Math.max(1, maxY - minY);
-      camera.targetZoom = Math.max(0.42, Math.min(1.35, Math.min(zoomX, zoomY)));
+      const mobileChain = typeof window !== "undefined" && window.innerWidth <= 640 && viewMode === "chain";
+      // Phones benefit from a closer default: the graph is immediately
+      // readable, while the wider 0.25–6x gesture range still lets users pull
+      // back for the entire network. Desktop keeps its established fit.
+      const fitZoom = Math.min(zoomX, zoomY) * (mobileChain ? 1.18 : 1);
+      camera.targetZoom = Math.max(mobileChain ? 0.5 : 0.42, Math.min(mobileChain ? 1.6 : 1.35, fitZoom));
       const centerX = (minX + maxX) / 2;
       const centerY = (minY + maxY) / 2;
-      camera.targetX = rect.width / 2 - centerX * camera.targetZoom;
-      camera.targetY = rect.height / 2 - centerY * camera.targetZoom;
+      const focus = playbackFocusPoint(rect);
+      camera.targetX = focus.x - centerX * camera.targetZoom;
+      camera.targetY = focus.y - centerY * camera.targetZoom;
       if (camera.zoom === 1 && camera.x === 0 && camera.y === 0) {
         camera.zoom = camera.targetZoom;
         camera.x = camera.targetX;
@@ -1861,6 +1867,18 @@
         }) || null;
     }
 
+    function selectNodeAt(clientX, clientY) {
+      const hit = nodeAtPoint(clientX, clientY);
+      selectedNodeId = hit ? hit.id : "";
+      renderNodeDetail();
+      renderScenarioDetail(); // keep the scenario panel's highlight in sync
+      if (hit) {
+        setPanel("node");
+        // Pre-position the round log on this company for when it's opened.
+        scrollRoundLogTo(hit.name);
+      }
+    }
+
     canvas.addEventListener("mousemove", (event) => {
       if (dragging) return;
       const hit = nodeAtPoint(event.clientX, event.clientY);
@@ -1895,10 +1913,11 @@
 
     // ---- Touch: parallel to the mouse handlers above, not a replacement —
     // desktop drag/wheel is untouched. One finger mirrors mouse drag (pan or
-    // globe-spin); two fingers pinch-zoom and pan by their midpoint. No
-    // preventDefault on touchend, so the browser's synthetic click still
-    // fires for a simple tap and reuses the click-to-select handler below.
+    // globe-spin); two fingers pinch-zoom around their midpoint. A tap is
+    // selected directly on touchend because preventDefault on touchstart can
+    // suppress the browser's compatibility click on some mobile engines.
     let pinchStart = null;
+    let touchGestureWasPinch = false;
 
     function touchDistance(touches) {
       return Math.hypot(touches[0].clientX - touches[1].clientX, touches[0].clientY - touches[1].clientY);
@@ -1910,17 +1929,20 @@
     canvas.addEventListener("touchstart", (event) => {
       if (event.touches.length >= 2) {
         dragging = false;
+        touchGestureWasPinch = true;
+        const mid = touchMidpoint(event.touches);
+        const rect = canvas.getBoundingClientRect();
         pinchStart = {
           distance: touchDistance(event.touches),
           zoom: camera.targetZoom,
-          mid: touchMidpoint(event.touches),
-          camX: camera.targetX,
-          camY: camera.targetY,
+          worldX: (mid.x - rect.left - camera.targetX) / camera.targetZoom,
+          worldY: (mid.y - rect.top - camera.targetY) / camera.targetZoom,
         };
         event.preventDefault();
         return;
       }
       pinchStart = null;
+      touchGestureWasPinch = false;
       const touch = event.touches[0];
       if (!touch) return;
       dragging = true;
@@ -1944,8 +1966,9 @@
         const mid = touchMidpoint(event.touches);
         const factor = distance / Math.max(1, pinchStart.distance);
         camera.targetZoom = Math.max(minimumZoom(), Math.min(maximumZoom(), pinchStart.zoom * factor));
-        camera.targetX = pinchStart.camX + (mid.x - pinchStart.mid.x);
-        camera.targetY = pinchStart.camY + (mid.y - pinchStart.mid.y);
+        const rect = canvas.getBoundingClientRect();
+        camera.targetX = mid.x - rect.left - pinchStart.worldX * camera.targetZoom;
+        camera.targetY = mid.y - rect.top - pinchStart.worldY * camera.targetZoom;
         event.preventDefault();
         return;
       }
@@ -1970,23 +1993,26 @@
     canvas.addEventListener("touchend", (event) => {
       if (event.touches.length < 2) pinchStart = null;
       if (event.touches.length === 0) {
+        const touch = event.changedTouches && event.changedTouches[0];
+        const shouldSelect = !touchGestureWasPinch && !dragMoved && touch;
         dragging = false;
+        if (shouldSelect) selectNodeAt(touch.clientX, touch.clientY);
+        touchGestureWasPinch = false;
         window.setTimeout(() => { dragMoved = false; }, 0);
       }
+    });
+
+    canvas.addEventListener("touchcancel", () => {
+      dragging = false;
+      dragMoved = false;
+      pinchStart = null;
+      touchGestureWasPinch = false;
     });
 
     canvas.addEventListener("click", (event) => {
       if (!data || dragging || dragMoved) return;
       // Same scaled hit-test as hover, so what highlights is what selects.
-      const hit = nodeAtPoint(event.clientX, event.clientY);
-      selectedNodeId = hit ? hit.id : "";
-      renderNodeDetail();
-      renderScenarioDetail(); // keep the scenario panel's highlight in sync
-      if (hit) {
-        setPanel("node");
-        // Pre-position the round log on this company for when it's opened.
-        scrollRoundLogTo(hit.name);
-      }
+      selectNodeAt(event.clientX, event.clientY);
     });
 
     window.addEventListener("resize", resize);
@@ -2035,6 +2061,7 @@
       showRoundComplete,
       skipBeats,
       toggleAutoPlay,
+      pauseAutoPlay: stopAutoPlay,
       resetPlayback: () => {
         stopAutoPlay();
         activeNodeIds = [];

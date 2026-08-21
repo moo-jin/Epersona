@@ -24,6 +24,19 @@ def test_value_chain_tab_exposes_canvas_controls() -> None:
     assert 'id="valueChainOverview"' in html
 
 
+def test_mobile_value_chain_layout_prioritizes_the_stage() -> None:
+    html = (PROJECT_ROOT / "app" / "web" / "index.html").read_text(encoding="utf-8")
+
+    assert "min-height: clamp(480px, 68svh, 620px)" in html
+    assert "flex-wrap: nowrap" in html
+    assert "body.theater .value-chain-panel { display: none; }" in html
+    assert "height: 100dvh" in html
+    assert "valueChainView.pauseAutoPlay()" in html
+    assert '<html lang="ko">' in html
+    assert "viewport-fit=cover" in html
+    assert "body.theater #askDrawer { display: none; }" in html
+
+
 def test_value_chain_adapter_accepts_schema_variants() -> None:
     if not shutil.which("node"):
         pytest.skip("Node.js is required for frontend adapter smoke test.")
@@ -129,7 +142,29 @@ def test_mobile_canvas_focus_zoom_and_skip_behavior() -> None:
 
     assert "ok: mobile safe focus" in completed.stdout
     assert "page stayed put" in completed.stdout
+    assert "mobile default graph opens at" in completed.stdout
     assert "mobile pinch zoom reaches 6.00x" in completed.stdout
     assert "mobile pinch zoom-out reaches 0.25x" in completed.stdout
+    assert "mobile pinch stays anchored under the fingers" in completed.stdout
+    assert "mobile direct tap selects" in completed.stdout
+    assert "mobile touch cancellation resets gesture state" in completed.stdout
+    assert "mobile one-finger pan moves without selecting" in completed.stdout
     assert "skip pauses autoplay and holds the current round" in completed.stdout
     assert "round chip opens completed state and holds it" in completed.stdout
+
+
+def test_desktop_canvas_mouse_and_playback_behavior() -> None:
+    if not shutil.which("node"):
+        pytest.skip("Node.js is required for frontend canvas smoke test.")
+
+    completed = subprocess.run(
+        ["node", "tools/canvas_smoke.js", "demo_scenarios/power_crunch.json"],
+        cwd=PROJECT_ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+
+    assert "desktop wheel zoom keeps working" in completed.stdout
+    assert "ALL PASSED" in completed.stdout
