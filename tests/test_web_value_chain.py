@@ -37,6 +37,15 @@ def test_mobile_value_chain_layout_prioritizes_the_stage() -> None:
     assert "body.theater #askDrawer { display: none; }" in html
 
 
+def test_intro_run_errors_are_safe_and_retryable() -> None:
+    html = (PROJECT_ROOT / "app" / "web" / "index.html").read_text(encoding="utf-8")
+
+    assert "function userFacingRunError(value)" in html
+    assert "function showRunFailure(message)" in html
+    assert 'overlay.classList.add("intro-error")' in html
+    assert "Failed to start run: ${await res.text()}" not in html
+
+
 def test_value_chain_adapter_accepts_schema_variants() -> None:
     if not shutil.which("node"):
         pytest.skip("Node.js is required for frontend adapter smoke test.")

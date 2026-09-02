@@ -33,6 +33,7 @@ from app.core.schemas import (
     ClusterClassificationResponse,
 )
 from app.core.taxonomy import archetype_prompt_block, classification_prompt_block
+from app.utils.api_credentials import api_key_configuration_error
 from app.utils.errors import MissingApiKeyError, OpenAIServiceError, SimulationCancelledError
 from app.utils.schema_normalizer import coerce_enum_values, normalize_schema_keys
 
@@ -639,8 +640,9 @@ class OpenAIClient:
 
     @property
     def client(self) -> Any:
-        if not self.api_key:
-            raise MissingApiKeyError("OPENAI_API_KEY is not configured. Add it to your .env file.")
+        configuration_error = api_key_configuration_error(self.api_key)
+        if configuration_error:
+            raise MissingApiKeyError(configuration_error)
 
         if self._client is None:
             try:
@@ -1622,8 +1624,15 @@ class OpenAIClient:
                 break
             except SimulationCancelledError:
                 raise
+            except MissingApiKeyError:
+                raise
             except Exception as exc:
                 last_error = exc
+                if self._is_authentication_error(str(exc)):
+                    raise MissingApiKeyError(
+                        "AI API 키 인증에 실패했습니다. 운영자는 배포 환경의 "
+                        "OPENAI_API_KEY가 올바른지 확인해 주세요."
+                    ) from exc
                 if "timed out" in str(exc).lower() or "timeout" in str(exc).lower():
                     raise OpenAIServiceError(
                         f"OpenAI request timed out after {self.timeout_seconds:.0f} seconds. "
@@ -1681,6 +1690,20 @@ class OpenAIClient:
                 break
 
         raise OpenAIServiceError(f"OpenAI response failed validation: {last_error}") from last_error
+
+    @staticmethod
+    def _is_authentication_error(message: str) -> bool:
+        text = str(message or "").casefold()
+        return any(
+            marker in text
+            for marker in (
+                "invalid_api_key",
+                "incorrect api key",
+                "authenticationerror",
+                "error code: 401",
+                "status code: 401",
+            )
+        )
 
     def _chat_completion_text(
         self,

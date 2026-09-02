@@ -14,7 +14,8 @@ from typing import Any
 from urllib.parse import unquote, urlparse
 
 from app.core.controller import AppController
-from app.utils.errors import SimulationCancelledError
+from app.utils.api_credentials import api_key_configuration_error
+from app.utils.errors import MissingApiKeyError, SimulationCancelledError
 from app.utils.file_utils import (
     OUTPUT_DIR,
     cache_entry_detail,
@@ -142,6 +143,50 @@ def run_password_error(payload: dict[str, Any]) -> str | None:
     return None
 
 
+def _is_authentication_error(message: str) -> bool:
+    text = str(message or "").casefold()
+    return any(
+        marker in text
+        for marker in (
+            "invalid_api_key",
+            "incorrect api key",
+            "authenticationerror",
+            "error code: 401",
+            "status code: 401",
+        )
+    )
+
+
+def public_run_error(exc: Exception) -> str:
+    """Map internal/provider failures to a short message safe for browsers."""
+    text = str(exc or "")
+    folded = text.casefold()
+    if isinstance(exc, MissingApiKeyError) or _is_authentication_error(text):
+        return (
+            "AI API 키 설정을 확인해 주세요. 운영자는 Railway Variables의 "
+            "OPENAI_API_KEY를 올바른 실제 키로 설정해야 합니다."
+        )
+    if "insufficient_quota" in folded or "out of credits" in folded or "credit" in folded:
+        return "AI API 계정의 크레딧이 부족합니다. 운영자가 결제 또는 사용량 설정을 확인해야 합니다."
+    if "timed out" in folded or "timeout" in folded:
+        return "AI 응답 시간이 초과되었습니다. 잠시 후 다시 시도해 주세요."
+    return "시뮬레이션을 완료하지 못했습니다. 잠시 후 다시 시도하거나 운영자에게 문의해 주세요."
+
+
+def safe_monitor_message(value: Any) -> str:
+    text = str(value or "")
+    if _is_authentication_error(text):
+        return "\n[API] AI API 키 인증에 실패했습니다. 운영자 설정을 확인해 주세요.\n"
+    return text
+
+
+def redacted_run_options(payload: dict[str, Any]) -> dict[str, Any]:
+    return {
+        key: "[redacted]" if key in {"access_password"} else value
+        for key, value in payload.items()
+    }
+
+
 def payload_company_names(payload: dict[str, Any]) -> list[str]:
     raw_names = payload.get("company_names")
     if isinstance(raw_names, list):
@@ -166,6 +211,8 @@ class RunState:
         self.emit("monitor", f"[thread] Background thread alive={self.thread.is_alive()}.\n")
 
     def emit(self, event: str, data: Any) -> None:
+        if event == "monitor":
+            data = safe_monitor_message(data)
         self.events.put((event, data))
 
     def stop(self) -> None:
@@ -177,7 +224,10 @@ class RunState:
         try:
             self.emit("status", "Worker started: preparing controller...")
             self.emit("monitor", "[worker] Worker thread started.\n")
-            self.emit("monitor", f"[worker] Options: {json.dumps(self.payload, ensure_ascii=False)}\n")
+            self.emit(
+                "monitor",
+                f"[worker] Options: {json.dumps(redacted_run_options(self.payload), ensure_ascii=False)}\n",
+            )
 
             controller = AppController(
                 default_model=self.payload.get("default_model"),
@@ -338,8 +388,9 @@ class RunState:
             self.emit("monitor", f"\n[monitor] Run stopped: {exc}\n")
             self.emit("done", "Stopped")
         except Exception as exc:
-            self.emit("monitor", f"\n[monitor] Run failed: {exc}\n")
-            self.emit("done", f"Failed: {exc}")
+            message = public_run_error(exc)
+            self.emit("monitor", f"\n[monitor] 실행 실패: {message}\n")
+            self.emit("done", f"실행 실패: {message}")
 
 
 runs: dict[str, RunState] = {}
@@ -466,6 +517,10 @@ class Handler(BaseHTTPRequestHandler):
                 if password_error:
                     self.send_error(HTTPStatus.UNAUTHORIZED, password_error)
                     return
+                configuration_error = api_key_configuration_error()
+                if configuration_error:
+                    self._json({"error": configuration_error}, status=HTTPStatus.SERVICE_UNAVAILABLE)
+                    return
                 self._json(answer_about_last_result(payload))
             except ValueError as exc:
                 self.send_error(HTTPStatus.BAD_REQUEST, str(exc))
@@ -570,6 +625,10 @@ class Handler(BaseHTTPRequestHandler):
             if (not any(company_names) and not auto_select) or not payload.get("event"):
                 self.send_error(HTTPStatus.BAD_REQUEST, "company_names (or auto_select) and event are required")
                 return
+            configuration_error = api_key_configuration_error()
+            if configuration_error:
+                self._json({"error": configuration_error}, status=HTTPStatus.SERVICE_UNAVAILABLE)
+                return
 
             state = RunState(payload)
             runs[state.id] = state
@@ -602,6 +661,10 @@ class Handler(BaseHTTPRequestHandler):
             if (not any(company_names) and not auto_select) or not payload.get("event"):
                 self.send_error(HTTPStatus.BAD_REQUEST, "company_names (or auto_select) and event are required")
                 return
+            configuration_error = api_key_configuration_error()
+            if configuration_error:
+                self._json({"error": configuration_error}, status=HTTPStatus.SERVICE_UNAVAILABLE)
+                return
 
             state = RunState(payload)
             runs[state.id] = state
@@ -615,11 +678,15 @@ class Handler(BaseHTTPRequestHandler):
             self._stream_state_events(state, cleanup=True)
         except Exception as exc:
             if not headers_sent:
-                self.send_error(HTTPStatus.INTERNAL_SERVER_ERROR, str(exc))
+                self._json(
+                    {"error": public_run_error(exc)},
+                    status=HTTPStatus.INTERNAL_SERVER_ERROR,
+                )
                 return
             try:
-                self._write_sse("monitor", f"\n[monitor] Run failed before worker start: {exc}\n")
-                self._write_sse("done", f"Failed: {exc}")
+                message = public_run_error(exc)
+                self._write_sse("monitor", f"\n[monitor] 실행 실패: {message}\n")
+                self._write_sse("done", f"실행 실패: {message}")
             except Exception:
                 pass
 
@@ -689,9 +756,9 @@ class Handler(BaseHTTPRequestHandler):
         }
         self._send_file(path, content_types.get(path.suffix.lower(), "application/octet-stream"))
 
-    def _json(self, data: dict[str, Any]) -> None:
+    def _json(self, data: dict[str, Any], status: HTTPStatus = HTTPStatus.OK) -> None:
         body = json.dumps(data, ensure_ascii=False).encode("utf-8")
-        self.send_response(HTTPStatus.OK)
+        self.send_response(status)
         self._send_cors_headers()
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))

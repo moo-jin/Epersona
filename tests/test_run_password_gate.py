@@ -59,6 +59,26 @@ def test_run_stream_rejects_bad_password_without_starting_a_run(live_server):
     conn.close()
 
 
+def test_run_stream_rejects_example_api_key_before_starting_worker(live_server, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "your_api_key_here")
+    host, port = live_server
+    conn = http.client.HTTPConnection(host, port, timeout=5)
+    body = json.dumps(
+        {
+            "event": "HBM shortage",
+            "company_names": ["NVIDIA"],
+            "access_password": "letmein",
+        }
+    )
+    conn.request("POST", "/api/run-stream", body=body, headers={"Content-Type": "application/json"})
+    resp = conn.getresponse()
+    response_body = resp.read().decode("utf-8")
+
+    assert resp.status == 503
+    assert "your_api_key_here" not in response_body
+    conn.close()
+
+
 def test_run_rejects_missing_password(live_server):
     host, port = live_server
     conn = http.client.HTTPConnection(host, port, timeout=5)

@@ -1205,6 +1205,11 @@
     #introOverlay.intro-loading .intro-chips,
     #introOverlay.intro-loading .intro-sub { display: none; }
     #introOverlay.intro-loading .intro-status { display: block; }
+    #introOverlay.intro-error .intro-status {
+      display: block;
+      color: #fca5a5;
+      text-shadow: 0 0 14px rgba(248, 113, 113, .32);
+    }
     .intro-actions {
       margin-top: 26px;
       display: flex;
@@ -2447,9 +2452,16 @@
       }
 
       if (eventName === "done") {
-        append("monitor", `\n[monitor] ${data}\n`);
-        setRunning(false);
-        setStatus(data);
+        const message = String(data || "");
+        if (message.startsWith("실행 실패:") || message.startsWith("Failed:")) {
+          const safeMessage = userFacingRunError(message);
+          append("monitor", `\n[monitor] ${safeMessage}\n`);
+          showRunFailure(safeMessage);
+        } else {
+          append("monitor", `\n[monitor] ${message}\n`);
+          setRunning(false);
+          setStatus(message);
+        }
       }
     }
 
@@ -3001,6 +3013,42 @@
       }
     }
 
+    function userFacingRunError(value) {
+      const text = String(value || "");
+      if (/invalid_api_key|incorrect api key|authenticationerror|(?:error|status) code:\s*401/i.test(text)) {
+        return "AI API 키 설정을 확인해 주세요. 운영자가 Railway의 OPENAI_API_KEY를 올바른 실제 키로 설정해야 합니다.";
+      }
+      if (/크레딧|credits?|insufficient_quota/i.test(text)) {
+        return "AI API 계정의 크레딧이 부족합니다. 운영자에게 문의해 주세요.";
+      }
+      if (
+        text.startsWith("실행 실패:")
+        || text.startsWith("AI API 키 설정")
+        || text.startsWith("서버 연결")
+        || text.startsWith("시뮬레이션을 시작")
+      ) return text;
+      return "시뮬레이션 실행에 실패했습니다. 잠시 후 다시 시도하거나 운영자에게 문의해 주세요.";
+    }
+
+    function showRunFailure(message) {
+      const safeMessage = userFacingRunError(message);
+      setRunning(false);
+      setStatus(safeMessage);
+      if (window.__introMirror) {
+        window.clearInterval(window.__introMirror);
+        window.__introMirror = null;
+      }
+      if (window.__cinematic) {
+        window.__cinematic = false;
+        const overlay = $("introOverlay");
+        overlay.classList.remove("intro-loading");
+        overlay.classList.add("intro-error");
+        $("introStatus").textContent = safeMessage;
+        $("introSkip").textContent = "기존 화면으로 건너뛰기 →";
+        $("introInput").focus();
+      }
+    }
+
     async function run() {
       setText("monitor", "[모니터] 실행 시작.\n");
       setText("report", "실행이 끝나면 리포트가 여기에 표시됩니다.");
@@ -3063,18 +3111,19 @@
         }
 
         if (!res.ok) {
-          append("monitor", `\n[error] Failed to start run: ${await res.text()}\n`);
-          setRunning(false);
-          setStatus("Failed");
+          const message = res.status === 503
+            ? "AI API 키 설정을 확인해 주세요. 운영자가 Railway의 OPENAI_API_KEY를 올바른 실제 키로 설정해야 합니다."
+            : "시뮬레이션을 시작하지 못했습니다. 잠시 후 다시 시도해 주세요.";
+          append("monitor", `\n[error] ${message}\n`);
+          showRunFailure(message);
           return;
         }
 
         append("monitor", "[monitor] Streaming connection opened.\n");
         await readEventStream(res);
       } catch (error) {
-        append("monitor", `\n[monitor] Streaming request failed: ${error}\n`);
-        setRunning(false);
-        setStatus("연결이 끊어졌습니다");
+        append("monitor", "\n[monitor] 서버 연결이 끊어졌습니다.\n");
+        showRunFailure("서버 연결이 끊어졌습니다. 잠시 후 다시 시도해 주세요.");
       } finally {
         streamAbortController = null;
       }
@@ -3641,6 +3690,7 @@
 
       function showIntro() {
         overlay.classList.remove("intro-loading");
+        overlay.classList.remove("intro-error");
         $("introSkip").textContent = "기존 화면으로 건너뛰기 →";
         $("introStatus").textContent = "";
         overlay.classList.remove("intro-hide");
@@ -3665,6 +3715,7 @@
           if (typeof $("autoSelect").onchange === "function") $("autoSelect").onchange();
         }
         // Stay on the globe while the simulation runs; mirror live status below it.
+        overlay.classList.remove("intro-error");
         overlay.classList.add("intro-loading");
         $("introSkip").textContent = "백그라운드로 계속 (기존 화면 보기) →";
         $("introStatus").textContent = "시뮬레이션 준비 중...";
