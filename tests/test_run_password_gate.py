@@ -119,6 +119,22 @@ def test_chat_password_check_runs_before_any_lookup(live_server):
     conn.close()
 
 
+def test_runtime_restore_rejects_missing_password(live_server):
+    host, port = live_server
+    conn = http.client.HTTPConnection(host, port, timeout=5)
+    body = json.dumps({"cache_entries": [{"not": "trusted"}]})
+    conn.request(
+        "POST",
+        "/api/admin/restore-runtime",
+        body=body,
+        headers={"Content-Type": "application/json"},
+    )
+    resp = conn.getresponse()
+    resp.read()
+    assert resp.status == 401
+    conn.close()
+
+
 def test_responses_allow_iframe_embedding(live_server):
     host, port = live_server
     conn = http.client.HTTPConnection(host, port, timeout=5)

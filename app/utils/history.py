@@ -12,7 +12,7 @@ HISTORY_PATH = OUTPUT_DIR / "run_history.jsonl"
 
 
 def append_run_history(entry: dict[str, Any]) -> None:
-    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    HISTORY_PATH.parent.mkdir(parents=True, exist_ok=True)
     payload = {
         "created_at": datetime.now(timezone.utc).isoformat(),
         **entry,

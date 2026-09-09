@@ -304,6 +304,37 @@ def cache_entry_detail(cache_type: str, filename: str) -> dict[str, Any]:
     }
 
 
+def restore_cache_entry(cache_type: str, filename: str, data: dict[str, Any]) -> bool:
+    """Restore one cache file without overwriting different runtime data.
+
+    Returns True when a file was created and False when the exact same file
+    was already present. This makes a backup upload safe to retry after a
+    dropped connection while refusing to replace newer cache content.
+    """
+    if cache_type not in _cache_sections():
+        raise ValueError(f"Unknown cache type: {cache_type}")
+    if "/" in filename or "\\" in filename or filename in {"", ".", ".."}:
+        raise ValueError("Invalid cache filename.")
+    if Path(filename).suffix != ".json":
+        raise ValueError("Only JSON cache files can be restored.")
+    if not isinstance(data, dict) or not isinstance(data.get("created_at"), str) or "payload" not in data:
+        raise ValueError("Invalid cache data.")
+    _parse_cache_created_at(data["created_at"])
+
+    ensure_app_dirs()
+    path = _cache_sections()[cache_type][0] / filename
+    root = _cache_sections()[cache_type][0].resolve()
+    resolved = path.resolve()
+    if root != resolved.parent:
+        raise ValueError("Cache path escaped its section directory.")
+    if path.exists():
+        if read_json(path) == data:
+            return False
+        raise FileExistsError(f"Refusing to replace existing cache entry: {cache_type}/{filename}")
+    write_json(path, data)
+    return True
+
+
 def delete_cache_entry(cache_type: str, filename: str) -> None:
     path = _resolve_cache_json_path(cache_type, filename)
     path.unlink(missing_ok=True)

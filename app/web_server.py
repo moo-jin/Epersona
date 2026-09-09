@@ -18,11 +18,13 @@ from app.utils.api_credentials import api_key_configuration_error
 from app.utils.errors import MissingApiKeyError, SimulationCancelledError
 from app.utils.file_utils import (
     OUTPUT_DIR,
+    append_event_registry,
     cache_entry_detail,
     delete_cache_entry,
     list_cache_entries,
     model_to_dict,
     read_json,
+    restore_cache_entry,
     utc_now_iso,
     write_json,
 )
@@ -141,6 +143,78 @@ def run_password_error(payload: dict[str, Any]) -> str | None:
     if str(payload.get("access_password", "")).strip() != required:
         return "Incorrect access password."
     return None
+
+
+def restore_runtime_backup(payload: dict[str, Any]) -> dict[str, int]:
+    """Merge a trusted export into a mounted persistent data root.
+
+    Existing cache files are never replaced with different data. Identical
+    entries and history rows are skipped, making an interrupted upload safe
+    to retry. The HTTP route is additionally password-gated and unavailable
+    unless EPERSONA_DATA_ROOT explicitly points at persistent storage.
+    """
+    if not os.environ.get("EPERSONA_DATA_ROOT", "").strip():
+        raise RuntimeError("Persistent data root is not configured.")
+
+    cache_items = payload.get("cache_entries")
+    history_items = payload.get("history_entries", [])
+    last_result = payload.get("last_result")
+    if not isinstance(cache_items, list) or not cache_items:
+        raise ValueError("Backup must contain cache_entries.")
+    if len(cache_items) > 500:
+        raise ValueError("Backup contains too many cache entries.")
+    if not isinstance(history_items, list) or len(history_items) > 500:
+        raise ValueError("Invalid history_entries.")
+    if last_result is not None and (
+        not isinstance(last_result, dict) or not isinstance(last_result.get("payload"), dict)
+    ):
+        raise ValueError("Invalid last_result.")
+
+    # Validate the outer shape before beginning any writes. The path and
+    # cache wrapper are validated again by restore_cache_entry().
+    normalized_cache: list[tuple[str, str, dict[str, Any]]] = []
+    for item in cache_items:
+        if not isinstance(item, dict) or not isinstance(item.get("data"), dict):
+            raise ValueError("Invalid cache entry in backup.")
+        normalized_cache.append(
+            (str(item.get("cache_type", "")), str(item.get("filename", "")), item["data"])
+        )
+    if any(not isinstance(item, dict) for item in history_items):
+        raise ValueError("Invalid history entry in backup.")
+
+    cache_created = 0
+    for cache_type, filename, data in normalized_cache:
+        if restore_cache_entry(cache_type, filename, data):
+            cache_created += 1
+
+    existing_history = list_run_history(limit=500)
+    history_created = 0
+    for item in reversed(history_items):
+        if item in existing_history:
+            continue
+        append_run_history(item)
+        existing_history.append(item)
+        event = str(item.get("event", "")).strip()
+        if event:
+            append_event_registry(event)
+        history_created += 1
+
+    last_result_created = 0
+    if last_result is not None:
+        existing_last_result = load_last_result()
+        if existing_last_result is None:
+            write_json(LAST_RESULT_PATH, last_result)
+            last_result_created = 1
+        elif existing_last_result != last_result:
+            raise FileExistsError("Refusing to replace a different last result.")
+
+    return {
+        "cache_created": cache_created,
+        "cache_total": len(list_cache_entries()),
+        "history_created": history_created,
+        "history_total": len(list_run_history(limit=500)),
+        "last_result_created": last_result_created,
+    }
 
 
 def _is_authentication_error(message: str) -> bool:
@@ -500,6 +574,29 @@ class Handler(BaseHTTPRequestHandler):
         self.send_error(HTTPStatus.NOT_FOUND)
 
     def do_POST(self) -> None:
+        if self.path == "/api/admin/restore-runtime":
+            try:
+                if not os.environ.get("EPERSONA_RUN_PASSWORD", "").strip():
+                    self.send_error(HTTPStatus.SERVICE_UNAVAILABLE, "Restore requires a configured access password.")
+                    return
+                length = int(self.headers.get("Content-Length", "0"))
+                if length <= 0 or length > 5 * 1024 * 1024:
+                    self.send_error(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "Invalid restore payload size.")
+                    return
+                payload = json.loads(self.rfile.read(length).decode("utf-8"))
+                password_error = run_password_error(payload)
+                if password_error:
+                    self.send_error(HTTPStatus.UNAUTHORIZED, password_error)
+                    return
+                self._json(restore_runtime_backup(payload))
+            except (FileExistsError, RuntimeError) as exc:
+                self.send_error(HTTPStatus.CONFLICT, str(exc))
+            except (TypeError, ValueError, json.JSONDecodeError) as exc:
+                self.send_error(HTTPStatus.BAD_REQUEST, str(exc))
+            except OSError as exc:
+                self.send_error(HTTPStatus.INTERNAL_SERVER_ERROR, str(exc))
+            return
+
         if self.path == "/api/sessions":
             try:
                 length = int(self.headers.get("Content-Length", "0"))
