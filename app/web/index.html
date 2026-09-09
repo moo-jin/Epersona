@@ -1816,6 +1816,11 @@
       document.querySelectorAll(".output").forEach((out) => out.classList.toggle("active", out.id === name));
       if (name === "cache") loadCacheEntries();
       if (name === "history") loadHistoryEntries();
+      // Theater belongs to the 가치사슬 stage, so leaving the tab must drop it.
+      // Otherwise body.theater lingers after the intro's cinematic run — the
+      // page stays scroll-locked, and clicking 가치사슬 again snaps straight
+      // into fullscreen without the user asking for it.
+      if (name !== "interactions") exitTheater();
       if (name === "interactions" && valueChainView) {
         setTimeout(() => valueChainView.fitView(), 40);
       }
@@ -2404,11 +2409,14 @@
         });
         if (window.__cinematic) {
           window.__cinematic = false;
-          selectTab("interactions");
-          document.body.classList.add("theater");
+          // An intro-launched run lands on 종합 like any other run — the
+          // caller navigates there immediately after renderResult(), so the
+          // theater + globe + autoplay this used to start was never actually
+          // visible. All it left behind was a sticky body.theater (page
+          // scroll locked, and the 가치사슬 tab snapping into fullscreen on
+          // the next click) and an autoplay chain running on a hidden canvas.
           setTimeout(() => {
             valueChainView.fitView();
-            valueChainView.startCinematic();
             if (typeof window.__introFinish === "function") window.__introFinish();
           }, 350);
         }

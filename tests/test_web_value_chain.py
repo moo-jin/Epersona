@@ -57,6 +57,34 @@ def test_fullscreen_only_goes_fullscreen() -> None:
     assert "전체화면 재생" not in html
 
 
+def test_nothing_puts_the_stage_in_fullscreen_on_its_own() -> None:
+    """Only the 전체화면 button may enter theater, and leaving the tab exits it.
+
+    An intro-launched run used to add body.theater (plus globe + autoplay)
+    while the app navigated straight to 종합, so the class stuck around: the
+    page stayed scroll-locked and the next 가치사슬 click snapped into
+    fullscreen unasked.
+    """
+    html = (PROJECT_ROOT / "app" / "web" / "index.html").read_text(encoding="utf-8")
+
+    # enterTheater() is the only place that may turn theater on.
+    assert html.count('classList.add("theater")') == 1
+    enter_body = html[html.index("function enterTheater()"): html.index("function exitTheater()")]
+    assert 'classList.add("theater")' in enter_body
+
+    # Switching to any other tab drops it again.
+    select_body = html[html.index("function selectTab(name)"): html.index("// Presets are the seven built-ins")]
+    assert 'if (name !== "interactions") exitTheater();' in select_body
+
+    # The intro's cinematic hand-off must not force the stage anywhere.
+    # (The theater check above already covers it: the only add() lives in
+    # enterTheater, so no other block can turn fullscreen on.)
+    cinematic = html[html.index("if (window.__cinematic) {"):]
+    cinematic = cinematic[: cinematic.index("} else {")]
+    assert "startCinematic" not in cinematic
+    assert 'selectTab("interactions")' not in cinematic
+
+
 def test_intro_run_errors_are_safe_and_retryable() -> None:
     html = (PROJECT_ROOT / "app" / "web" / "index.html").read_text(encoding="utf-8")
 
