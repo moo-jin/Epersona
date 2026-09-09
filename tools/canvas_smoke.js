@@ -307,6 +307,19 @@ view.nextRound();
 step(12, "globe round playback");
 console.log("mode ->", view.cycleViewMode());
 step(2, "back to chain");
+// 전체화면 진입은 무대를 가로채면 안 된다: 보고 있던 뷰 모드를 그대로 두고,
+// 자동 재생 체인을 몰래 걸지 않는다 (걸리면 사용자가 다른 걸 읽는 동안
+// 라운드가 저절로 넘어간다). nodes get a depth only in globe mode.
+const globeBeforeTheater = data.nodes.some((node) => node.depth !== undefined);
+view.enterTheaterPlayback();
+step(1, "theater entry");
+if (data.nodes.some((node) => node.depth !== undefined) !== globeBeforeTheater) {
+  throw new Error("theater entry switched the view mode");
+}
+if (autoButton.textContent !== "자동 재생") {
+  throw new Error("theater entry armed autoplay by itself");
+}
+console.log("ok: theater entry keeps the view mode and leaves autoplay alone");
 view.nextRound();
 step(12, "chain second playback");
 if (mobileMode) {
