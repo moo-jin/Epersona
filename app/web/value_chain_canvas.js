@@ -233,6 +233,11 @@
       root.querySelectorAll("[data-panel-section]").forEach((section) => {
         section.classList.toggle("active", section.dataset.panelSection === activePanel);
       });
+      // A node selection belongs to the whole inspector, not just the 노드 tab.
+      // When the user changes tabs, keep the selection and reveal the matching
+      // row in that tab (or its top when this actor has no matching row).
+      const selected = nodeById(selectedNodeId);
+      if (selected) scrollActivePanelToNode(selected);
     }
 
     function clear(message) {
@@ -376,7 +381,7 @@
         ? `
         <div class="value-chain-list-title">액터 전망</div>
         <ul>${outlooks.map((item) => `
-          <li>
+          <li${item.nodeId ? ` data-node="${escapeHtml(item.nodeId)}"` : ""}>
             <span style="color:${escapeHtml(item.color)};font-weight:700">${escapeHtml(item.arrow)}</span>
             <strong>${escapeHtml(item.actor)}</strong>${item.isSelected ? " ★" : ""}
             <span class="value-chain-muted">(${escapeHtml(item.conviction)}${item.horizon ? `, ${escapeHtml(item.horizon)}` : ""})</span><br>
@@ -423,13 +428,14 @@
       return best ? best.node : null;
     }
 
-    function selectCompanyById(nodeId) {
+    function selectCompanyById(nodeId, focusStage) {
       const node = nodeById(nodeId);
       if (!node) return;
       selectedNodeId = node.id;
       renderNodeDetail();
       renderScenarioDetail();
-      scrollRoundLogTo(node.name);
+      if (focusStage) focusNodeOnStage(node);
+      scrollActivePanelToNode(node);
     }
 
     function renderScenarioDetail() {
@@ -549,7 +555,7 @@
         return value.length > limit ? `${value.slice(0, limit - 1)}…` : value;
       };
       roundLog.innerHTML = round.actions.map((action) => `
-        <div class="value-chain-log-item" data-actor="${escapeHtml(action.actor)}">
+        <div class="value-chain-log-item" data-actor="${escapeHtml(action.actor)}"${action.actorId ? ` data-node="${escapeHtml(action.actorId)}" role="button" tabindex="0"` : ""}>
           <strong>${escapeHtml(action.actor)}</strong>
           <span>${escapeHtml(clampText(action.text, 220))}</span>
           ${(action.publicMessages || []).map((message) => `
@@ -559,6 +565,17 @@
           <em title="${escapeHtml(action.rationale)}">${escapeHtml(clampText(action.rationale, 170))}</em>
         </div>
       `).join("");
+      roundLog.querySelectorAll(".value-chain-log-item[data-node]").forEach((row) => {
+        // Round cards are navigation, not a request to leave the Round tab.
+        // Select/highlight the actor and bring its canvas node into view while
+        // preserving whichever inspector tab the user chose.
+        row.onclick = () => selectCompanyById(row.dataset.node, true);
+        row.onkeydown = (event) => {
+          if (event.key !== "Enter" && event.key !== " ") return;
+          event.preventDefault();
+          row.click();
+        };
+      });
     }
 
     function playRound(index) {
@@ -668,63 +685,92 @@
         addFlow(beat.actorId, message.targetId, index, true);
         flashes.push({nodeId: message.targetId, t: 0});
       });
-      scrollRoundLogTo(beat.actorName);
+      scrollRoundLogTo(beat.actorName, beat.actorId, false);
       // Camera rule for every mode: zoom stays at the whole-board scale and
       // the acting node moves to dead center. On the globe the sphere itself
       // rotates the actor to face front; elsewhere the camera pans.
-      const actorNode = nodeById(beat.actorId);
-      if (viewMode === "globe" && actorNode && actorNode.geoLat !== null && actorNode.geoLat !== undefined) {
-        globeThetaTarget = -actorNode.geoLon * Math.PI / 180;
-        // Where the actor will sit once the rotation lands (front: lo = 0).
-        const la = (actorNode.geoLat * Math.PI) / 180;
-        const finalY = -GLOBE_RADIUS * (Math.sin(la) * Math.cos(GLOBE_TILT) - Math.cos(la) * Math.sin(GLOBE_TILT));
-        const rect = canvas.getBoundingClientRect();
-        if (rect.width >= 2) {
-          const focus = playbackFocusPoint(rect);
-          camera.targetX = focus.x;
-          camera.targetY = focus.y - finalY * camera.targetZoom;
-        }
+      focusNodeOnStage(nodeById(beat.actorId));
+    }
+
+    function panelScroller() {
+      return roundLog && roundLog.closest
+        ? roundLog.closest(".value-chain-panel-body")
+        : null;
+    }
+
+    function scrollPanelToTop() {
+      const scroller = panelScroller();
+      if (!scroller) return;
+      if (typeof scroller.scrollTo === "function") {
+        scroller.scrollTo({top: 0, behavior: "smooth"});
       } else {
-        panToNodes([beat.actorId]);
+        scroller.scrollTop = 0;
       }
     }
 
+    function scrollPanelToRow(row, focusClass) {
+      const scroller = panelScroller();
+      if (!row || !scroller
+        || typeof row.getBoundingClientRect !== "function"
+        || typeof scroller.getBoundingClientRect !== "function") return false;
+      const rowRect = row.getBoundingClientRect();
+      const viewportRect = scroller.getBoundingClientRect();
+      if (rowRect.height <= 0 || viewportRect.height <= 0) return false;
+      // Put the selected company close to the top rather than merely exposing
+      // its bottom edge; long mobile cards are much easier to read this way.
+      const top = Math.max(0, scroller.scrollTop + rowRect.top - viewportRect.top - 8);
+      if (typeof scroller.scrollTo === "function") {
+        scroller.scrollTo({top, behavior: "smooth"});
+      } else {
+        scroller.scrollTop = top;
+      }
+      if (focusClass && row.classList) {
+        row.classList.add(focusClass);
+        window.setTimeout(() => row.classList.remove(focusClass), 3000);
+      }
+      return true;
+    }
+
+    function rowForNode(container, nodeId) {
+      if (!container || !nodeId) return null;
+      const rows = container.querySelectorAll ? container.querySelectorAll("[data-node]") : [];
+      for (const row of rows) {
+        if (row.dataset.node === nodeId) return row;
+      }
+      return null;
+    }
+
     // Keep the round log in step with the stage: scroll the acting company's
-    // entry into view and flag it briefly.
-    function scrollRoundLogTo(actorName) {
-      if (!roundLog || !actorName) return;
+    // entry into view and flag it briefly. A direct node selection asks for a
+    // top fallback; playback does not, so an absent actor never jerks the panel.
+    function scrollRoundLogTo(actorName, nodeId, fallbackToTop) {
+      if (!roundLog) return false;
       const rows = roundLog.querySelectorAll("[data-actor]");
       for (const row of rows) {
-        if (row.dataset.actor === actorName) {
-          // scrollIntoView also scrolls outer ancestors. On the mobile layout
-          // the log panel sits below the canvas, so every beat used to pull the
-          // entire page toward that hidden panel and make the focused actor
-          // appear far below the viewport. Move only the panel's own scroller.
-          const scroller = roundLog.closest && roundLog.closest(".value-chain-panel-body");
-          if (scroller
-            && typeof row.getBoundingClientRect === "function"
-            && typeof scroller.getBoundingClientRect === "function") {
-            const rowRect = row.getBoundingClientRect();
-            const viewportRect = scroller.getBoundingClientRect();
-            let delta = 0;
-            if (rowRect.height > 0 && viewportRect.height > 0) {
-              if (rowRect.top < viewportRect.top) delta = rowRect.top - viewportRect.top;
-              else if (rowRect.bottom > viewportRect.bottom) delta = rowRect.bottom - viewportRect.bottom;
-            }
-            if (delta) {
-              const top = Math.max(0, scroller.scrollTop + delta);
-              if (typeof scroller.scrollTo === "function") {
-                scroller.scrollTo({top, behavior: "smooth"});
-              } else {
-                scroller.scrollTop = top;
-              }
-            }
-          }
-          row.classList.add("log-focus");
-          window.setTimeout(() => row.classList.remove("log-focus"), 3000);
-          return;
+        if ((nodeId && row.dataset.node === nodeId) || row.dataset.actor === actorName) {
+          return scrollPanelToRow(row, "log-focus");
         }
       }
+      if (fallbackToTop) scrollPanelToTop();
+      return false;
+    }
+
+    function scrollActivePanelToNode(node) {
+      if (!node) return;
+      if (activePanel === "round") {
+        scrollRoundLogTo(node.name, node.id, true);
+        return;
+      }
+      if (activePanel === "scenario") {
+        if (!scrollPanelToRow(rowForNode(scenarioDetail, node.id), "panel-focus")) scrollPanelToTop();
+        return;
+      }
+      if (activePanel === "overview") {
+        if (!scrollPanelToRow(rowForNode(overview, node.id), "panel-focus")) scrollPanelToTop();
+        return;
+      }
+      // Node detail is rebuilt with the selected company at its beginning.
+      scrollPanelToTop();
     }
 
     function currentBeatIndex() {
@@ -857,6 +903,27 @@
       const focus = playbackFocusPoint(rect);
       camera.targetX = focus.x - cx * camera.targetZoom;
       camera.targetY = focus.y - cy * camera.targetZoom;
+    }
+
+    function focusNodeOnStage(node) {
+      if (!node) return;
+      if (viewMode === "globe" && node.geoLat !== null && node.geoLat !== undefined) {
+        globeThetaTarget = -node.geoLon * Math.PI / 180;
+        // Where the actor will sit once the rotation lands (front: lon = 0).
+        const latitude = (node.geoLat * Math.PI) / 180;
+        const finalY = -GLOBE_RADIUS * (
+          Math.sin(latitude) * Math.cos(GLOBE_TILT)
+          - Math.cos(latitude) * Math.sin(GLOBE_TILT)
+        );
+        const rect = canvas.getBoundingClientRect();
+        if (rect.width >= 2) {
+          const focus = playbackFocusPoint(rect);
+          camera.targetX = focus.x;
+          camera.targetY = focus.y - finalY * camera.targetZoom;
+        }
+        return;
+      }
+      panToNodes([node.id]);
     }
 
 
@@ -1873,9 +1940,9 @@
       renderNodeDetail();
       renderScenarioDetail(); // keep the scenario panel's highlight in sync
       if (hit) {
-        setPanel("node");
-        // Pre-position the round log on this company for when it's opened.
-        scrollRoundLogTo(hit.name);
+        // Keep the panel the user deliberately chose. The active panel moves
+        // to this actor's row instead of every canvas tap forcing 노드.
+        scrollActivePanelToNode(hit);
       }
     }
 

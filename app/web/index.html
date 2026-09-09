@@ -1013,6 +1013,11 @@
       border-left: 3px solid #67e8f9;
       background: rgba(56, 189, 248, .1);
     }
+    .value-chain-panel [data-node].panel-focus {
+      outline: 1px solid rgba(103, 232, 249, .65);
+      outline-offset: 2px;
+      border-radius: 6px;
+    }
     .value-chain-log-item.log-focus {
       border-left: 3px solid #67e8f9;
       background: rgba(56, 189, 248, .08);
@@ -1034,6 +1039,9 @@
       padding: 8px 10px;
       border-radius: 8px;
     }
+    .value-chain-log-item[data-node] { cursor: pointer; }
+    .value-chain-log-item[data-node]:hover { background: rgba(30, 41, 59, .9); }
+    .value-chain-log-item[data-node]:focus-visible { outline: 2px solid #67e8f9; outline-offset: 2px; }
     .value-chain-log-item strong,
     .value-chain-log-item span,
     .value-chain-log-item em {

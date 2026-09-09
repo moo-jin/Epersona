@@ -10,7 +10,11 @@ const ROOT = path.join(__dirname, "..");
 const mobileMode = process.argv.includes("--mobile");
 function loadPayload() {
   const argPath = process.argv.slice(2).find((value) => !value.startsWith("--"));
-  if (argPath) return JSON.parse(fs.readFileSync(argPath, "utf8"));
+  if (argPath) {
+    const parsed = JSON.parse(fs.readFileSync(argPath, "utf8"));
+    // /api/last-result backups wrap the simulation under payload.
+    return parsed && parsed.payload ? parsed.payload : parsed;
+  }
   const sessionsDir = path.join(ROOT, "outputs", "sessions");
   const candidates = [];
   if (fs.existsSync(sessionsDir)) {
@@ -120,6 +124,7 @@ const data = window.EpersonaValueChainAdapter.build(payload);
 console.log(`adapter: ${data.nodes.length} nodes, ${data.edges.length} edges, ${data.rounds.length} rounds`);
 
 let panelScrollCalls = 0;
+let lastPanelScrollTop = null;
 const firstPlayableRoundIndex = data.rounds.findIndex((round) =>
   round.actions.some((action) => action.actorId && data.nodes.some((node) => node.id === action.actorId)));
 const firstPlayableAction = firstPlayableRoundIndex >= 0
@@ -130,10 +135,10 @@ const firstActorName = firstPlayableAction ? firstPlayableAction.actor : "";
 const logScroller = {
   scrollTop: 0,
   getBoundingClientRect: () => ({left: 0, right: 390, top: 500, bottom: 700, width: 390, height: 200}),
-  scrollTo: ({top}) => { logScroller.scrollTop = top; panelScrollCalls += 1; },
+  scrollTo: ({top}) => { logScroller.scrollTop = top; lastPanelScrollTop = top; panelScrollCalls += 1; },
 };
 const logRow = {
-  dataset: {actor: firstActorName},
+  dataset: {actor: firstActorName, node: firstPlayableAction ? firstPlayableAction.actorId : ""},
   classList: {add: () => {}, remove: () => {}},
   getBoundingClientRect: () => ({left: 0, right: 390, top: 760, bottom: 820, width: 390, height: 60}),
   scrollIntoView: () => { throw new Error("round playback attempted to scroll the page"); },
@@ -142,11 +147,33 @@ const roundLog = el();
 roundLog.querySelectorAll = () => firstActorName ? [logRow] : [];
 roundLog.closest = (selector) => selector === ".value-chain-panel-body" ? logScroller : null;
 const autoButton = el();
+function trackedClassList() {
+  const values = new Set();
+  return {
+    add: (name) => values.add(name),
+    remove: (name) => values.delete(name),
+    toggle: (name, force) => force ? (values.add(name), true) : (values.delete(name), false),
+    contains: (name) => values.has(name),
+  };
+}
+const panelButtons = ["overview", "scenario", "round", "node"].map((name) => ({
+  dataset: {panel: name}, classList: trackedClassList(), onclick: null,
+}));
+const panelSections = ["overview", "scenario", "round", "node"].map((name) => ({
+  dataset: {panelSection: name}, classList: trackedClassList(),
+}));
+const panelRoot = {
+  querySelectorAll: (selector) => selector === "[data-panel-section]" ? panelSections : [],
+};
+const panelTabs = el();
+panelTabs.querySelectorAll = (selector) => selector === "[data-panel]" ? panelButtons : [];
+panelTabs.closest = (selector) => selector === ".value-chain-panel" ? panelRoot : null;
+const panelIsActive = (name) => panelButtons.find((button) => button.dataset.panel === name).classList.contains("active");
 
 const view = window.EpersonaValueChainCanvas.create({
   canvas, empty: el(), detail: el(), overview: el(), scenarioDetail: el(),
   summary: el(), scenarioBar: el(), legend: el(),
-  roundTitle: el(), roundLog, autoButton, panelTabs: el(),
+  roundTitle: el(), roundLog, autoButton, panelTabs,
 });
 console.log("api:", Object.keys(view).join(", "));
 
@@ -170,6 +197,19 @@ function step(seconds, label) {
     }
   }
   console.log(`ok: ${label}`);
+}
+
+function selectCanvasNode(node) {
+  const point = {
+    clientX: lastCameraTranslate[0] + node.x * lastCameraScale[0],
+    clientY: lastCameraTranslate[1] + node.y * lastCameraScale[1],
+  };
+  if (mobileMode) {
+    listeners.canvas.touchstart({touches: [point], preventDefault: () => {}});
+    listeners.canvas.touchend({touches: [], changedTouches: [point]});
+  } else {
+    listeners.canvas.click(point);
+  }
 }
 
 view.load(data);
@@ -275,6 +315,43 @@ if (mobileMode) {
   if (panelScrollCalls < 1) throw new Error("round log did not scroll its own panel");
   console.log(`ok: mobile safe focus y=${actorScreenY.toFixed(1)}; page stayed put`);
   step(10, "chain round playback (all beats)");
+
+  // A canvas node keeps the explicitly selected panel and navigates that
+  // panel to the matching actor row. A node absent from the round goes top.
+  view.showRoundComplete(firstPlayableRoundIndex);
+  step(2, "round panel navigation setup");
+  panelButtons.find((button) => button.dataset.panel === "round").onclick();
+  panelScrollCalls = 0;
+  lastPanelScrollTop = null;
+  logScroller.scrollTop = 0;
+  const actorNode = data.nodes.find((node) => node.id === firstPlayableAction.actorId);
+  selectCanvasNode(actorNode);
+  if (!panelIsActive("round") || panelIsActive("node")) throw new Error("canvas node forced the inspector to Node");
+  if (panelScrollCalls !== 1 || !(lastPanelScrollTop > 0)) throw new Error("round panel did not move to selected actor");
+  console.log("ok: node keeps Round tab and scrolls to its actor card");
+
+  const absentNode = data.nodes.find((node) =>
+    node.id !== actorNode.id && !data.rounds[firstPlayableRoundIndex].actions.some((action) => action.actorId === node.id));
+  if (!absentNode) throw new Error("payload needs a node absent from the tested round");
+  logScroller.scrollTop = 91;
+  lastPanelScrollTop = null;
+  selectCanvasNode(absentNode);
+  if (lastPanelScrollTop !== 0) throw new Error("missing round actor did not return panel to top");
+  console.log("ok: node absent from round returns panel to top");
+
+  // Clicking a round card selects/focuses its canvas actor but keeps Round.
+  if (typeof logRow.onclick !== "function") throw new Error("round actor card is not clickable");
+  logRow.onclick();
+  step(2, "round card actor focus");
+  if (view.selectedNodeName() !== actorNode.name || !panelIsActive("round")) {
+    throw new Error("round card did not select its actor without leaving Round");
+  }
+  const cardActorX = lastCameraTranslate[0] + actorNode.x * lastCameraScale[0];
+  const cardActorY = lastCameraTranslate[1] + actorNode.y * lastCameraScale[1];
+  if (Math.abs(cardActorX - canvasWidth / 2) > 3 || Math.abs(cardActorY - expectedSafeY) > 3) {
+    throw new Error(`round card did not focus its actor on the canvas: x=${cardActorX.toFixed(1)}, y=${cardActorY.toFixed(1)}, expected=${(canvasWidth / 2).toFixed(1)},${expectedSafeY.toFixed(1)}`);
+  }
+  console.log("ok: round card focuses actor without changing panel tab");
 } else {
   const wheelStartZoom = lastCameraScale[0];
   listeners.canvas.wheel({clientX: 600, clientY: 310, deltaY: -100, preventDefault: () => {}});
