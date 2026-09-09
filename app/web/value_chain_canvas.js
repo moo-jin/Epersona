@@ -2053,13 +2053,6 @@
       // would start advancing on their own minutes later while the user is
       // reading a node. Replays the round already on screen (or the first one
       // if nothing has played yet) and then stops; 자동 재생 stays a button.
-      // Autoplay state is left exactly as the user had it: entering fullscreen
-      // neither arms it nor cancels it. If it was already on, playRound's own
-      // tail re-schedules as usual and playback simply continues fullscreen.
-      enterTheaterPlayback: () => {
-        if (!data || !data.rounds.length) return;
-        playRound(currentRoundIndex >= 0 ? currentRoundIndex : 0);
-      },
       // Read-only view state, used by the Q&A panel to resolve "this company".
       selectedNodeName: () => {
         const node = nodeById(selectedNodeId);

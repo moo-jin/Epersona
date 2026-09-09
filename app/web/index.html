@@ -1633,7 +1633,7 @@
               <button id="valueChainPlayBtn" type="button">라운드 재생</button>
               <button id="valueChainAutoBtn" type="button">자동 재생</button>
               <button id="valueChainSkipBtn" type="button" title="말풍선 전개를 건너뛰고 라운드 결과로 이동">⏭ 전개 건너뛰기</button>
-              <button id="valueChainTheaterBtn" type="button">전체화면 재생</button>
+              <button id="valueChainTheaterBtn" type="button">전체화면</button>
             </div>
           </div>
           <aside class="value-chain-panel">
@@ -2358,8 +2358,10 @@
       theaterStartTimer = setTimeout(() => {
         theaterStartTimer = null;
         if (!document.body.classList.contains("theater")) return;
+        // Fullscreen is ONLY fullscreen: refit the camera to the new canvas
+        // size and stop there. No view-mode switch, no round replay, no
+        // autoplay — playback stays under the 라운드 재생 / 자동 재생 buttons.
         valueChainView.fitView();
-        valueChainView.enterTheaterPlayback();
       }, 60);
     }
 

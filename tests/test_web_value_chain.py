@@ -37,6 +37,26 @@ def test_mobile_value_chain_layout_prioritizes_the_stage() -> None:
     assert "body.theater #askDrawer { display: none; }" in html
 
 
+def test_fullscreen_only_goes_fullscreen() -> None:
+    """전체화면 must not hijack the stage.
+
+    It used to call startCinematic(), which forces the 3D globe and arms the
+    autoplay chain — so the view flipped on entry and rounds advanced by
+    themselves minutes later. Entering fullscreen may only resize/refit;
+    playback stays behind the 라운드 재생 / 자동 재생 buttons.
+    """
+    html = (PROJECT_ROOT / "app" / "web" / "index.html").read_text(encoding="utf-8")
+
+    body = html[html.index("function enterTheater()"): html.index("function exitTheater()")]
+    for trigger in ("startCinematic", "enterTheaterPlayback", "playRound", "nextRound", "toggleAutoPlay"):
+        assert trigger not in body, f"enterTheater() must not trigger playback ({trigger})"
+    assert "valueChainView.fitView()" in body
+
+    # The label set the expectation that it also plays; it doesn't.
+    assert ">전체화면</button>" in html
+    assert "전체화면 재생" not in html
+
+
 def test_intro_run_errors_are_safe_and_retryable() -> None:
     html = (PROJECT_ROOT / "app" / "web" / "index.html").read_text(encoding="utf-8")
 
