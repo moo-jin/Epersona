@@ -1351,7 +1351,7 @@
        password prompt must sit above it — otherwise it's rendered but
        invisible behind the intro overlay, which looks exactly like "no
        password required." */
-    #accessAskOverlay { z-index: 1100; }
+    #worldAskOverlay, #accessAskOverlay { z-index: 1100; }
     #worldAskOverlay[hidden], #accessAskOverlay[hidden] { display: none; }
     .wa-card {
       width: min(440px, 92vw);
@@ -1957,7 +1957,27 @@
 
     // Every run starts with the world question: continue the active world,
     // open a new one, or run standalone (this run only).
-    function openWorldAsk() {
+    let worldAskOnConfirm = null;
+    let worldAskVersion = 0;
+    let worldAskCreating = false;
+
+    function confirmWorldAsk() {
+      worldAskVersion += 1;
+      const start = worldAskOnConfirm || run;
+      worldAskOnConfirm = null;
+      $("worldAskOverlay").hidden = true;
+      start();
+    }
+
+    function cancelWorldAsk() {
+      worldAskVersion += 1;
+      worldAskOnConfirm = null;
+      $("worldAskOverlay").hidden = true;
+    }
+
+    function openWorldAsk(onConfirm) {
+      worldAskVersion += 1;
+      worldAskOnConfirm = typeof onConfirm === "function" ? onConfirm : run;
       runSessionOverride = null;
       const hasWorld = Boolean(activeWorld && activeWorld.id);
       $("worldAskTitle").textContent = hasWorld ? "이 실행을 어디에 저장할까요?" : "이 실행을 세계에 저장할까요?";
@@ -1982,21 +2002,28 @@
     }
 
     async function worldAskCreateAndRun() {
+      if (worldAskCreating) return;
+      worldAskCreating = true;
+      const version = worldAskVersion;
       const name = $("worldAskName").value.trim() || "새 세계";
       try {
         const res = await fetch(`${API_BASE}/api/sessions`, {
           method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({name}),
         });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const meta = await res.json();
+        if (!meta.id) throw new Error("세계 ID가 없습니다.");
+        if (version !== worldAskVersion) return;
         activeWorld = {id: meta.id, name: meta.name, parent: null};
         saveWorld();
         loadSessions();
       } catch (err) {
         setStatus(`세계 생성 실패: ${err}`);
         return;
+      } finally {
+        worldAskCreating = false;
       }
-      $("worldAskOverlay").hidden = true;
-      run();
+      confirmWorldAsk();
     }
 
     async function newSession() {
@@ -3537,20 +3564,19 @@
     })();
     $("moreTabsBtn").onclick = () => setExtraTabsOpen(!$("extraTabs").classList.contains("open"));
     $("runBtn").onclick = openWorldAsk;
-    $("worldAskContinue").onclick = () => { $("worldAskOverlay").hidden = true; run(); };
+    $("worldAskContinue").onclick = confirmWorldAsk;
     $("worldAskCreate").onclick = worldAskCreateAndRun;
     $("worldAskStandalone").onclick = () => {
       runSessionOverride = "";
-      $("worldAskOverlay").hidden = true;
-      run();
+      confirmWorldAsk();
     };
-    $("worldAskCancel").onclick = () => { $("worldAskOverlay").hidden = true; };
+    $("worldAskCancel").onclick = cancelWorldAsk;
     $("worldAskOverlay").addEventListener("click", (event) => {
-      if (event.target === $("worldAskOverlay")) $("worldAskOverlay").hidden = true;
+      if (event.target === $("worldAskOverlay")) cancelWorldAsk();
     });
     $("worldAskName").addEventListener("keydown", (event) => {
       if (event.key === "Enter") { event.preventDefault(); worldAskCreateAndRun(); }
-      if (event.key === "Escape") $("worldAskOverlay").hidden = true;
+      if (event.key === "Escape") cancelWorldAsk();
     });
     $("accessAskSubmit").onclick = accessAskSubmit;
     $("accessAskCancel").onclick = () => { $("accessAskOverlay").hidden = true; };
@@ -3732,6 +3758,11 @@
           $("autoSelect").checked = true;
           if (typeof $("autoSelect").onchange === "function") $("autoSelect").onchange();
         }
+        openWorldAsk(startIntroRun);
+      }
+
+      function startIntroRun() {
+        // Start loading only after the world choice is confirmed.
         // Stay on the globe while the simulation runs; mirror live status below it.
         overlay.classList.remove("intro-error");
         overlay.classList.add("intro-loading");
